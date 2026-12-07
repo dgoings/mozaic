@@ -1,0 +1,1 @@
+Mozaic has four fixed tilings, drawn by the window from what the canvas extension stores. Splits with draggable dividers would need both to change. Empty panes with a "+" are probably not needed.

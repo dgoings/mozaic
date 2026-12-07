@@ -1,0 +1,1 @@
+The adapter talks over standard input and output. The containers extension already runs it with `docker exec -i`. For a cloud sandbox, the ds9 docs say a run's own input is closed and that `sbx --cloud exec -i` passes it, so the carrier is not settled. When the laptop sleeps the pipe breaks, so the session has to resume. Spike 1.

@@ -1,0 +1,16 @@
+Deckard is the agent harness app first designed for DS9: tabs of tiles, each tile a plugin component, with agent threads that run on the laptop or in a cloud sandbox. This relic records the direction of building it on Mozaic instead of as a new app, as discussed on 2026-12-07.
+
+The direction:
+
+- **Mozaic is the laptop app.** Deckard's components become Mozaic extensions.
+- **Convex and DS9 stay the cloud layer.** Schedules, webhooks and cloud threads live there. A Mozaic extension shows them and acts on them.
+- **The phone is a separate thin app** on Convex, for approvals and cloud threads.
+
+The direction is proposed, not committed. Two spikes decide it (see Spikes). Nothing here is built or tested; the facts about Mozaic come from reading its code and docs.
+
+Sources:
+
+- The Deckard shell brief: `~/source/ds9/docs/superpowers/specs/2026-11-27-assistant-shell-design-brief.md`
+- The DS9 design, section "The assistant": `~/source/ds9/docs/superpowers/specs/2026-11-25-ds9-library-and-assistant-design.md`
+- The Deckard design canvas: https://claude.ai/artifact/WuFhbyyVNBrKxjtfdZd4Rq
+- Mozaic: `docs/vision.md`, `docs/extensions/reference.md`, `wit/reactor.wit`, `docs/decisions/`

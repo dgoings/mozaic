@@ -1,0 +1,6 @@
+Two spikes come first. Both are backlog tasks linked from the open questions below.
+
+1. **A DS9 sandbox agent session in a Mozaic panel.** Run the adapter in a sandbox with a local command carrying its input and output, show the session in a panel, and see whether it survives the laptop sleeping.
+2. **Reaching back across the sandbox boundary.** Find how an agent in a sandbox uses Mozaic's tools on the laptop. This may need a change to the daemon.
+
+Dropped: a tile that owns its own thread, and a Workflows helper that follows facts through `watch-activity`.

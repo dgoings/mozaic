@@ -1,0 +1,15 @@
+**Laptop: Mozaic.** The daemon owns the log of facts and runs every extension's reactor. The window draws what extensions describe. Agent sessions run through the agent extension, which starts one adapter process (`claude-agent-acp`) for each session.
+
+**Cloud: Convex and DS9.** Convex holds schedules, webhooks, approvals and the small copy of cloud threads. DS9 makes and moves sandboxes. This keeps working when the laptop is off.
+
+**Phone: a thin app on Convex.** It shows approvals and cloud threads. It does not copy Mozaic's UI.
+
+Extensions to build:
+
+- **ds9:** makes sandboxes and runs agent sessions in them.
+- **convex:** a reactor with a helper process that holds the Convex connection. It shows cloud schedules, webhooks and threads, and mirrors the threads that opt in.
+- **calendar, todo, workbook board:** Deckard's first components.
+- **control:** running threads, approvals, connections.
+- **memory.**
+- **schedules:** local timers, kept as facts and set again after a restart. Optional.
+- **workflows:** see "Workflows, rethought".

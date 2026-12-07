@@ -1,0 +1,4 @@
+- **Agent cost.** Each session is about 750 MB: the adapter 130 MB, Claude Code 462 MB, and MCP servers 159 MB. One agent reactor serves every session, so a crash restarts them all. To be fixed early, by stopping idle sessions and resuming on demand. Cloud threads cost nothing on the laptop.
+- **Isolation.** Agent threads are isolated by DS9 sandboxes. Extension reactors are not: a reactor can read and write the whole disk, and programs it runs get the login shell's environment. To be looked at early. How T3 handles permissions has not been studied yet.
+- **Maturity.** Mozaic is in early development with one maintainer, runs only on macOS with Apple silicon, and is built from source. Accepted: a new app would be as young, and Dylan works with the maintainer.
+- **No secrets store.** Connections with tokens scoped to a thread have no home in Mozaic yet.

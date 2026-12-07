@@ -1,0 +1,1 @@
+What limits an extension's reactor, where tokens for connections are kept, and how a thread gets only its own connections. One idea is to follow what T3 does, which has not been studied.

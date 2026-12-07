@@ -1,0 +1,11 @@
+Cloud threads live in Convex and local ones in Mozaic's log. ThreadBear's model fits Mozaic as it is:
+
+- **Mozaic is the runner that holds the full record.** The agent's reactor already records every turn as facts.
+- **Convex holds a small copy.** A mirror extension hears agent's facts and writes one row for each finished message and each tool call.
+- **Mirroring is opt-in.** Only threads an extension marks as portable are copied. The rest stay local, or stay in the cloud.
+- **Cloud threads come the other way.** The convex extension's helper follows Convex, and its reactor records what it hears as local facts, so panels can show them.
+
+Two limits:
+
+- The mirror shows a thread in both places. Moving the session itself is DS9's move, and is not designed yet.
+- Mozaic's log is never trimmed. The DS9 design's 30-day retention would hold only for the copy in Convex.

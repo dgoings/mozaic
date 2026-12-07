@@ -1,0 +1,16 @@
+Changes that contributors can make freely, as additive changes:
+
+- **Agent extension**
+  - A provider for each session. Today one global setting picks the provider for all of them.
+  - MCP servers, environment and system prompt for each session. Today the MCP servers are fixed.
+  - Stop idle sessions and resume them on demand. A session costs about 750 MB.
+  - A query that lists every session, for Control. Today `claudes` answers printed text.
+  - Sessions on streams that are not terminals: ending them and resuming them after a restart.
+- **Window and `wit/ui.wit`**
+  - New blocks when an extension needs one the kit lacks, such as an agenda timeline.
+  - Tiling, later (see the decision).
+
+Changes that need an issue first (daemon, host, `wit/reactor.wit`):
+
+- Possibly a way for a sandboxed agent to reach Mozaic. Spike 2 decides.
+- Nothing else so far. Build-time event subscriptions are accepted.

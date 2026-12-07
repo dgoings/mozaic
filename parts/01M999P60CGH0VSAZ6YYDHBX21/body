@@ -1,0 +1,18 @@
+Dylan's idea: Mozaic's extensions already declare what they record and what they can be asked to do. So a Workflows extension needs no triggers of its own. It lists what the other extensions offer and lets you connect them: when this fact is recorded, send that request.
+
+What Mozaic supports today:
+
+- **Listing works at run time.** The catalog extension's `installed` query answers, for every extension, its facts, requests and queries with their doc comments, the facts it hears, and its agent tools. `read-wit` gives the full WIT text with each shape.
+- **Sending works at run time.** A reactor can send any extension's request by its name.
+- **Hearing does not.** A reactor hears only the facts its own WIT lists in `reacts`, fixed when it is built. Workflows cannot start hearing a fact because a user picked it.
+
+Ways to close the hearing gap, none tried:
+
+1. **Each workflow is a small generated extension.** Its WIT names the fact, and its reactor sends the request. Workflows, or the agent, writes it, and Mozaic builds and loads it in about 2 seconds. This keeps subscriptions declared up front.
+2. **Workflows lists every trigger fact itself.** A new extension's facts become triggers only after Workflows is edited and rebuilt.
+3. **Components send Workflows a request** when something happens, by convention.
+4. **A helper process follows facts** through the daemon's `watch-activity` message.
+
+A schedule or a cloud trigger needs nothing special: it is a fact from the schedules or convex extension.
+
+Each connection also has to say how the fact's fields fill the request's arguments.

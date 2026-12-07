@@ -1,0 +1,20 @@
+| Deckard | Mozaic today |
+|---|---|
+| Tab | Workspace, with ⌘1–9 |
+| Tile | Panel, with its own stream of facts |
+| Component | Extension: a manifest, facts and folds, and a reactor when it has to act |
+| What a component declares | The extension's WIT: the facts it records, the requests it answers, its queries, and the facts it hears |
+| Status light and "working" line | `[[panel-state]]` dot and its progress line |
+| Marks and "needs you" | The attention extension: Inbox, badges, notifications |
+| Setup screen, multiple-choice prompts | `form` and `picks` blocks |
+| Workbook board | `board` block, with drag to move |
+| Agent thread | A session of the agent extension on a stream. Other extensions can prompt it and read its answer |
+| Components as agent tools | Every extension's requests and queries, through `mozaic mcp` |
+| A tile the agent writes | Sketch |
+| Chat input in a tile | Right-click, Agent ▸ Prompt…, in any panel. The answer goes to a terminal's session |
+| Control tab | A new extension over agent's sessions and attention |
+| Memory | A new extension: facts or files, and an agent tool |
+| Sandboxes | A new ds9 extension, and changes to the agent extension |
+| Workflows | See "Workflows, rethought" |
+
+A reactor is the part of an extension that acts. It is a WebAssembly program that the daemon loads and calls when a request arrives, when a fact it listed is recorded, or when a timer, process or file watch fires. It can only do what `wit/reactor.wit` offers: record a fact, query, ask another extension, run a program, set a timer, watch files, notify, show a panel. It has no network access.

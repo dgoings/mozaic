@@ -1,0 +1,1 @@
+Convex crons keep running when the laptop is off. A local extension would keep its timers as facts and set them again after a restart, because a reactor's timers are lost when it restarts.

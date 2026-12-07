@@ -1,0 +1,1 @@
+Mozaic already has the plugin architecture Deckard would otherwise build: extensions with declared facts and requests, panels, workspaces, an Inbox, and every extension as an agent tool. The choice becomes final after the two spikes.

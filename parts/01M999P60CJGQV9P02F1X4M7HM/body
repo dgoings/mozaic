@@ -1,0 +1,1 @@
+The T3 kit runs a T3 server inside the sandbox and links it over the tailnet. Mozaic has no linked environments, and its daemon runs only on macOS. The containers extension drops Mozaic's MCP servers inside a container, so an agent there cannot use Mozaic's tools. The daemon listens only on a Unix socket. This may need a daemon change. Spike 2.
