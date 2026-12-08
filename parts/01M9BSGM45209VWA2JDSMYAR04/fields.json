@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["packages/ds9-carrier/src/carrier.ts:228","packages/ds9-carrier/src/carrier.ts:52"],"kind":"follow-up","title":"DS9 carrier already stops its holder on session/close"}}
