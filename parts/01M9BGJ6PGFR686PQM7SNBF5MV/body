@@ -1,0 +1,1 @@
+The agent keeps permission responders without watching $/cancel_request. If it did, the carrier could withdraw a card whose sandbox side is gone.
