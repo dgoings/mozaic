@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/reactor.rs:342","extensions/agent/src/session.rs:381"],"kind":"codebase","title":"A terminal closed while a stop winds down now ends the session"}}

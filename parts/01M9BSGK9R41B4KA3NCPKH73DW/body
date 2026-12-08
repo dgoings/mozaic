@@ -1,0 +1,1 @@
+Retiring keeps the Shared; end() sets ending on a stop still winding down, and run() logs ended when ending is set. Fixes A6b's known gap for manual and idle stops.
