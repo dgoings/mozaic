@@ -1,0 +1,1 @@
+Once paused, attempts record nothing, so the pause also bounds the facts a loop writes.
