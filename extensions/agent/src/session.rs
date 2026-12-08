@@ -442,7 +442,9 @@ fn recorded(stream: &str, mut command: mozaic_reactor::Command) -> mozaic_reacto
         eprintln!("couldn't make the folder for session pids: {error}");
         return command;
     }
-    let (program, args) = wrapped(&command.program, &command.args, &pid_file(&cache, stream));
+    let pid_file = pid_file(&cache, stream);
+    drop(std::fs::remove_file(&pid_file));
+    let (program, args) = wrapped(&command.program, &command.args, &pid_file);
     command.program = program;
     command.args = args;
     command

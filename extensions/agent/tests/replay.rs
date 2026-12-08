@@ -3282,6 +3282,36 @@ fn a_stopped_session_frees_its_process_and_the_next_prompt_resumes_the_same_conv
 
 #[test]
 #[ignore = "loads the built agent extension, which the real tier builds"]
+fn clearing_the_terminal_of_a_stopped_session_ends_it_so_the_next_prompt_starts_afresh() {
+    let rig = started();
+    prompt(&rig, "What does hello.txt say?");
+    let mut first = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    first.finished().unwrap();
+    assert_eq!(stop_session(&rig), StopSessionReply::Ok { value: () });
+    rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    rig.log(
+        STREAM,
+        &mozaic_terminal::SessionStarted {
+            shell: "/bin/zsh".into(),
+            cwd: "/work".into(),
+            reason: SessionReason::Cleared,
+        },
+    );
+    let ended = rig.wait_for::<SessionEnded>(STREAM, |_| true);
+    assert_eq!(ended.reason, "the terminal was cleared");
+    let down = rig.wait_for::<SessionDown>(PROVIDERS, |down| down.how == SessionDownHow::Ended);
+    assert_eq!(down.strm, STREAM);
+    assert_eq!(prompt(&rig, "What does hello.txt say?"), Prompted::Queued);
+    let mut fresh = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    fresh.finished().unwrap();
+    assert!(fresh.sent("session/resume").is_empty());
+    assert_eq!(fresh.sent("session/new").len(), 1);
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
 fn a_stopped_session_waits_on_its_line_and_ending_it_means_the_next_prompt_starts_afresh() {
     let rig = started();
     prompt(&rig, "What does hello.txt say?");

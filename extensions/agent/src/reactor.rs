@@ -332,7 +332,11 @@ impl Agent {
     }
 
     fn end(&mut self, stream: &str, reason: String) {
-        self.retire(stream, reason, false);
+        if self.streams.contains_key(stream) {
+            self.retire(stream, reason, false);
+        } else if let Err(error) = end_stopped(stream, &reason) {
+            eprintln!("couldn't end the stopped session in {stream}: {error}");
+        }
     }
 
     fn retire(&mut self, stream: &str, reason: String, stopping: bool) {
@@ -1805,6 +1809,18 @@ async fn measured(known: Vec<Known>) -> Result<Vec<MemoryReading>, String> {
             Err(format!("ps didn't answer within {} s", PS_WITHIN_MS / 1000))
         }
     }
+}
+
+fn end_stopped(stream: &str, reason: &str) -> Result<(), String> {
+    if mozaic_reactor::query(stream, &StoppedSession {})?.is_none() {
+        return Ok(());
+    }
+    let ended = SessionEnded {
+        reason: reason.to_owned(),
+    };
+    mozaic_reactor::emit(stream, &ended, None)?;
+    session::log_down(stream, SessionDownHow::Ended, reason);
+    Ok(())
 }
 
 fn holding_up() -> Result<Vec<Holding>, String> {
