@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/codex/src/reactor.rs","extensions/agent/src/reactor.rs"],"title":"A Codex session costs about 640 MB, and switching a terminal's provider ends its conversation"}}
