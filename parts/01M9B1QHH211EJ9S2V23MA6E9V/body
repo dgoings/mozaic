@@ -1,0 +1,1 @@
+The daemon puts `MOZAIC_BIN` in every reactor's environment and devtools runs `$MOZAIC_BIN/mozaic` already. A reactor can therefore apply another extension's preset through a CLI command, with no daemon change.

@@ -1,0 +1,1 @@
+There is no time zone in a reactor. Schedules, Todo's `day-turned` and Agenda read the offset or the local date by spawning `date`, before each arm, which also follows daylight saving.

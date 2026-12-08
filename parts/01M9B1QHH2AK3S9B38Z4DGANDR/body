@@ -1,0 +1,1 @@
+components-A capped the timer at 5 minutes and spawned `date +%z` before each arm; components-B ticked every 60 s and read the offset hourly. The ruling took A's cap.

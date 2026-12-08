@@ -1,0 +1,1 @@
+Both members proposed facts and agent tools. components-A used a pick-list and a `day-turned` fact; components-B used listing rows with Done buttons and `tell-claude`. The ruling kept A's ranked tick rows (`picks`); `day-turned` comes from A because folds cannot read the clock.

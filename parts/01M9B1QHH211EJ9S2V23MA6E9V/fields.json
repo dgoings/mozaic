@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/core.rs:664","extensions/devtools/src/customizing.rs:53"],"kind":"codebase","title":"Reactors can run the mozaic CLI through MOZAIC_BIN"}}

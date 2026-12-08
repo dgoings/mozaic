@@ -1,0 +1,366 @@
+# Deckard's interfaces as Mozaic extensions (council member B)
+
+Scope: Control, Todo, Agenda, Workbook board, Memory, Workflows (and the local schedules they need). Repo read at `mozaic-fork` `main` (9fbff7c). Nothing built or run except read-only `workbook` commands in the fork checkout.
+
+## 0. Facts this proposal rests on
+
+Verified by reading:
+
+- **A query is answered by folds, and folds fold only their own package's facts.** `crates/mozaic-witgen/src/events.rs:236-239` refuses a fold over another package's fact ("folding another package's facts isn't supported yet"). Folds have no I/O (`docs/extensions/reference.md:114`). So an app that shows another extension's data (Control, a Workbook board) must have its reactor read that data and record it as its own facts, or put blocks in the content store and draw them with a `stored` block (`wit/ui.wit:850-853`), which is what sketch does with `sketch-drawn`.
+- **Routing to reactors is by type name only.** The host sends a reactor every event whose type is in its spec's `reacts` (`crates/mozaic-host/src/reactors.rs:1108-1121`, `1145-1158`); the reactor component only exports `handle(message)` with `event(string)` JSON (`wit/reactor.wit:41-49,81-86`). The daemon loads `reactor.wasm` as a file, separately from the WIT (`crates/mozaicd/src/extensions.rs:1033-1060`). So **one prebuilt reactor.wasm can run under any WIT**; the WIT alone decides what it hears.
+- **A new folder in `~/.config/mozaic/extensions` is loaded without restarting other reactors.** The daemon polls every 250 ms and waits for the fingerprint to settle (`crates/mozaicd/src/server.rs:207,253-290`); unchanged reactors keep running (`crates/mozaicd/src/core.rs:638-649`). Devtools only rebuilds folders it knows about (`extensions/devtools/src/reactor.rs:405-410`, `devtools/wit` `yours`), and `mozaic build` on a folder with no `Cargo.toml` deletes `reactor.wasm` in the target (`crates/mozaicd/src/bin/mozaic/build.rs:275-281`), so a generated folder must not be passed to `mozaic build`.
+- **A reactor may send any request by name, on any stream**, with no import check (`crates/mozaic-host/src/reactors.rs:451-471`). It sees the whole disk read-write (`reactors.rs:864`) and gets `MOZAIC_EXTENSION`, `MOZAIC_EXTENSION_DATA`, `MOZAIC_EXTENSION_CACHE` in its env (`crates/mozaicd/src/core.rs:651-665`, `reactors.rs:863`).
+- **Optional reacts exist**: `interface reacts { use mozaic:agent/facts@0.13.0.{turn-started}; }` with `world optional { import mozaic:agent/facts@0.13.0; }` (`extensions/ask-and-run/wit/ask-and-run.wit:106-130`).
+- **Tools**: a `[[tool]]` with no `stream` is asked on the calling Claude's terminal stream; `reads = true` lets a request run without asking (`docs/extensions/reference.md:88`). So a tool request knows which terminal (and so which folder) asked.
+- **Blocks that exist and fit**: `board` with `move`, card `popup`, `total`, `empty` (`wit/ui.wit:692-739`); `listing` rows with `panel`, `mark`, `badges`, `actions`, `edge`, `stacked` (`wit/ui.wit:204-237`, reference.md:95); `table`; `form` with choice/picks/lines (`wit/ui.wit:592-632`); `card` with `rail` plus `event` (timeline) (`wit/ui.wit:773-802`); `section`, `empty`, `banner`, `progress`, `stored`.
+- **Agent routing already exists**: `mozaic:agent/tell-claude(selection, text)` "tells Claude text about what you selected, in the terminal its panel goes with" and `claude-target`/`link-terminal` choose that terminal (`extensions/agent/wit/agent.wit:731-741`). Devtools opens a workspace with a terminal and prompts it (`extensions/devtools/src/customizing.rs:672-720`, using `mozaic:workspace/open-template` and `list-panels`, `extensions/workspace/wit/workspace.wit:244,266`).
+- **Attention**: `raise/clear/dismiss`, `signals`, `inbox`, facts `signal-raised`/`signal-cleared` (`extensions/attention/wit/attention.wit:38-87`).
+- **Agent session-level facts exist**: `session-started`, `session-ended`, `session-failed`, `session-lost`, `session-restarted`, `turn-started`, `turn-finished`, `turn-interrupted`, `permission-asked/answered`, `question-asked/answered` (`extensions/agent/wit/agent.wit:407-700`). `cancel` cancels a terminal's turn (`agent.wit:725`), `resume-wanted` resumes a logged session (`agent.wit:713`).
+- **Workbook**: `workbook status list --json` gives statuses with `label`, `order`, `tags` and a task count; `workbook list --json` gives every task with its full description (large); `workbook update <id> --status <s>`; `workbook move <id> --before|--after <id>`; tasks live under `refs/workbook/...` in the git common dir (checked in this fork: `.workbook/config.json`, `refs/workbook/tasks/...`).
+- Spike 2: sandboxed agents reach Mozaic's tools through the carrier, which gates acts and today offers every read without asking; it recommends a short default read list (`context/spike-2-reach-back.md`).
+
+Assumed (not in the code yet): agent's structured `sessions` query on the `mozaic:agent` stream, answering per session: terminal panel, workspace, provider, state, where it runs (laptop, local sandbox, cloud sandbox), last activity. A ds9 extension with a request to move a sandbox to the cloud. The relic's decided points (components are extensions; no tile-owned threads; webhooks and most schedules in the cloud; build-time subscriptions; Workflows connects facts to requests) are taken as settled. The relic dropped option 4 (a helper following `watch-activity`), so it is not reconsidered.
+
+No change to the daemon, the host or `wit/reactor.wit` is needed anywhere below.
+
+---
+
+## 1. Workflows
+
+### Recommendation
+
+**How a workflow hears its trigger: one generated "ears" extension running Workflows' own reactor.wasm** (a refinement of the relic's option 1 that needs no Rust build).
+
+- Workflows (`mozaic:workflows`) keeps every workflow as facts. Whenever the set of trigger facts changes, its reactor writes one folder, `~/.config/mozaic/extensions/workflow-ears/`:
+  - `mozaic.toml` (just `not-tools = []`, no tables),
+  - `ABOUT.md` ("Made by Workflows so it can hear the facts your workflows start on. Don't edit it; Workflows writes it again."),
+  - `wit/workflow-ears.wit`: `package mozaic:workflow-ears@0.1.<n>;` with `interface reacts { use mozaic:git/facts@0.1.0.{branch-changed}; ... }` for the union of every enabled workflow's trigger fact, each package also listed in `world optional`, pinned to the version the catalog says is installed,
+  - `triggers.json`: for each fact type, the filters to apply and a rate cap,
+  - `reactor.wasm`: a byte copy of `$MOZAIC_EXTENSION/reactor.wasm`, Workflows' own.
+- It writes into `$MOZAIC_EXTENSION_CACHE/ears-next/` and renames into place, `mozaic.toml` last, so the daemon never loads a half-written folder.
+- Workflows' crate implements `bindings::Guest` by hand instead of the `reactor!` macro (`crates/mozaic-reactor/src/lib.rs:483-518` is the body to follow), adding one branch: when `MOZAIC_EXTENSION` is not Workflows' own folder, it is the ears. The ears reads `triggers.json` on `restarted`, and for each event checks the filter and the rate cap, then sends `mozaic:workflows/heard { event }` (the event JSON as a string) on the `mozaic:workflows` stream. It does nothing else, holds no state beyond counters, and records no facts.
+- Workflows' `restarted` rewrites the ears folder if the copied `reactor.wasm` differs from its own, or the trigger set or the catalog's versions changed. It reacts to `mozaic:catalog/extensions-loaded` (a fact it can list in `reacts`) so an uninstalled or bumped package is dropped or re-pinned.
+- Schedules do not go through the ears: Workflows' own WIT hears `mozaic:schedules/fired` directly (optional import). Cloud triggers later come the same way from the convex extension.
+
+Why this over the relic's options:
+- Option 1 as written (a generated Rust crate per workflow) needs the Rust toolchain at run time, a cold first build that is much longer than 2 seconds, and one extension per workflow crowding Extensions. Here there is no compile, one folder, and the ears is replaced in about half a second.
+- Subscriptions stay declared at build time in a WIT file, which is what the decision asks for. No daemon change.
+
+**v1 "When" kinds**
+1. **A fact** from any installed extension, picked from the catalog's `installed` list (facts with their doc comments), with optional filters: "on stream" (any, or the same terminal) and up to three `field equals / differs from value` tests on top-level fields of the payload. Workflows refuses its own facts and the ears' as triggers.
+2. **A schedule**: daily, weekdays, chosen days at a time, or every N minutes (N at least 15). Saving one sends `mozaic:schedules/set` and the workflow's trigger is that schedule's `fired`.
+3. **Manual**: Run now, always available on every workflow.
+
+Left out of v1: webhooks (cloud, per the decision), cloud schedules (convex), "Run code".
+
+**v1 "Do" kinds** (each is one request in the end; the editor offers the first three as named shortcuts):
+1. **Prompt an agent**: `mozaic:agent/prompt` on (a) the terminal the fact happened on when its stream is a terminal, or (b) the "assistant" terminal: Workflows opens (or reuses) a workspace named by setting `assistant-workspace` (default "Assistant") on folder `assistant-folder` (default your home folder) with one terminal, as devtools' `started_terminal` does, then prompts it. Text is a template.
+2. **Tell me**: `mozaic:attention/raise` with a severity and title template, and the panel the fact was about.
+3. **Add a todo**: `mozaic:todo/add`.
+4. **Send any request**: any installed extension's request by name, a stream template, and a JSON payload template.
+
+**Filling arguments**: the payload is a JSON template. A string that is exactly `"{{path}}"` is replaced by the JSON value at that path, keeping its type; `{{path}}` inside a longer string is replaced by its text. Paths: `fact.<field>.<field>`, `stream`, `source`, `at` (local time, as text), `workflow`. A missing path is an error for that run, never a silent empty string. The request's shape is checked by the daemon when it arrives, so a wrong payload shows as a failed run with the daemon's message. The editor offers **Try it** with the last event the workflow heard (Workflows keeps the last one per trigger type in reactor memory, at most 16 KB), and agents author workflows through tools: `workflows_save` (act), `workflows_list` (read), with catalog's `about` and `read-wit` tools for shapes.
+
+**Records** (`mozaic:workflows` stream, all facts kept forever):
+- `workflow-saved { workflow }` where `workflow { id, name, when: trigger, filters: list<filter>, do: step, on: bool }` (whole record each time, so any old version can be read back), `workflow-switched { id, on }`, `workflow-removed { id }` (the fold keeps removed ones under **Removed**, with Restore, which saves the last version again).
+- `workflow-ran { id, run: u32, by: started-by (fact type and event id | schedule | run-now), outcome: ok | failed(string) | skipped(string), took-ms, reply: option<string> (first 500 chars), panel: option<string> }`.
+- `workflow-paused { id, why }` when a cap trips.
+- The fold keeps the last 20 runs per workflow and a count; the app never reads history.
+
+**Bounded work and loops**
+- Per heard event: look up workflows for that type in a map (rebuilt from the fold on `restarted`), evaluate at most 3 tests, fill one template, send one request with `Answer::Later` style waiting in a spawned task, record one fact. Constant work.
+- Loop and flood guard: the ears drops beyond 60 events per minute per type (counting drops, reported once in its Log). Workflows allows each workflow `max-runs-per-minute` (setting, default 6). Over it, the workflow is switched off with `workflow-paused` and an Inbox signal "Morning triage was switched off: it ran 7 times in a minute". This stops a workflow whose Do records its own trigger.
+- At most `max-running` (default 4) prompt runs in flight; more are recorded as `skipped("4 already running")`.
+
+**Local schedules** (`mozaic:schedules`, optional per the relic, but needed for Workflows' Schedule):
+- Facts: `schedule-set { schedule { id, name, rule } }`, `schedule-removed { id }`, `schedule-fired { id, due-at, late: bool }`. Requests `set`, `remove`; query `schedules` with next due.
+- The reactor never trusts a long timer: on `restarted` it reads its fold, computes each next due time from the rule and the last `fired`, and sets one timer for min(next due, 60 s). Each tick compares the wall clock (`SystemTime::now()`), so sleep and clock changes are handled.
+- Missed while off or asleep: setting `missed` = `once` (default: fire each missed schedule once, marked `late`) or `skip`.
+- Local time: WASI has no time zone, so the reactor reads the offset with `date +%z` at start and hourly.
+
+**User-visible**: a Workflows app on the rail (sidebar, opens as a panel when wide): a list of workflows with a toggle each, the When in words ("Weekdays 07:00", "When git: branch changed"), last run and next run; a detail with a form (Name, When kind as segments, the fact dropdown or the schedule fields, filters, Do kind, its fields), Run now, Save, and a Runs table (status, started, started by, took, Open, which opens the run's terminal panel).
+
+### Alternatives considered
+
+- **Relic option 2: Workflows' WIT lists every possible trigger fact.** Simple, but a new extension's facts need a rebuild of Workflows, and hearing everything means every fact of every listed type wakes Workflows. Kept only for `schedules/fired`.
+- **Relic option 3: components send Workflows a request by convention.** Needs every extension, including shipped ones, to change, and the trigger list would be whatever authors remembered. Rejected.
+- **Relic option 1 as written (generated Rust crate per workflow).** Needs Rust and a cold build at run time, and one extension per workflow. Rejected in favour of the prebuilt-reactor variant.
+- **A generic relay reactor shipped as a separate crate.** Same idea, but `mozaic build` copies only the package files, so the second wasm needs new build plumbing. Reusing Workflows' own reactor.wasm avoids it.
+
+### Risks
+
+- **Running a reactor under a WIT it wasn't built for** is not something Mozaic does today. It works by the code read above, but a future host check could break it. Test: a daemon test that loads a folder with a copied reactor.wasm and a reacts-only WIT. If it ever stops working, falling back to option 2 costs one story.
+- **Data loss**: none for definitions (facts, never trimmed, full record each save, Restore for removed). The ears folder is derived and can be deleted at any time.
+- **Private data**: a workflow can forward a fact's fields to an agent prompt, so terminal output or signal titles can end up in a sandboxed session. Prompt runs to a sandboxed session are allowed only when the workflow says so (`to-sandbox: false` default).
+- **Resources**: a noisy fact (such as an agent's `text-added`, sent for every streamed piece) would wake the ears often. The editor marks facts the catalog lists from `mozaic:agent`'s streaming set and `mozaic:pty` raw facts as "very frequent" and asks before saving; the ears' rate cap bounds the rest.
+- Writing into the user's extensions folder: Extensions will list `workflow-ears` under Yours. Its ABOUT.md says what it is.
+
+### Unsettled visible choices
+
+1. Where Workflows opens: (a) rail sidebar app that widens into a split (recommended), (b) a panel kind, (c) a tab in Control.
+2. How a fact is picked: (a) one dropdown grouped by extension with the doc comment as the description (recommended), (b) a search field over all facts, (c) two dropdowns, extension then fact.
+3. Whether `workflow-ears` shows in Extensions: (a) shown under Yours with its ABOUT (recommended, honest), (b) hidden by a name prefix the window skips (window change).
+4. Missed schedules: (a) run once, marked late (recommended), (b) skip, (c) ask in the Inbox.
+
+### Stories
+
+1. **Schedules extension** (`extensions/schedules`): facts, `set`/`remove`, timers re-set on restart, wall-clock ticks, `missed` setting, an app listing schedules. Done when: a daily schedule fires after a daemon restart, and a missed one fires once marked late. Checks: `cargo test -p schedules-extension`, `scripts/build-wasm`.
+2. **Workflows: definitions and Run now**: facts, fold, app list and editor form, Do kinds 1 to 4, templates, `workflow-ran`, caps. Done when: a saved workflow's Run now prompts the assistant terminal and shows a run row. Checks: as above.
+3. **Workflows: schedule triggers**: When = Schedule through `mozaic:schedules/set`, reacting to `schedules/fired`. Done when: a weekday 07:00 workflow runs from its schedule. Checks: as above.
+4. **Workflows: fact triggers through the ears**: hand-written `Guest`, ears folder writer, `triggers.json` filters and caps, `heard` request, catalog-driven re-pinning, a daemon test (ignored tier) that a copied reactor under a reacts-only WIT hears a fact. Done when: "when git branch changed, tell me" raises an Inbox signal, and adding or removing a workflow does not restart other reactors. Checks: as above plus `scripts/test-rust` filter for the new daemon test.
+5. **Workflows: agent tools** (`workflows_save`, `workflows_list`, `workflows_run`) with doc comments that point at catalog's `about`/`read-wit`. Done when: an agent creates a working workflow from a sentence. Checks: `cargo test -p workflows-extension`.
+
+---
+
+## 2. Todo and Agenda data
+
+### Recommendation
+
+**Todo (`mozaic:todo`)** stores everything as facts on the `mozaic:todo` stream:
+- `todo-added { todo { id, text, due: option<string> (date or date-time text), note: option<string>, from: option<string> (you, an agent, a workflow) } }`, `todo-changed { todo }`, `todo-done { id }`, `todo-reopened { id }`, `todo-removed { id }`.
+- `todos-ranked { order: list<ranked> }` with `ranked { id, why: string }` (one line each, as in the artboard: "Due today. Priya has asked twice."), and `digest-written { text }` (the short day summary at the top).
+- The fold keeps open todos, done ones from the last 7 days (count for older), the last ranking and digest.
+
+Ways in:
+- **Typed**: an `ask` block at the top, "Add a task", sends `add { text }`. `!today`, `!tomorrow`, `!fri` at the end set `due`; nothing more clever.
+- **Agent tools**: `todo_list` (query, read), `todo_add`, `todo_done`, `todo_rank`, `todo_digest` (requests, acts). `todo_rank` refuses ids it doesn't know and keeps unranked todos after the ranked ones, so a partial ranking loses nothing.
+- **Workflows**: Do kind "Add a todo".
+
+How the agent takes part (sessions live on terminals):
+- **Rank with agent** button on the Todo app sends `mozaic:agent/tell-claude` with a `selection` naming the Todo panel and the text "Rank my open todos with todo_list and todo_rank, and write a five-line digest with todo_digest." Agent's existing routing (`claude-target`, `link-terminal`) decides which terminal answers, and its target chip shows on the Todo panel as it does for Prompt…. No new assistant concept in Todo.
+- **The morning digest** is a sample workflow shipped switched off: "Weekdays 07:00, prompt the assistant terminal: …". Ranking time shows as "ranked 06:10" from the `todos-ranked` fact's time.
+
+**Agenda (`mozaic:agenda`)** stores days and suggestions as facts:
+- `day-read { date, events: list<event>, from: source }` replaces that day's events from that source. `event { start, end (local "HH:MM" or all-day), title, where: option<string>, note: option<string>, link: option<string>, related: option<string> (a todo id) }`. `source` is `agent` or `file(path)`.
+- `suggestion-made { suggestion { id, text, accept: accept-kind } }` where `accept-kind` is `add-todo(text)` or `tell-agent(text)`; `suggestion-accepted { id }`, `suggestion-dismissed { id }`.
+- The fold keeps today and the next 7 days, and open suggestions.
+
+Ways in:
+- **Agent tools** (primary for v1): `agenda_set_day(date, events)`, `agenda_suggest(text, accept)`, `agenda_day(date)` (read). **Read calendar** on the Agenda app tells the agent (same `tell-claude` route) to read today's and tomorrow's calendar with its own calendar tools and record them. Dylan's agents already have Google Calendar connectors through his Claude account, so v1 gets calendar data with no Mozaic secret store, and the token never touches Mozaic.
+- **Files** (deterministic, no agent): setting `calendar-files: list<string>` of `.ics` paths. The reactor watches each file (`Watch`) and reads it in a spawned `cat`, line by line, keeping only events in [today − 1, today + 7]: single events, and `RRULE` with `FREQ=DAILY|WEEKLY`, `BYDAY`, `UNTIL`, `COUNT`; any other rule shows the first occurrence with a "repeats" badge. Files over 5 MB are refused with a banner.
+- **No fetching with `curl` in v1.** A private calendar URL is a secret, and settings are readable by agents (`mozaic_settings`) and, through the carrier, by sandboxes. When it is wanted, the URL goes in the macOS Keychain and the reactor runs `security find-generic-password -s <item> -w`, then `curl -K -` with the URL on standard input so it is never in settings or a process list. Backlog.
+- Accepting a suggestion: `add-todo` sends `mozaic:todo/add`; `tell-agent` sends `tell-claude` with the text. Both record `suggestion-accepted`.
+
+Draw (no new blocks): Todo is a `progress` line (idle, "ranked 06:10"), the digest as `markdown`, a `listing` of open todos in ranked order, each row: number and text as label, `why` as detail, due as a badge (amber when today, red when past), `mark: idle`, a **Done** action, right-click Edit/Remove; then a folded **Done** `section`. Agenda is a `section` per day; each event a `card` with `rail: true` titled "09:30 – 09:45 Standup" holding its note; gaps of 2 hours or more as `event` blocks "Open, no meetings"; then **Suggested by agent** as a `stacked` listing with Accept and Dismiss.
+
+### Alternatives considered
+
+- **Todo as Markdown file (`todo.md`) the agent edits directly.** Easy to read, but concurrent edits by Dylan and an agent lose lines, and the app would need a parser for whatever was written. Facts give history and undo. Rejected for v1; an **Export to Markdown** action is cheap later.
+- **Todo backed by Workbook.** Workbook is per project and Git-synced; a personal day list is not project work. Rejected.
+- **Agenda through Calendar.app (EventKit or AppleScript).** Covers every account Dylan has, but needs a macOS privacy prompt for the daemon and a helper binary. Kept as a later source.
+- **Mozaic holding Google tokens.** No secret store, and the relic's "Isolation and connections" is open. Rejected for v1.
+
+### Risks
+
+- **Private data**: calendar and todo text sits in Mozaic's log (local, never trimmed) and is readable by every agent through the read tools, including sandboxed ones through the carrier. Recommend the carrier's default read list leave out `todo_*` and `agenda_*` (see Memory). Calendar text recorded by the agent is what the agent already read.
+- **Data loss**: none for todos (facts). A bad `agenda_set_day` replaces a day from the agent only, never file events, and the previous one stays in the log.
+- **Resources**: each Read calendar or Rank is an agent turn in an already-running terminal. Nothing polls. ICS parsing is bounded by the size cap and done in pieces as lines arrive.
+
+### Unsettled visible choices
+
+1. Ticking a todo: (a) listing row with a Done button and ✓ mark when done (recommended, no window change), (b) a `picks` checklist (no due badges or reasons), (c) add `badges: option<list<badge>>` to `pick-option` (small `ui.wit` change).
+2. Where the day digest and calendar summary sit: (a) top of Todo, as in the artboard (recommended), (b) top of Agenda only.
+3. Agenda layout: (a) cards on a rail per day (recommended), (b) a `table` of times and titles, (c) a new day-strip block (see question 7).
+4. Agent route: (a) `tell-claude` to the panel's linked terminal (recommended), (b) always the Assistant workspace's terminal.
+
+### Stories
+
+1. **Todo**: facts, fold, app, typed add with `!today`, agent tools, Rank with agent through `tell-claude`. Done when: Dylan adds a todo, an agent ranks it, and it shows ranked with reasons. Checks: `cargo test -p todo-extension`, `scripts/build-wasm`.
+2. **Agenda from the agent**: facts, `agenda_set_day`, `agenda_suggest`, Accept/Dismiss, Read calendar. Done when: an agent records today's meetings and a suggestion that becomes a todo on Accept. Checks: as above.
+3. **Agenda from `.ics` files**: watched files, bounded reader, simple RRULEs. Done when: a saved `.ics` shows its events within a second of saving. Checks: as above.
+4. **Morning digest sample workflow** (after Workflows story 3): shipped off. Done when: switching it on runs at 07:00 and updates Todo and Agenda. Checks: `cargo test -p workflows-extension`.
+
+---
+
+## 3. Control
+
+### Recommendation
+
+`mozaic:control`, a rail app (and a panel kind, so a "Control" workspace can hold it full size) with two parts. Connections are left out.
+
+**What it reads, and how without folding others' facts**: its reactor reacts to `mozaic:attention/signal-raised`, `signal-cleared`, and agent's session-level facts only (`session-started`, `session-ended`, `session-failed`, `session-lost`, `session-restarted`, `turn-started`, `turn-finished`, `turn-interrupted`, `permission-asked`, `permission-answered`, `question-asked`, `question-answered`), never the streaming ones. On each, debounced to once per second, it queries `mozaic:attention/signals` and `mozaic:agent/sessions` and records `seen { needs: list<need>, threads: list<thread> }` on its own stream **only when it differs from the last one**. Rows hold no moving clock values (last activity is a start time in milliseconds the window can show as a time), so an idle machine records nothing. `restarted` records a fresh `seen`.
+
+**Needs you**: a `stacked` listing of attention's signals (worst first), each row with the signal's `panel`, a **Go to panel** open action, and the signal's own actions (they already name their requests and streams, so Approve and Answer work as in the Inbox), and **Dismiss** (`mozaic:attention/dismiss`).
+
+**Threads**: a `listing` grouped by workspace, one row per session: label = panel name, detail = state ("Working: running tests", "Waiting on you", "Idle", "Stopped"), `mark` from the state, badges for provider and where it runs (Laptop, Sandbox, Cloud), `panel` set so clicking goes there. Row actions:
+- **Stop**: `mozaic:agent/cancel` on the terminal stream (cancels the turn).
+- **Restart**: `mozaic:agent/resume-wanted` on the terminal stream, offered when the state is lost or failed.
+- **Move to cloud**: the ds9 extension's move request, offered only when that session runs in a local DS9 sandbox and ds9 is installed (optional import). With no ds9, the button doesn't show.
+- A rail `status` showing "2 need you" in amber when anything waits.
+
+**Left out**: Connections (no secret store; relic open question), "Allow for this thread / Allow and save" network approvals (no network gating exists locally), stalled-thread detection beyond what agent's state says (the window's `progress.quiet-after` covers "no activity" in the session itself).
+
+### Alternatives considered
+
+- **Put the content in the content store and draw it with `stored`** (as sketch does). Fewer fold fields, but each change stores a new blob that is never swept unless named in `[[swept-content]]`, and sweeping can clear the current one. Facts that change only on real changes are smaller and simpler.
+- **No Control extension: a Threads app in agent plus the Inbox.** Least duplication, but the relic decided Control is an extension over both, and Dylan wants one place.
+- **A helper process polling both queries.** Same result with a process running all the time. Rejected.
+
+### Risks
+
+- **Resources**: hearing session-level facts is a handful per turn; each handler does two queries at most once a second. Recording only on change keeps the log small.
+- **Private data**: signal titles and session names are copied into Control's facts; they are already in the log.
+- **Dependency**: Control's Threads waits on agent's `sessions` query (other work). Needs you can ship first.
+
+### Unsettled visible choices
+
+1. Where Control lives: (a) a rail app that is also a panel kind (recommended), (b) a dedicated workspace made at first start, (c) only a panel.
+2. Threads layout: (a) listing grouped by workspace (recommended, matches the List), (b) a `table` like the artboard (no per-row buttons today).
+3. Stop meaning: (a) cancel the turn (recommended, matches today), (b) end the session to free its memory, once agent's idle-stop work lands.
+
+### Stories
+
+1. **Control: Needs you**: reactor, `seen` fact, stacked listing with signal actions, rail status. Done when: an approval shows in Control and Approve works there. Checks: `cargo test -p control-extension`, `scripts/build-wasm`.
+2. **Control: Threads** (after agent's `sessions`): rows, marks, badges, Stop and Restart. Done when: three terminals' sessions show with correct state and Stop cancels a turn. Checks: as above.
+3. **Control: Move to cloud** (after ds9's move): optional import, button only for local sandboxes. Done when: a local sandbox session moves and its row's badge says Cloud. Checks: as above.
+
+---
+
+## 4. Memory
+
+### Recommendation
+
+`mozaic:memory`. **Markdown files are the source of truth, and the log keeps every version.**
+
+- Folder: setting `folder`, default `~/.config/mozaic/memory/`, outside every repository so nothing is committed by accident. Layout: `general/<slug>.md` and `projects/<repo folder name>/<slug>.md`. Each file starts with a small front matter: `title`, `kind` (fact, preference, decision, how-to), `root` (the repository's full path, for project memories), `private: true` (never given to agents), `updated`.
+- The reactor watches the folder (`FolderWatch`). Each change is read (files over 16 KB are listed but not given to agents, with a warning) and recorded as `memory-read { memory { id (relative path), title, kind, root, private, text } }` or `memory-gone { id }`. The fold holds the current set. Every version Dylan or an agent writes is a fact, so a deleted or overwritten memory can be restored from **History**.
+- Writes by agents go through the reactor: write to a temp file and rename. If the file changed since the version the agent read, it writes a new file `<slug>-2.md` instead of overwriting. `forget` moves the file to `.trash/` in the folder, never deletes.
+
+Tools (named as `mozaic mcp` names them):
+- `memory_recall(about: string)`: request with `reads = true`, no `stream`, so it is asked on the calling terminal. The reactor finds that terminal's folder (`mozaic:terminal` queries) and its repository root, and answers general memories plus that repository's, never other projects', never private ones, best matches first by word overlap with title and text, at most 10 and 8 KB in all.
+- `memory_list()`: same scoping, titles and kinds only.
+- `memory_remember(title, text, kind, scope: general | project)`: act.
+- `memory_forget(id)`: act.
+
+App: a rail sidebar listing memories by scope (filter chips General, This project, Private), each row opening the file in the editor beside (`mozaic:file`), with History and Forget in its menu, and **Open folder**.
+
+**Privacy for sandboxed agents**: memory asks agent's `sessions` where the calling terminal's session runs. Setting `sandboxed-agents`: `none` (default: recall and list answer "memory isn't shared with sandboxes"), `general` (general memories only), `all`. On top, recommend the ds9 carrier's default read list (spike 2's choice 1a) leave out `memory_*`, `todo_*`, `agenda_*`, so each call from a sandbox asks on the Mac. Local agents can read the folder from disk anyway; the scoping is about what is offered, not a wall.
+
+### Alternatives considered
+
+- **Facts only, like `templates/claude-tool` (jot).** Simple and lossless, but Dylan can't read or edit memories in an editor or with grep, which he wants. The files plus facts design keeps both.
+- **Reuse Claude Code's own memory files (`~/.claude/projects/.../memory`).** Works for Claude only; Deckard runs several providers. Memory could later import them as read-only.
+- **Memory inside each repository (`.mozaic/memory/`).** Travels with the project but leaks into commits and into sandboxes that mount the repo. Rejected.
+
+### Risks
+
+- **Data loss**: concurrent edits (Dylan in the editor, an agent writing) are handled by never overwriting a changed file; every version is a fact.
+- **Private data leaks**: the main risk is a sandbox with an open network reading memories. Default `none` plus the carrier gate. Project scoping stops one client's notes reaching another project's agent.
+- **Resources**: the fold holds at most the files' text (cap 2,000 memories × 16 KB); recall is word matching over that, bounded by the cap.
+
+### Unsettled visible choices
+
+1. Folder: (a) `~/.config/mozaic/memory` (recommended), (b) `~/Documents/Memory` (visible in Finder, may sync to iCloud), (c) Mozaic's data folder (hidden).
+2. Sandboxes by default: (a) none (recommended), (b) general only, (c) all.
+3. One file per memory (recommended) or one file per scope.
+
+### Stories
+
+1. **Memory files and app**: folder watch, `memory-read`/`memory-gone`, app, History and restore. Done when: editing a file in the editor updates the app within a second, and a deleted file can be restored. Checks: `cargo test -p memory-extension`, `scripts/build-wasm`.
+2. **Memory tools with project scoping**: recall/list/remember/forget, terminal-to-repo scoping, safe writes. Done when: an agent in repo A can't recall repo B's memory. Checks: as above.
+3. **Sandbox setting** (after agent's `sessions` reports where a session runs). Done when: a sandboxed agent's recall answers per the setting. Checks: as above.
+
+---
+
+## 5. Workbook board
+
+### Recommendation
+
+`mozaic:workbook`, a `[[panel]]` kind "Workbook board" with `here = true` (starts on the folder in front), `ask = { field = "folder", pick = "folder" }`, `key` = repository root (opening it again brings it in front), `name` = "<repo> board", `icon = "list"`.
+
+- **Opening** (`open { folder }`): the reactor runs `git -C <folder> rev-parse --show-toplevel --git-common-dir`, then checks `<root>/.workbook/config.json`. It records `board-opened { root, common-dir }` on the panel stream and `watching { panel, root }` on its own stream (so `restarted` can pick every open board back up). `close` records `board-closed`.
+- **Reading**: `workbook status list --json` (columns: status, label, order, counts) and `workbook list --json`, run with `cwd` at the root, a 20-second limit, and at most one read in flight per board. Done statuses (tagged `done`) show only their count by default (`total`, empty text "142 done"): setting `show-done` (default false). Each column shows at most `cards-per-column` (default 50), with `total` saying how many there are. Cards keep only id, title (cut at 140 characters), priority, labels, assignees and due date; descriptions are dropped as they are parsed.
+- **Drawing**: the reactor builds the `board` block (columns in status `order`, card `kind` = short id, badges for priority and due, `people` from assignees, card `popup` = `card { id }`), puts it in the content store, and records `board-drawn { root, content, read-at, counts }` only when the content hash changed. The panel query answers a header line (repo, Refresh, Sync), then `stored(content)`. Large boards never travel in a fact.
+- **Moving**: the board's `move` request `{ card, column, before }` runs `workbook update <card> --status <column> --json`, then, when `before` is given, `workbook move <card> --before <before> --json`; it answers once both finish, then reads again. A failure answers with Workbook's message (the window puts the card back) and the board shows a `banner`.
+- **Card popup**: `workbook show <id> --json` turned into blocks: title as `headline`, status and priority, description as `markdown`, comments as `card`s. A **Start work** button sends `tell-claude` with "Take Workbook task <id>" (agents have the workbook skill).
+- **Refreshing**: a `FolderWatch` on `<common-dir>/refs/workbook` and a `Watch` on `<common-dir>/packed-refs`; changes are gathered for a second, then one read. No polling. **Sync** runs `workbook sync` only when clicked (network), with setting `sync-on-open` (default false).
+- **Failing safely**: no git repository, no `.workbook`, `workbook` not installed (spawn fails), a non-zero exit, or JSON that doesn't parse each show an `empty` or `banner` block with the reason and keep the last good board. Never runs `workbook setup` on its own; **Set up Workbook here…** is a button with a confirm.
+
+### Alternatives considered
+
+- **Cards as facts (one fact per read).** A board of 200 tasks can pass the 64 KB fact note and grows the log on each read. Rejected for the content store plus a small fact.
+- **Polling every N seconds.** Simple but wakes a process forever per open board. Rejected for ref watching.
+- **A docked panel that follows the workspace in front** (`follows-here`). Nice, but its query can't start a read; a board per repository opened by `open` is simpler. Later.
+- **`workbook serve`** (HTTP). Needs a port and a long-running server. Rejected.
+
+### Risks
+
+- **Data loss**: a drag goes straight to `workbook update`, which is one commit in Workbook's history, so it can be undone with another move. No deletes from the board in v1.
+- **Resources**: `workbook list --json` includes every description, so a big project is a big read (parsed line by line and trimmed, run only on change). The content store keeps one blob per change; small.
+- **Private data**: none new; task text stays local, and `sync` is explicit.
+
+### Unsettled visible choices
+
+1. Done column: (a) count only (recommended), (b) the last 20 done, (c) hidden.
+2. Card click: (a) popup with details and Start work (recommended), (b) open `workbook show` in a terminal.
+3. Where the board opens: (a) a panel per repository (recommended), (b) a rail app following the workspace in front.
+
+### Stories
+
+1. **Board read-only**: panel, open, read, draw through content store, refs watching, safe failures. Done when: the fork's board shows its five columns and updates within a second of `workbook update` in a terminal. Checks: `cargo test -p workbook-extension` (fixtures of `--json` output, no real CLI), `scripts/build-wasm`.
+2. **Drag to move and reorder**: `move` request, `--status` then `move --before`, error banner. Done when: dragging a card to Ready changes its status in `workbook list`. Checks: as above.
+3. **Card popup, Start work, Sync, Set up**: Done when: a card's description shows in its popup and Start work prompts the linked terminal. Checks: as above.
+
+---
+
+## 6. Packaging and scope
+
+### Recommendation
+
+- **One extension per component**, each in the fork's `extensions/<name>/` with its own WIT and tests, `mozaic:` names so each can be offered upstream alone: `mozaic:workbook`, `mozaic:todo`, `mozaic:agenda`, `mozaic:memory`, `mozaic:control`, `mozaic:schedules`, `mozaic:workflows` (plus the generated `mozaic:workflow-ears`). One extension per job matches rule one (`docs/extensions/reference.md:5-11`), isolates reactor crashes and fuel, and lets Dylan switch one off.
+- **The "pack" is a workspace template, not an extension**: a "Daily" template (Todo, Agenda, Control panels) opened with `mozaic:workspace/open-template`, offered from ⌘P by Control. No pack concept is added.
+- **v1**: Workbook board, Todo, Memory, Agenda (agent and `.ics`), Control (Needs you, Threads; Move to cloud once ds9 has it), Schedules, Workflows.
+- **Backlog stories** (not v1): Email digest (needs connections or an agent-fed digest like Agenda; filler in the artboards), Assistant chat as its own tile (decided against: use a terminal and Prompt…), Connections and the Keychain-backed secret helper, the Convex bridge (cloud schedules, webhooks, thread mirror), the phone app, Calendar.app source, `curl`-fetched calendars, Workflows "Run code" and webhook triggers.
+- **Build order**: Workbook board (self-contained, highest daily value, proves the content-store pattern), Todo, Memory, Agenda, Control Needs you, Schedules, Workflows (definitions, then schedules, then the ears), Control Threads when agent's `sessions` lands, Move to cloud when ds9 has it.
+
+### Alternatives considered
+
+- **One `mozaic:deckard` extension with every component.** One crate, but one crash stops all of them, one fuel budget, and nothing can be offered upstream alone. Rejected.
+- **A separate repository linked with `mozaic ext link`.** Keeps the fork clean, but loses the shared build, test tiers and generated client crates. Rejected for v1.
+
+### Risks
+
+Seven new reactors: each idles at near zero (no polling anywhere above); the generated ears adds one.
+
+### Unsettled visible choices
+
+1. Names: (a) `agenda` (recommended, the artboard's word), (b) `calendar` (the relic's word).
+2. Rail placement: (a) Todo and Agenda on the left rail, Control and Workflows on the top rail (recommended), (b) all on the left.
+
+### Stories
+
+The stories in sections 1 to 5, in the build order above, plus:
+- **Daily workspace template** command in Control. Done when: ⌘P "Open Daily" opens Todo, Agenda and Control in one workspace. Checks: `cargo test -p control-extension`.
+
+---
+
+## 7. Block gaps
+
+### Recommendation
+
+**No new block or field is needed for v1.** Each panel above is drawn with existing blocks: `board`, `stored`, `listing` (with `mark`, `badges`, `actions`, `stacked`, `panel`), `card` with `rail` and `event`, `form`, `table`, `progress`, `section`, `banner`, `empty`, `ask`, `toggle`.
+
+Two optional, additive changes, only if Dylan picks them in the choices above:
+1. `pick-option.badges: option<list<badge>>` (`wit/ui.wit:568-572`), so a `picks` checklist can carry due chips. Only for Todo choice 1(c).
+2. A `day` block for the artboard's hour strip: `record day { start-hour: u8, end-hour: u8, now: option<u64>, spans: list<day-span> }`, `record day-span { from: string, to: string, label: string, tone: option<tone> }` (one level, no recursion). Only for Agenda choice 3(c). The relic says a visual the kit lacks is a window change, so this would be its own story with the window drawing it and goldens regenerated.
+
+### Alternatives considered
+
+- Adding a "todo row" block. The listing row already has a mark, badges and buttons.
+- Drawing the agenda in a `web` block from generated HTML. Escapes the kit and the theme. Rejected.
+
+### Risks
+
+None for v1. If a block is added later: the `wit/` tier checks (`UPDATE_GOLDEN=1 ... the_app_has_the_generated_types_for_each_protocol`) and every hand-built record in `templates/` must still compile.
+
+### Story
+
+- (Optional) **Day strip block**: ui.wit, generated types, window CSS in `app/src/renderer/styles/kit/day.css`, Agenda using it. Done when: Agenda shows the hour strip in both themes. Checks: the `wit/` tier, `bun run typecheck`, `bun run check`, `bun run test`, `scripts/window`.
+
+---
+
+## Top risks across the proposal
+
+1. **The ears relies on running a reactor.wasm under a WIT it wasn't built for.** It works by how the host routes by type name, but nothing promises it. A daemon test pins it, and option 2 is the fallback.
+2. **Private data reaching sandboxes with an open network** through read tools (memory, todo, agenda, terminal output in workflow prompts). Defaults: memory `none` for sandboxes, the carrier's short read list, workflow prompts not sent to sandboxed sessions unless chosen.
+3. **Log and CPU growth from always-on components**: Control and the board record only on change; the board's data lives in the content store; the ears and Workflows have rate caps and pause runaway workflows; nothing polls.

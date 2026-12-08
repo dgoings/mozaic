@@ -1,0 +1,1 @@
+The ruling's single "Deckard" preset spanning canvas and agent cannot be one manifest preset. The daemon's `ApplyPreset` takes one package and preset, which `mozaic mcp` already uses.

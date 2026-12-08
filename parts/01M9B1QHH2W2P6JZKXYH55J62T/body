@@ -1,0 +1,1 @@
+The host takes any request type as a string, but `mozaic_reactor::request` needs a static `R::TYPE`. Nothing in the repository sends a request by name today. A small additive helper in the guest crate closes it with no host change.

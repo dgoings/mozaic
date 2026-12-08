@@ -1,0 +1,1 @@
+components-B proposed the Daily template; the ruling added the Deckard preset. The plan builds the preset as canvas's "Deckard" plus a setup command that also applies agent's "Light on memory" through a new CLI command (see q-preset in the spec).

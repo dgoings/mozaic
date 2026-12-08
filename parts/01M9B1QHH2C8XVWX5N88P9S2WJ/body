@@ -1,0 +1,1 @@
+components-A proposed `deckard:` names to avoid claiming the core namespace and because a package can never be renamed once facts exist; components-B proposed `mozaic:` names so each could be offered upstream alone. Both proposed one extension per component. The ruling took B's naming: nothing is shared yet, so a later rename costs nothing now.

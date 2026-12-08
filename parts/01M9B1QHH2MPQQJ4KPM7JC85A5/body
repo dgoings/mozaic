@@ -1,0 +1,1 @@
+components-A reports that request payloads are logged in full. If true, text sent to memory's `remember` is in the log though never a fact. Tracked as the spec's q-payloads; C3 confirms and records the answer here.

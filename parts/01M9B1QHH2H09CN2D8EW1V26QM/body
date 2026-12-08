@@ -1,0 +1,1 @@
+components-B found the host routes events to a reactor by type name from its WIT's `reacts`, and the daemon loads `reactor.wasm` separately from the WIT, and that a new folder in `~/.config/mozaic/extensions` loads without restarting other reactors. That is the basis of the backlog ears design; it needs a daemon test before anyone relies on it.

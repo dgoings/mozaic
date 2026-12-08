@@ -1,0 +1,1 @@
+Both members proposed hearing session-level facts and recording on change; components-A used several small facts, components-B one `seen` fact with a one-second debounce. The ruling took the on-change mirror; the plan uses B's single fact and debounce. Connections stay out because there is no secret store.
