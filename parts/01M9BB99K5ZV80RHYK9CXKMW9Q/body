@@ -1,0 +1,1 @@
+'restarts the adapter for a new carrier generation and keeps it for a dropped link' kills the carrier and starts a new one with the same terminal, which reaches the same holder and gets a new adapter. Not duplicated.
