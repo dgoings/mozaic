@@ -1,0 +1,1 @@
+A run that is skipped as busy still records run-started and run-finished skipped(busy), and the caller gets an error sentence.
