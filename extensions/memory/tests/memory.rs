@@ -56,13 +56,27 @@ fn in_terminal(rig: &Rig, stream: &str, cwd: &Path) {
 }
 
 fn remembered(rig: &Rig, stream: &str, title: &str, text: &str, scope: Scope) -> Written {
+    remembered_serving(rig, stream, title, text, scope, 1)
+}
+
+fn remembered_serving(
+    rig: &Rig,
+    stream: &str,
+    title: &str,
+    text: &str,
+    scope: Scope,
+    serving: usize,
+) -> Written {
     let remember = Remember {
         title: title.to_owned(),
         text: text.to_owned(),
         tags: vec!["test".to_owned()],
         scope,
     };
-    match rig.request_during(stream, &remember, || serve(rig, 1)).0 {
+    match rig
+        .request_during(stream, &remember, || serve(rig, serving))
+        .0
+    {
         WitResult::Ok { value } => value,
         WitResult::Err { value } => panic!("remembering {title}: {value}"),
     }
@@ -109,15 +123,16 @@ fn a_memory_is_recalled_in_its_repository_and_general_ones_everywhere_each_write
         Scope::General,
     );
     assert_eq!(tea.path, "general/tea.md");
-    serve(&rig, 6);
+    let built = remembered_serving(&rig, A, "Build", "Build app A with bun.", Scope::Project, 2);
+    assert!(built.path.starts_with("projects/app-a-"));
+    serve(&rig, 5);
     until("the first commit", || {
         (commits(&folder) == "1").then_some(())
     });
-    assert_eq!(git(&folder, &["log", "-1", "--format=%s"]), "remember tea");
-
-    let built = remembered(&rig, A, "Build", "Build app A with bun.", Scope::Project);
-    assert!(built.path.starts_with("projects/app-a-"));
-    serve(&rig, 2);
+    assert_eq!(
+        git(&folder, &["log", "-1", "--format=%s"]),
+        "remember tea; remember build"
+    );
     remembered(
         &rig,
         B,
@@ -126,7 +141,7 @@ fn a_memory_is_recalled_in_its_repository_and_general_ones_everywhere_each_write
         Scope::Project,
     );
     serve(&rig, 2);
-    until("three commits", || (commits(&folder) == "3").then_some(()));
+    until("two commits", || (commits(&folder) == "2").then_some(()));
 
     let from_a: Vec<String> = recalled(&rig, A, "build tea")
         .into_iter()
@@ -173,5 +188,6 @@ fn a_memory_is_recalled_in_its_repository_and_general_ones_everywhere_each_write
     for text in ["Oolong", "Green tea", "with bun", "secret build"] {
         assert!(!list.contains(text), "{text} is in the drawn list");
     }
-    assert_eq!(commits(&folder), "3");
+    assert_eq!(commits(&folder), "2");
+    assert_eq!(git(&folder, &["status", "--porcelain"]), "M general/tea.md");
 }

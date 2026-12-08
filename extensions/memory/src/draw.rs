@@ -1,20 +1,20 @@
 use std::path::Path;
 
-use mozaic_ui::{Action, Block, Grouping, ListEntry, Listing, Row};
+use mozaic_ui::{Action, Block, Filter, FilterChip, Grouping, ListEntry, Listing, Row};
 use serde_json::json;
 
 use crate::index::{Entry, Index};
 use crate::store::{self, Place};
 
 pub const KIND: &str = "memory-list";
-const OPEN_PATH: &str = "mozaic:file/open-path";
+const SHOW: &str = "mozaic:file/show";
 const GENERAL: &str = "General";
 
 fn opening(path: &Path) -> Action {
     Action {
         label: "Open".to_owned(),
-        request: OPEN_PATH.to_owned(),
-        payload: json!({ "path": path, "view": null, "preview": null }).to_string(),
+        request: SHOW.to_owned(),
+        payload: json!({ "path": path }).to_string(),
         strm: None,
         confirm: None,
     }
@@ -51,6 +51,14 @@ fn entry(folder: &Path, relative: &str, title: &str, tags: &[String], place: &Pl
     }
 }
 
+fn chip(label: &str, tag: &str) -> FilterChip {
+    FilterChip {
+        label: label.to_owned(),
+        tag: tag.to_owned(),
+        tone: None,
+    }
+}
+
 pub fn blocks(folder: &Path, index: &Index) -> Vec<Block> {
     let mut rows: Vec<(Place, String, &String, &Entry)> = index
         .entries()
@@ -68,14 +76,21 @@ pub fn blocks(folder: &Path, index: &Index) -> Vec<Block> {
         .into_iter()
         .map(|(place, _, relative, each)| entry(folder, relative, &each.title, &each.tags, &place))
         .collect();
-    vec![Block::Listing(Listing {
-        entries,
-        grouping: Grouping::ByGroup,
-        fold_in_front: false,
-        empty: Some("No memories yet. Agents add them with remember.".to_owned()),
-        reorder: None,
-        stacked: None,
-    })]
+    let filter = Block::Filter(Filter {
+        placeholder: "Filter memories".to_owned(),
+        chips: vec![chip("General", "general"), chip("Projects", "project")],
+    });
+    vec![
+        filter,
+        Block::Listing(Listing {
+            entries,
+            grouping: Grouping::ByGroup,
+            fold_in_front: false,
+            empty: Some("No memories yet. Agents add them with remember.".to_owned()),
+            reorder: None,
+            stacked: None,
+        }),
+    ]
 }
 
 #[cfg(test)]
@@ -105,7 +120,8 @@ mod tests {
         index.rescan(folder.path(), None);
         let drawn = serde_json::to_value(blocks(folder.path(), &index)).unwrap();
         assert!(!drawn.to_string().contains("private text"));
-        let entries = drawn[0]["entries"].as_array().unwrap();
+        assert_eq!(drawn[0]["_tag"], "filter");
+        let entries = drawn[1]["entries"].as_array().unwrap();
         let shown: Vec<(&str, &str)> = entries
             .iter()
             .map(|each| {
@@ -123,7 +139,7 @@ mod tests {
                 ("app", "Use bun")
             ]
         );
-        assert_eq!(entries[0]["open"]["request"], "mozaic:file/open-path");
+        assert_eq!(entries[0]["open"]["request"], "mozaic:file/show");
         let opened: serde_json::Value =
             serde_json::from_str(entries[0]["open"]["payload"].as_str().unwrap()).unwrap();
         assert_eq!(

@@ -395,6 +395,17 @@ fn current(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
+fn cut(mut text: String) -> String {
+    if text.len() > MOST_TEXT {
+        let mut end = MOST_TEXT;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
+}
+
 pub fn stem(path: &Path) -> String {
     path.file_stem()
         .and_then(|stem| stem.to_str())
@@ -413,7 +424,7 @@ pub fn revise(
     let hash_now = hash(now.as_bytes());
     if hash_now != base.trim() {
         return Ok(Revised::Changed {
-            text: parse(&now).body,
+            text: cut(parse(&now).body),
             hash: hash_now,
         });
     }

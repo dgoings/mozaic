@@ -54,7 +54,7 @@ interface types {
 interface facts {
   use mozaic:common/types@0.1.0.{content-ref};
 
-  /// The Memory app's list was drawn again: `blocks` is its `list<block>` in the content store, holding titles and never a memory's text. On `mozaic:memory`.
+  /// The Memory app's list was drawn again: `blocks` is its filter and list as `list<block>` in the content store, holding titles and tags and never a memory's text. On `mozaic:memory`.
   record memories-drawn {
     blocks: content-ref,
   }
@@ -69,11 +69,11 @@ interface requests {
 
   /// Recalls the memories that share the most words with `about`, newest first among equals: general ones and those of the repository this terminal is in, never another repository's. Answers at most `limit` and never more than 10 memories, with at most 8 KB of text in all. What it answers also passes through Mozaic's request log.
   recall: func(about: string, limit: option<u32>) -> result<list<recalled>, string>;
-  /// Lists the memories in `scope`, or both general ones and this terminal's repository's when it's left out, newest first and at most 200, without their text.
+  /// Lists the memories in `scope`, or both general ones and this terminal's repository's when it's left out, newest first and at most 200, without their text. What it answers also passes through Mozaic's request log.
   memories: func(scope: option<scope>) -> result<list<memory>, string>;
   /// Remembers `text`, Markdown of at most 64 KB, under a one-line `title` and up to 10 `tags`, as a new file: in general, or in this terminal's repository's memories when `scope` is project. It never replaces a memory; a title already taken gets a file of its own. Answers its path and hash. The text also passes through Mozaic's request log.
   remember: func(title: string, text: string, tags: list<string>, scope: scope) -> result<written, string>;
-  /// Replaces the text of the memory at `path` with `text` when its file's SHA-256 is still `base`, as recall or memories answered it, keeping its title and tags. When the file changed since, it writes nothing and answers the file's text and hash now. Only general memories and this terminal's repository's can be revised. The text also passes through Mozaic's request log.
+  /// Replaces the text of the memory at `path` with `text` when its file's SHA-256 is still `base`, as recall or memories answered it, keeping its title and tags. When the file changed since, it writes nothing and answers the file's text now (at most 64 KB) and its hash. Only general memories and this terminal's repository's can be revised. The text also passes through Mozaic's request log.
   revise: func(path: string, text: string, base: string) -> result<revision, string>;
   /// Forgets the memory at `path` by moving its file into the folder's .trash, from where you can bring it back; nothing is deleted. Only general memories and this terminal's repository's can be forgotten. Answers where it went.
   forget: func(path: string) -> result<string, string>;
@@ -85,7 +85,7 @@ interface queries {
   use mozaic:common/types@0.1.0.{content-ref};
   use mozaic:ui/section@0.1.0.{block};
 
-  /// The Memory app: a filter, the memories' titles under General and each project, each opening its file, and Open folder.
+  /// The Memory app: a filter, the memories' titles under General and each project, each opening its file beside you, and Open folder.
   panel: func() -> list<block>;
   /// The list the app shows now in the content store, so it's recorded again only when it changes.
   drawn: func() -> option<content-ref>;

@@ -121,19 +121,21 @@ pub async fn root_of(cwd: &str) -> Option<String> {
     root.starts_with('/').then(|| root.to_owned())
 }
 
-async fn committed(folder: &Path, message: &str) {
+async fn committed(commits: &Commits, folder: &Path) {
     let at = folder.display().to_string();
     for args in first_use(folder) {
         if let Err(why) = ran(&command(&at, &args)).await {
             eprintln!("memory: git {} failed: {why}", args[0]);
+            commits.taken(folder);
             return;
         }
     }
+    let message = commit_message(&commits.taken(folder));
     if let Err(why) = ran(&command(&at, &add_args())).await {
         eprintln!("memory: git add failed: {why}");
         return;
     }
-    if let Err(why) = ran(&command(&at, &commit_args(message))).await {
+    if let Err(why) = ran(&command(&at, &commit_args(&message))).await {
         eprintln!("memory: git commit failed: {why}");
     }
 }
@@ -149,23 +151,28 @@ impl Commits {
         mozaic_reactor::spawn(committing(self.clone()));
     }
 
-    fn next(&self) -> Option<(PathBuf, Vec<String>)> {
+    fn next(&self) -> Option<PathBuf> {
         let mut queue = self.0.borrow_mut();
-        let Some((folder, _)) = queue.waiting.first().cloned() else {
+        let folder = queue.waiting.first().map(|(folder, _)| folder.clone());
+        if folder.is_none() {
             queue.running = false;
-            return None;
-        };
+        }
+        folder
+    }
+
+    fn taken(&self, folder: &Path) -> Vec<String> {
+        let mut queue = self.0.borrow_mut();
         let (same, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
             .into_iter()
-            .partition(|(each, _)| *each == folder);
+            .partition(|(each, _)| each == folder);
         queue.waiting = rest;
-        Some((folder, same.into_iter().map(|(_, what)| what).collect()))
+        same.into_iter().map(|(_, what)| what).collect()
     }
 }
 
 async fn committing(commits: Commits) {
-    while let Some((folder, written)) = commits.next() {
-        committed(&folder, &commit_message(&written)).await;
+    while let Some(folder) = commits.next() {
+        committed(&commits, &folder).await;
     }
 }
 
