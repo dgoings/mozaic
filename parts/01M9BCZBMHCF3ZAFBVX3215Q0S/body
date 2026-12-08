@@ -1,0 +1,1 @@
+If SIGTERM reaches the adapter first, the holder may relay an exit frame and the carrier would end the session. The fake executables cannot show this. To check in the real-sandbox story; the likely fix is to treat a signal exit as a lost holder.
