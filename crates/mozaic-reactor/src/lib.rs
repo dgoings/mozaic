@@ -202,6 +202,17 @@ pub fn query<Q: Query>(stream: &str, args: &Q) -> Result<Q::Reply, String> {
     serde_json::from_str(&answer).map_err(|error| error.to_string())
 }
 
+fn reply_to(asked: u32) -> impl Future<Output = Result<String, String>> + Send {
+    future::poll_fn(move |cx| {
+        let mut inbox = inbox();
+        if let Some(replied) = inbox.replies.remove(&asked) {
+            return Poll::Ready(replied);
+        }
+        inbox.waiting.push(cx.waker().clone());
+        Poll::Pending
+    })
+}
+
 pub fn request<R: Request>(
     stream: &str,
     request: &R,
@@ -209,20 +220,31 @@ pub fn request<R: Request>(
     let asked = serde_json::to_string(request)
         .map(|payload| host::request(stream, R::TYPE, &payload))
         .map_err(|error| error.to_string());
-    future::poll_fn(move |cx| {
-        let asked = match &asked {
-            Ok(asked) => *asked,
-            Err(error) => return Poll::Ready(Err(error.clone())),
-        };
-        let mut inbox = inbox();
-        if let Some(replied) = inbox.replies.remove(&asked) {
-            return Poll::Ready(replied.and_then(|reply| {
-                serde_json::from_str(&reply).map_err(|error| error.to_string())
-            }));
-        }
-        inbox.waiting.push(cx.waker().clone());
-        Poll::Pending
-    })
+    async move {
+        let reply = reply_to(asked?).await?;
+        serde_json::from_str(&reply).map_err(|error| error.to_string())
+    }
+}
+
+fn send_named(
+    send: impl FnOnce(&str, &str, &str) -> u32,
+    stream: &str,
+    type_: &str,
+    payload_json: &str,
+) -> impl Future<Output = Result<String, String>> + Send {
+    reply_to(send(stream, type_, payload_json))
+}
+
+pub fn request_named(
+    stream: &str,
+    type_: &str,
+    payload_json: &str,
+) -> impl Future<Output = Result<String, String>> + Send {
+    send_named(host::request, stream, type_, payload_json)
+}
+
+pub fn query_named(stream: &str, name: &str, args_json: &str) -> Result<String, String> {
+    host::query(stream, name, args_json)
 }
 
 pub fn settings<S: DeserializeOwned>() -> Result<S, String> {
@@ -571,6 +593,43 @@ mod tests {
         handling("01A");
         assert!(matches!(settled(later()), Ok(Some(Answered::Later(300)))));
         assert!(matches!(settled(Err("no".to_owned())), Err(reason) if reason == "no"));
+    }
+
+    #[test]
+    fn a_request_sent_by_name_goes_with_its_type_and_payload_and_answers_the_raw_reply() {
+        let sent = RefCell::new(Vec::new());
+        let asked = send_named(
+            |stream, type_, payload| {
+                sent.borrow_mut()
+                    .push([stream, type_, payload].map(str::to_owned));
+                7_001
+            },
+            "mozaic:todo",
+            "mozaic:todo/add",
+            r#"{"text":"x"}"#,
+        );
+        assert_eq!(
+            *sent.borrow(),
+            [["mozaic:todo", "mozaic:todo/add", r#"{"text":"x"}"#].map(str::to_owned)]
+        );
+        deliver(Message::Replied((
+            7_001,
+            Ok(r#"{"_tag":"ok","value":"1"}"#.to_owned()),
+        )));
+        assert_eq!(
+            futures::executor::block_on(asked),
+            Ok(r#"{"_tag":"ok","value":"1"}"#.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_request_sent_by_name_that_fails_answers_the_reason() {
+        let asked = send_named(|_, _, _| 7_002, "s", "t", "{}");
+        deliver(Message::Replied((7_002, Err("no such request".to_owned()))));
+        assert_eq!(
+            futures::executor::block_on(asked),
+            Err("no such request".to_owned())
+        );
     }
 
     #[test]
