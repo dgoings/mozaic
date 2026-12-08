@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p agenda-extension","load":"5.84 10.63 14.06","result":"passed","seconds":2,"title":"Agenda unit and log-scan tests","where":"laptop"}}
