@@ -1,0 +1,172 @@
+import type { Pane, TabSplit } from "../generated/mozaic_ui.ts"
+import type { TabState } from "./tabs.ts"
+
+export const GRID = 24
+export const LEAST = 3
+export const TRACKS = `repeat(${GRID}, minmax(0, 1fr))`
+
+export type Axis = "right" | "down"
+export type PaneCell = { readonly pane: Pane; readonly at: number; readonly column: string; readonly row: string }
+
+const MOST = GRID / LEAST
+
+const edges = (count: number) => Array.from({ length: count + 1 }, (_, at) => Math.round((at * GRID) / count))
+
+const spans = (count: number) => {
+  const cuts = edges(count)
+  return cuts.slice(0, -1).map((start, at) => ({ start, size: (cuts[at + 1] ?? GRID) - start }))
+}
+
+const pane = (panel: string | null, column: number, row: number, columns: number, rows: number): Pane => ({
+  panel,
+  column,
+  row,
+  columns,
+  rows,
+})
+
+const focusOn = (panes: readonly Pane[], panel: string | null) =>
+  Math.max(
+    0,
+    panes.findIndex((each) => each.panel === panel),
+  )
+
+const started = (panes: readonly Pane[], active: string | null): TabSplit => ({
+  panes,
+  focus: focusOn(panes, active),
+  shown: true,
+})
+
+const sideBySide = (open: readonly string[]) =>
+  spans(open.length).map(({ start, size }, at) => pane(open[at] ?? null, start, 0, size, GRID))
+
+const grid = (open: readonly string[]) => {
+  const columns = spans(2)
+  const rows = spans(Math.ceil(open.length / 2))
+  return rows.flatMap((row, down) =>
+    columns.map((column, across) =>
+      pane(open[down * 2 + across] ?? null, column.start, row.start, column.size, row.size),
+    ),
+  )
+}
+
+const mainStack = (active: string, stack: readonly string[], share: number) => {
+  const main = Math.min(GRID - LEAST, Math.max(LEAST, Math.round((share * GRID) / 100)))
+  return [
+    pane(active, 0, 0, main, GRID),
+    ...spans(stack.length).map(({ start, size }, at) => pane(stack[at] ?? null, main, start, GRID - main, size)),
+  ]
+}
+
+export const fromTiling = ({ open, active, tiling }: TabState, share: number): TabSplit => {
+  const front = active ?? open[0] ?? null
+  if (front === null || tiling === "one" || open.length < 2) return started([pane(front, 0, 0, GRID, GRID)], front)
+  if (tiling === "sideBySide") return started(sideBySide(open.slice(0, MOST)), front)
+  if (tiling === "grid") return started(grid(open.slice(0, MOST * 2)), front)
+  const stack = open.filter((panel) => panel !== front).slice(0, MOST)
+  return started(stack.length === 0 ? [pane(front, 0, 0, GRID, GRID)] : mainStack(front, stack, share), front)
+}
+
+const halves = (size: number) => {
+  const first = Math.ceil(size / 2)
+  return size - first < LEAST ? undefined : { first, second: size - first }
+}
+
+export const splitPane = (split: TabSplit, at: number, axis: Axis): TabSplit | undefined => {
+  const old = split.panes[at]
+  if (!old) return undefined
+  const cut = halves(axis === "right" ? old.columns : old.rows)
+  if (!cut) return undefined
+  const [kept, added] =
+    axis === "right"
+      ? [{ ...old, columns: cut.first }, pane(null, old.column + cut.first, old.row, cut.second, old.rows)]
+      : [{ ...old, rows: cut.first }, pane(null, old.column, old.row + cut.first, old.columns, cut.second)]
+  return {
+    ...split,
+    panes: [...split.panes.slice(0, at), kept, added, ...split.panes.slice(at + 1)],
+    focus: at + 1,
+  }
+}
+
+type Side = {
+  readonly touches: (gone: Pane, other: Pane) => boolean
+  readonly grown: (gone: Pane, other: Pane) => Pane
+  readonly length: (pane: Pane) => number
+}
+
+const within = (start: number, size: number, outer: number, outerSize: number) =>
+  start >= outer && start + size <= outer + outerSize
+
+const SIDES: readonly Side[] = [
+  {
+    touches: (gone, other) =>
+      other.column + other.columns === gone.column && within(other.row, other.rows, gone.row, gone.rows),
+    grown: (gone, other) => ({ ...other, columns: other.columns + gone.columns }),
+    length: (pane) => pane.rows,
+  },
+  {
+    touches: (gone, other) =>
+      other.row + other.rows === gone.row && within(other.column, other.columns, gone.column, gone.columns),
+    grown: (gone, other) => ({ ...other, rows: other.rows + gone.rows }),
+    length: (pane) => pane.columns,
+  },
+  {
+    touches: (gone, other) =>
+      other.column === gone.column + gone.columns && within(other.row, other.rows, gone.row, gone.rows),
+    grown: (gone, other) => ({ ...other, column: gone.column, columns: other.columns + gone.columns }),
+    length: (pane) => pane.rows,
+  },
+  {
+    touches: (gone, other) =>
+      other.row === gone.row + gone.rows && within(other.column, other.columns, gone.column, gone.columns),
+    grown: (gone, other) => ({ ...other, row: gone.row, rows: other.rows + gone.rows }),
+    length: (pane) => pane.columns,
+  },
+]
+
+export const closePane = (split: TabSplit, at: number): TabSplit | undefined => {
+  const gone = split.panes[at]
+  if (!gone || split.panes.length < 2) return undefined
+  const side = SIDES.find(({ touches, length }) => {
+    const beside = split.panes.filter((other) => touches(gone, other))
+    return beside.reduce((sum, other) => sum + length(other), 0) === length(gone)
+  })
+  if (!side) return undefined
+  const grownAt = split.panes.findIndex((other) => side.touches(gone, other))
+  const panes = split.panes
+    .map((other) => (side.touches(gone, other) ? side.grown(gone, other) : other))
+    .filter((_, each) => each !== at)
+  return { ...split, panes, focus: grownAt > at ? grownAt - 1 : grownAt }
+}
+
+export const focused = (split: TabSplit, at: number): TabSplit => ({ ...split, focus: at })
+
+export const filled = (split: TabSplit, at: number, panel: string): TabSplit => ({
+  ...split,
+  panes: split.panes.map((each, index) =>
+    index === at ? { ...each, panel } : each.panel === panel ? { ...each, panel: null } : each,
+  ),
+  focus: at,
+})
+
+export const showing = (split: TabSplit, open: readonly string[]): TabSplit => {
+  const stale = split.panes.some((each) => each.panel !== null && !open.includes(each.panel))
+  if (!stale) return split
+  return {
+    ...split,
+    panes: split.panes.map((each) =>
+      each.panel !== null && !open.includes(each.panel) ? { ...each, panel: null } : each,
+    ),
+  }
+}
+
+export const inPanes = (split: TabSplit): ReadonlySet<string> =>
+  new Set(split.panes.flatMap((each) => (each.panel === null ? [] : [each.panel])))
+
+export const cells = (split: TabSplit): readonly PaneCell[] =>
+  split.panes.map((each, at) => ({
+    pane: each,
+    at,
+    column: `${each.column + 1} / span ${each.columns}`,
+    row: `${each.row + 1} / span ${each.rows}`,
+  }))
