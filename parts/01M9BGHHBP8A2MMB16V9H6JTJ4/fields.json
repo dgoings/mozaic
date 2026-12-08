@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun x vitest run packages/ds9-carrier; bun run typecheck; bun run check","result":"passed","seconds":22,"title":"S2a review: ds9-carrier package after the fix","where":"laptop"}}
