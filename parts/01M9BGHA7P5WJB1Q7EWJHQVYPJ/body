@@ -1,0 +1,1 @@
+The one review round found no major blocker. Switching provider goes only through choose-provider, which refuses before recording anything while a turn runs (covering a waiting approval or a queued prompt) or while a session is starting; an idle switch ends the session and keeps the log. With one provider the bar is unchanged.
