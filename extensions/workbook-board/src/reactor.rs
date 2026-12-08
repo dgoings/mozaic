@@ -543,13 +543,9 @@ impl Shared {
         }
     }
 
-    fn status_of(&self, root: &str, card: &str) -> Result<String, String> {
-        let kept = self
-            .drawn_before(root)
-            .ok_or_else(|| "the board hasn't drawn its tasks yet".to_owned())?;
-        kept.get(card)
-            .cloned()
-            .ok_or_else(|| "that task isn't on this board any more".to_owned())
+    fn kept_map(&self, root: &str) -> Result<StatusMap, String> {
+        self.drawn_before(root)
+            .ok_or_else(|| "the board hasn't drawn its tasks yet".to_owned())
     }
 
     async fn write(
@@ -576,7 +572,11 @@ impl Shared {
             before,
             ..
         } = job;
-        if self.status_of(root, card)? != *column {
+        let kept = self.kept_map(root)?;
+        let status = kept
+            .get(card)
+            .ok_or_else(|| "that task isn't on this board any more".to_owned())?;
+        if status != column {
             self.write(
                 root,
                 generation,
@@ -587,7 +587,10 @@ impl Shared {
             .map_err(|rejected| rejected.reason)?;
             self.wants_again(root);
         }
-        let Some(before) = before else {
+        let Some(before) = before
+            .as_deref()
+            .filter(|before| kept.get(*before) == Some(column))
+        else {
             return Ok(());
         };
         match self
