@@ -1,0 +1,1 @@
+Its line then says 'Stopped, resumes when you type', the next restart skips it as a stopped session, and typing resumes it through close_previous. 'Cut off' means the latest turn is still running or would-cut-off reports a tool, subagent, question or carry-on.
