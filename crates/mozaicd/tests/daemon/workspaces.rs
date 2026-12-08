@@ -256,6 +256,7 @@ async fn a_workspace_canvas_keeps_where_its_panels_camera_and_tabs_were_left() {
             "view": "lst",
             "collapsedPanels": ["terminal:1"],
             "sections": ["question", "ask"],
+            "split": null,
         })
     );
 }

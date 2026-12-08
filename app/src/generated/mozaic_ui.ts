@@ -1289,6 +1289,22 @@ export const Tabs = Schema.Struct({
 })
 export type Tabs = typeof Tabs.Type
 
+export const Pane = Schema.Struct({
+  panel: OptionalField(WitString),
+  column: U32,
+  row: U32,
+  columns: U32,
+  rows: U32,
+})
+export type Pane = typeof Pane.Type
+
+export const TabSplit = Schema.Struct({
+  panes: Schema.Array(Pane),
+  focus: U32,
+  shown: WitBool,
+})
+export type TabSplit = typeof TabSplit.Type
+
 export const Arrangement = Schema.Struct({
   panels: Schema.Array(Placed),
   camera: OptionalField(Camera),
@@ -1297,6 +1313,7 @@ export const Arrangement = Schema.Struct({
   view: LayoutView,
   collapsedPanels: Schema.Array(WitString),
   sections: OptionalField(Schema.Array(WitString)),
+  split: OptionalField(TabSplit),
 })
 export type Arrangement = typeof Arrangement.Type
 
@@ -1323,6 +1340,7 @@ export const Layout = Schema.Struct({
   sections: RequestName,
   docked: OptionalField(QueryName),
   dock: OptionalField(RequestName),
+  split: OptionalField(RequestName),
 })
 export type Layout = typeof Layout.Type
 
