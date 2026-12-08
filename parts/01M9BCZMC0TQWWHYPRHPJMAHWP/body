@@ -1,0 +1,1 @@
+Local optimistic tabs and split are kept after success, so changes from elsewhere do not show until reload. Pre-existing.
