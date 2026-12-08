@@ -1,0 +1,1 @@
+Everything passed until the Rust tests: 889 of 1200 run, 888 passed, 1 failed, and nextest cancelled the rest. The failure is mozaic-terminal::zsh the_shell_with_mozaic_matches_the_plain_shell (MZQ_FUNCTIONS differs), a test that sources the person's own zsh configuration. The push was refused.

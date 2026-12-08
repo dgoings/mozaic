@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy git push -u origin ci-green","load":"about 6","result":"failed","seconds":299,"title":"Pre-push real tier, first push (ci-green)","where":"laptop"}}
