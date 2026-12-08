@@ -1,0 +1,1 @@
+The first prompt queues and sends provider-wanted. A second prompt while nothing has answered gets the message. A provider that takes long should log provider-changed (preparing) first.
