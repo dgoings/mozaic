@@ -1,0 +1,1 @@
+choose-provider names the new provider with offers.name(wants), which falls back to the id when that provider never offered. Codex offers only after a terminal chooses it, so the line reads 'Stopped: switched to codex'. The agent could fall back to the provider-statuses name. Not changed here.
