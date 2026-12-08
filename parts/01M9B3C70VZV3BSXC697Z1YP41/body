@@ -1,0 +1,1 @@
+With one provider (today) nothing changes. With several, a brand-new Automatic session right after a restart waits for claude's prepare instead of starting at once. Resumes are unaffected because they use the logged provider.
