@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["scripts/build-wasm:328","crates/mozaicd/src/bin/mozaic/build.rs:143"],"kind":"risk","title":"extensions/ds9 without mozaic.toml breaks scripts/build-wasm"}}

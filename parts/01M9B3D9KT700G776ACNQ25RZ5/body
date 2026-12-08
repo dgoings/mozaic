@@ -1,0 +1,1 @@
+build-wasm treats every extensions/*/ folder as an extension and mozaic build refuses one without mozaic.toml, so until S3a lands the manifest, build-wasm, the pre-push real tier and the deploy watcher fail on this branch. Read from the code; not run (needs a cargo-built mozaic). Merge S1a with S3a, or teach build-wasm to skip such folders.
