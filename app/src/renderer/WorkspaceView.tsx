@@ -132,6 +132,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   }
 
   const arrange = (next: { readonly tabs: TabState; readonly split: TabSplit }) => {
+    if (tabs.active !== null && next.tabs.active === null) setFocusing({ panel: tabs.active })
     setChosen(next.tabs)
     setChosenSplit(next.split)
     setProblem(undefined)
