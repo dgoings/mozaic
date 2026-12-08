@@ -1,0 +1,1 @@
+A new enum used by a fact must be defined in types and imported into facts; defining it in facts fails the witgen build.
