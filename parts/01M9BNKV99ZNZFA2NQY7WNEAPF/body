@@ -1,0 +1,1 @@
+npm ci --ignore-scripts of the lockfile (darwin, one network run) gave an adapter that answers ACP initialize from a clean environment. No package in the lockfile has an install script. A linux install was not tried.
