@@ -1,0 +1,1 @@
+Both strings are required and limited (todo 300 characters like Todo's own limit, tell-agent 500) and refused rather than cut, so the todo added is exactly what the agent said.
