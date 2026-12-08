@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bunx vitest run test/machinedChrome.test.ts","load":"5.04","result":"failed","seconds":1,"title":"vitest machinedChrome first run (red)","where":"laptop"}}
