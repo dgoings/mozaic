@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p workbook-board-extension --test board -- --include-ignored","load":"11.87","result":"passed","seconds":2.6,"title":"Rig test","where":"laptop"}}
