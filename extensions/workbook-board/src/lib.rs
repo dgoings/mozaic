@@ -4,9 +4,13 @@ mod mozaic_workbook_board {
 }
 
 #[cfg(feature = "reactor")]
+mod details;
+#[cfg(feature = "reactor")]
 mod draw;
 #[cfg(feature = "folds")]
 mod folds;
+#[cfg(feature = "reactor")]
+mod moves;
 #[cfg(feature = "reactor")]
 mod reactor;
 #[cfg(feature = "reactor")]

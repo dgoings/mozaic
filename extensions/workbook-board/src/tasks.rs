@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 pub const MOST_PARSED: usize = 500;
+pub const MOST_FINISHED: usize = 5_000;
 const RESULT: &str = "workbook.result";
 const LONGEST_MESSAGE: usize = 200;
 
@@ -189,6 +190,54 @@ fn settled<T>(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct Said {
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default, rename = "createdAt")]
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Shown {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    comments: Vec<Said>,
+}
+
+impl Shown {
+    pub fn comments(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.comments.iter().map(|said| {
+            (
+                said.author.as_str(),
+                said.body.as_str(),
+                said.created_at.as_str(),
+            )
+        })
+    }
+
+    pub fn comment_count(&self) -> usize {
+        self.comments.len()
+    }
+}
+
+pub fn shown(bytes: &[u8]) -> Result<Answered<Shown>, String> {
+    let envelope: Envelope<Shown> =
+        serde_json::from_slice(bytes).map_err(|error| not_json(&error))?;
+    settled(&envelope.format, envelope.data, envelope.error)
+}
+
 pub fn refused(bytes: &[u8]) -> Option<Refused> {
     let envelope: Envelope<IgnoredAny> = serde_json::from_slice(bytes).ok()?;
     envelope.error.map(Refused::from)
@@ -203,7 +252,14 @@ pub fn statuses(bytes: &[u8]) -> Result<Answered<Statuses>, String> {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tasks {
     pub tasks: Vec<Task>,
+    pub finished: Vec<(String, String)>,
     pub left_out: usize,
+}
+
+impl Tasks {
+    pub fn complete(&self) -> bool {
+        self.left_out == 0
+    }
 }
 
 struct TasksSeed<'a> {
@@ -219,21 +275,23 @@ impl<'de> Visitor<'de> for TasksSeed<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Tasks, A::Error> {
         let mut tasks = Tasks::default();
-        loop {
-            if tasks.tasks.len() >= MOST_PARSED {
-                if seq.next_element::<IgnoredAny>()?.is_none() {
-                    return Ok(tasks);
-                }
-                tasks.left_out += 1;
+        while let Some(listed) = seq.next_element::<Listed>()? {
+            if listed.deleted {
                 continue;
             }
-            let Some(listed) = seq.next_element::<Listed>()? else {
-                return Ok(tasks);
-            };
-            if !listed.deleted && !self.done.contains(&listed.status) {
-                tasks.tasks.push(listed.into());
+            if !self.done.contains(&listed.status) {
+                if tasks.tasks.len() < MOST_PARSED {
+                    tasks.tasks.push(listed.into());
+                } else {
+                    tasks.left_out += 1;
+                }
+            } else if tasks.finished.len() < MOST_FINISHED {
+                tasks.finished.push((listed.id, listed.status));
+            } else {
+                tasks.left_out += 1;
             }
         }
+        Ok(tasks)
     }
 }
 

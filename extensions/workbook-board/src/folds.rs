@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::mozaic_workbook_board::{
     BoardClosed, BoardDrawn, BoardFolderReply, BoardKeyReply, BoardNameReply, BoardOpened,
-    BoardReply, BoardShowingReply, BoardUnavailable, BoardWatched, Fold, ReadFailed, Showing,
-    Unavailable, Upcasters, WatchedReply,
+    BoardReply, BoardShowingReply, BoardUnavailable, BoardWatched, Fold, MoveFailed, ReadFailed,
+    Showing, Unavailable, Upcasters, WatchedReply,
 };
 
 const TITLE: &str = "Workbook board";
@@ -16,6 +16,8 @@ pub struct Boards {
     opened: Option<BoardOpened>,
     drawn: Option<BoardDrawn>,
     failed: Option<String>,
+    #[serde(default)]
+    move_failed: Option<String>,
     unavailable: Option<BoardUnavailable>,
     #[serde(default)]
     watched: Vec<BoardWatched>,
@@ -59,6 +61,20 @@ fn unavailable(board: &BoardUnavailable) -> Block {
     }
 }
 
+fn move_failed(reason: &str) -> Block {
+    Block::Banner(Banner {
+        tone: Tone::Warn,
+        title: "Couldn't move the card".to_owned(),
+        detail: Some(
+            "The board shows the tasks as they were last read. It reads again when a task changes."
+                .to_owned(),
+        ),
+        output: Some(reason.to_owned()),
+        primary: None,
+        actions: Vec::new(),
+    })
+}
+
 fn failed(reason: &str) -> Block {
     Block::Banner(Banner {
         tone: Tone::Warn,
@@ -98,6 +114,13 @@ impl Fold for Boards {
     fn board_drawn(&mut self, event: Event<BoardDrawn>) -> Result<(), String> {
         self.drawn = Some(event.payload);
         self.failed = None;
+        self.move_failed = None;
+        self.unavailable = None;
+        Ok(())
+    }
+
+    fn move_failed(&mut self, event: Event<MoveFailed>) -> Result<(), String> {
+        self.move_failed = Some(event.payload.reason);
         self.unavailable = None;
         Ok(())
     }
@@ -111,6 +134,7 @@ impl Fold for Boards {
     fn board_unavailable(&mut self, event: Event<BoardUnavailable>) -> Result<(), String> {
         self.unavailable = Some(event.payload);
         self.failed = None;
+        self.move_failed = None;
         Ok(())
     }
 
@@ -129,11 +153,14 @@ impl Fold for Boards {
         if let Some(reason) = &self.failed {
             blocks.push(failed(reason));
         }
+        if let Some(reason) = &self.move_failed {
+            blocks.push(move_failed(reason));
+        }
         blocks.push(match &self.drawn {
             Some(drawn) => Block::Stored(Stored {
                 content: drawn.blocks.hash.clone(),
             }),
-            None if self.failed.is_none() => Block::Text {
+            None if self.failed.is_none() && self.move_failed.is_none() => Block::Text {
                 value: "Reading the tasks…".to_owned(),
             },
             None => return blocks,
@@ -169,7 +196,7 @@ impl Fold for Boards {
             head: self.drawn.as_ref().map(|drawn| drawn.head.clone()),
             blocks: self.drawn.as_ref().map(|drawn| drawn.blocks.clone()),
             statuses: self.drawn.as_ref().map(|drawn| drawn.statuses.clone()),
-            failed: self.failed.clone(),
+            failed: self.failed.clone().or_else(|| self.move_failed.clone()),
             unavailable: self.unavailable.as_ref().map(|board| board.why),
         }
     }
@@ -254,6 +281,37 @@ mod tests {
         let board = folded.ask("board", json!({}));
         assert_eq!(board.as_array().map(Vec::len), Some(2));
         assert_eq!(board[1]["_tag"], "stored");
+    }
+
+    #[test]
+    fn a_failed_move_draws_a_banner_over_the_board_until_it_draws_again() {
+        let mut folded = folded();
+        opened(&mut folded);
+        folded.fold("board-drawn", drawn("b1"));
+        folded.fold(
+            "move-failed",
+            json!({ "root": ROOT, "card": "EX-1", "reason": "workbook update refused (not-found): no such task" }),
+        );
+        let board = folded.ask("board", json!({}));
+        assert_eq!(board[1]["_tag"], "banner");
+        assert_eq!(board[1]["title"], "Couldn't move the card");
+        assert_eq!(
+            board[1]["output"],
+            "workbook update refused (not-found): no such task"
+        );
+        assert_eq!(board[2], json!({ "_tag": "stored", "content": "b1" }));
+        assert_eq!(
+            folded.ask("board-showing", json!({}))["failed"],
+            "workbook update refused (not-found): no such task"
+        );
+        folded.fold("board-drawn", drawn("b1"));
+        let board = folded.ask("board", json!({}));
+        assert_eq!(board.as_array().map(Vec::len), Some(2));
+        assert_eq!(board[1]["_tag"], "stored");
+        assert_eq!(
+            folded.ask("board-showing", json!({}))["failed"],
+            Value::Null
+        );
     }
 
     fn shown_for(why: &str, folder: &str, opened_first: bool) -> Value {

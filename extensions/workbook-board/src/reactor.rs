@@ -1,20 +1,23 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures::future::{self, Either};
 use futures::pin_mut;
 use mozaic_reactor::{Command, FolderWatch, Process, Restarted, Watch};
-use mozaic_ui::Here;
-use mozaic_wit_json::{Answer, Event};
+use mozaic_ui::{Block, Here, Stored};
+use mozaic_wit_json::{Answer, Event, WitResult};
 
-use crate::draw;
+use crate::moves::{self, Moved, StatusMap};
 use crate::mozaic_workbook_board::{
-    BoardClosed, BoardDrawn, BoardOpened, BoardShowing, BoardUnavailable, BoardWatched, CloseBoard,
-    CloseBoardReply, ContentRef, OpenBoard, OpenBoardReply, PACKAGE, Reactor, ReadFailed, Settings,
-    Showing, Unavailable, Watched,
+    BoardClosed, BoardDrawn, BoardOpened, BoardShowing, BoardUnavailable, BoardWatched,
+    CardDetails, CardDetailsReply, CloseBoard, CloseBoardReply, ContentRef, MoveCard,
+    MoveCardReply, MoveFailed, OpenBoard, OpenBoardReply, PACKAGE, Reactor, ReadFailed, Settings,
+    Showing, TaskMoved, Unavailable, Watched,
 };
-use crate::tasks::{self, Answered, Refused, Statuses};
+use crate::tasks::{self, Answered, Refused, Statuses, Tasks};
+use crate::{details, draw};
 
 const GATHER_MS: u32 = 1_000;
 const WITHIN_MS: u32 = 20_000;
@@ -22,6 +25,11 @@ const WITHIN_SECONDS: u32 = WITHIN_MS / 1_000;
 const MOST_OUTPUT: usize = 6 * 1024 * 1024;
 const BOARD: &str = "board";
 const STATUSES: &str = "board-statuses";
+const DETAILS: &str = "board-card";
+const MOST_QUEUED: usize = 3;
+const MOVE_WITHIN: Duration = Duration::from_secs(150);
+const MOST_NAME: usize = 100;
+const BOARD_CLOSED: &str = "the board was closed";
 const COMMAND: &str = "workbook";
 const QUIETLY: &str = "exec \"$0\" \"$@\" 2>/dev/null";
 const GIT_QUIETLY: &str = "git \"$@\" 2>/dev/null";
@@ -90,7 +98,9 @@ struct Root {
     outcome: Option<Outcome>,
     reading: bool,
     again: bool,
+    wanted: bool,
     process: Option<Process>,
+    jobs: VecDeque<Job>,
 }
 
 impl Root {
@@ -100,7 +110,60 @@ impl Root {
         if let Some(process) = self.process {
             process.kill();
         }
+        for job in self.jobs {
+            job.cancel();
+        }
     }
+}
+
+struct Move {
+    id: String,
+    panel: String,
+    card: String,
+    column: String,
+    before: Option<String>,
+}
+
+struct Details {
+    id: String,
+    card: String,
+}
+
+enum Job {
+    Move(Move),
+    Details(Details),
+}
+
+impl Job {
+    fn cancel(self) {
+        let reason = BOARD_CLOSED.to_owned();
+        match self {
+            Job::Move(Move { id, .. }) => answer_move(&id, Err(reason)),
+            Job::Details(Details { id, .. }) => answer_details(&id, Err(reason)),
+        }
+    }
+}
+
+fn answer_move(id: &str, result: Result<(), String>) {
+    if let Err(reason) = mozaic_reactor::reply::<MoveCard>(id, &WitResult::from(result)) {
+        eprintln!("couldn't answer {id}: {reason}");
+    }
+}
+
+fn answer_details(id: &str, result: Result<Vec<Block>, String>) {
+    if let Err(reason) = mozaic_reactor::reply::<CardDetails>(id, &WitResult::from(result)) {
+        eprintln!("couldn't answer {id}: {reason}");
+    }
+}
+
+struct Rejected {
+    reason: String,
+    validation: bool,
+}
+
+struct Read {
+    outcome: Outcome,
+    moved: Vec<Moved>,
 }
 
 struct Panel {
@@ -259,17 +322,71 @@ fn answered<T>(what: &str, parsed: Result<Answered<T>, String>) -> Result<T, Out
     }
 }
 
-fn drawn(root: &str, statuses: &Statuses, tasks: &[tasks::Task]) -> Result<Drawing, Outcome> {
+fn drawn(root: &str, statuses: &Statuses, listed: &Tasks) -> Result<(Drawing, StatusMap), Outcome> {
     let failed = |error: String| Outcome::Failed(format!("keeping the board: {error}"));
-    let blocks = draw::board(&format!("{} tasks", last_name(root)), statuses, tasks);
+    let blocks = draw::board(
+        &format!("{} tasks", last_name(root)),
+        statuses,
+        &listed.tasks,
+    );
     let blocks = serde_json::to_vec(&blocks).map_err(|error| failed(error.to_string()))?;
-    let map =
-        serde_json::to_vec(&draw::status_map(tasks)).map_err(|error| failed(error.to_string()))?;
-    Ok(Drawing {
+    let map = draw::status_map(listed);
+    let kept = serde_json::to_vec(&map).map_err(|error| failed(error.to_string()))?;
+    let drawing = Drawing {
         head: statuses.head.clone(),
         blocks: mozaic_reactor::content::put(BOARD, &blocks).map_err(failed)?,
-        statuses: mozaic_reactor::content::put(STATUSES, &map).map_err(failed)?,
-    })
+        statuses: mozaic_reactor::content::put(STATUSES, &kept).map_err(failed)?,
+    };
+    Ok((drawing, map))
+}
+
+fn rejected(what: &str, ran: Ran) -> Result<Vec<u8>, Rejected> {
+    let plain = |reason: String| Rejected {
+        reason,
+        validation: false,
+    };
+    match ran {
+        Ran::Exited(Some(0), bytes) => Ok(bytes),
+        Ran::Exited(None | Some(NOT_FOUND), _) => Err(plain(
+            "the workbook command isn't installed, or Settings names one that isn't".to_owned(),
+        )),
+        Ran::Exited(Some(code), bytes) => Err(tasks::refused(&bytes).map_or_else(
+            || plain(format!("{what} stopped with exit code {code}")),
+            |refused| refusal_of(what, &refused),
+        )),
+        Ran::TimedOut => Err(plain(format!(
+            "{what} took longer than {WITHIN_SECONDS} s, so it was stopped"
+        ))),
+        Ran::TooLarge => Err(plain(format!(
+            "{what} printed more than {} MB, so it was stopped",
+            MOST_OUTPUT / 1024 / 1024
+        ))),
+    }
+}
+
+fn refusal_of(what: &str, refused: &Refused) -> Rejected {
+    let Refused { category, message } = refused;
+    Rejected {
+        reason: format!("{what} refused ({category}): {message}"),
+        validation: category == "validation",
+    }
+}
+
+fn written(what: &str, ran: Ran) -> Result<(), Rejected> {
+    let bytes = rejected(what, ran)?;
+    match tasks::refused(&bytes) {
+        Some(refused) => Err(refusal_of(what, &refused)),
+        None => Ok(()),
+    }
+}
+
+fn named(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= MOST_NAME
+        && !text.starts_with('-')
+        && text
+            .chars()
+            .all(|each| each.is_ascii_alphanumeric() || matches!(each, '-' | '_' | '.'))
 }
 
 impl Shared {
@@ -316,7 +433,7 @@ impl Shared {
             .filter(|drawing| drawing.head == head)
     }
 
-    async fn read(&self, root: &str, generation: u64) -> Option<Outcome> {
+    async fn read(&self, root: &str, generation: u64) -> Option<Read> {
         let program = command();
         let listing_statuses = "workbook status list";
         let ran = self
@@ -326,10 +443,18 @@ impl Shared {
             .and_then(|bytes| answered(listing_statuses, tasks::statuses(&bytes)))
         {
             Ok(statuses) => statuses,
-            Err(outcome) => return Some(outcome),
+            Err(outcome) => {
+                return Some(Read {
+                    outcome,
+                    moved: Vec::new(),
+                });
+            }
         };
         if let Some(drawing) = self.cached(root, &statuses.head) {
-            return Some(Outcome::Drawn(drawing));
+            return Some(Read {
+                outcome: Outcome::Drawn(drawing),
+                moved: Vec::new(),
+            });
         }
         let listing = "workbook list";
         let ran = self
@@ -338,11 +463,225 @@ impl Shared {
         let done = statuses.done();
         let drawing = output_of(listing, ran)
             .and_then(|bytes| answered(listing, tasks::tasks(&bytes, &done)))
-            .and_then(|listed| drawn(root, &statuses, &listed.tasks));
+            .and_then(|listed| {
+                drawn(root, &statuses, &listed)
+                    .map(|(drawing, map)| (drawing, map, listed.complete()))
+            });
         Some(match drawing {
-            Ok(drawing) => Outcome::Drawn(drawing),
-            Err(outcome) => outcome,
+            Ok((drawing, map, complete)) => Read {
+                moved: if complete {
+                    self.changed(root, &map)
+                } else {
+                    Vec::new()
+                },
+                outcome: Outcome::Drawn(drawing),
+            },
+            Err(outcome) => Read {
+                outcome,
+                moved: Vec::new(),
+            },
         })
+    }
+
+    fn drawn_before(&self, root: &str) -> Option<StatusMap> {
+        let statuses = self.roots.borrow().get(root)?.drawing.clone()?.statuses;
+        moves::read(&mozaic_reactor::content::read(&statuses).ok()?)
+    }
+
+    fn changed(&self, root: &str, now: &StatusMap) -> Vec<Moved> {
+        let Some(before) = self.drawn_before(root) else {
+            return Vec::new();
+        };
+        moves::changes(&before, now).unwrap_or_else(|count| {
+            eprintln!("{count} tasks changed status at once, so none were recorded");
+            Vec::new()
+        })
+    }
+
+    fn enqueue(&self, panel: &str, job: Job) -> Result<(), String> {
+        let root = self
+            .panels
+            .borrow()
+            .get(panel)
+            .map(|shown| shown.root.clone())
+            .ok_or_else(|| "this board isn't open on a repository".to_owned())?;
+        {
+            let mut roots = self.roots.borrow_mut();
+            let known = roots
+                .get_mut(&root)
+                .ok_or_else(|| "this board isn't open on a repository".to_owned())?;
+            if known.jobs.len() >= MOST_QUEUED {
+                return Err("wait for the moves before this one to finish".to_owned());
+            }
+            known.jobs.push_back(job);
+        }
+        self.wake(&root, false, false);
+        Ok(())
+    }
+
+    async fn working(&self, root: &str, generation: u64) -> bool {
+        loop {
+            let job = {
+                let mut roots = self.roots.borrow_mut();
+                let Some(known) = roots
+                    .get_mut(root)
+                    .filter(|known| known.generation == generation)
+                else {
+                    return false;
+                };
+                known.jobs.pop_front()
+            };
+            match job {
+                Some(Job::Move(job)) => {
+                    if self.moving(root, generation, job).await && self.leave_for_read(root) {
+                        return true;
+                    }
+                }
+                Some(Job::Details(job)) => self.detailing(root, generation, job).await,
+                None => return true,
+            }
+        }
+    }
+
+    fn kept_map(&self, root: &str) -> Result<StatusMap, String> {
+        self.drawn_before(root)
+            .ok_or_else(|| "the board hasn't drawn its tasks yet".to_owned())
+    }
+
+    async fn write(
+        &self,
+        root: &str,
+        generation: u64,
+        what: &str,
+        args: &[&str],
+    ) -> Result<(), Rejected> {
+        let ran = self
+            .run(root, generation, &command(), args)
+            .await
+            .ok_or_else(|| Rejected {
+                reason: BOARD_CLOSED.to_owned(),
+                validation: false,
+            })?;
+        written(what, ran)
+    }
+
+    async fn moved(&self, root: &str, generation: u64, job: &Move) -> Result<(), String> {
+        let Move {
+            card,
+            column,
+            before,
+            ..
+        } = job;
+        let kept = self.kept_map(root)?;
+        let status = kept
+            .get(card)
+            .ok_or_else(|| "that task isn't on this board any more".to_owned())?;
+        if status != column {
+            self.write(
+                root,
+                generation,
+                "workbook update",
+                &["update", card, "--status", column, "--json"],
+            )
+            .await
+            .map_err(|rejected| rejected.reason)?;
+            self.wants_again(root);
+        }
+        let Some(before) = before
+            .as_deref()
+            .filter(|before| kept.get(*before) == Some(column))
+        else {
+            return Ok(());
+        };
+        match self
+            .write(
+                root,
+                generation,
+                "workbook move",
+                &["move", card, "--before", before, "--json"],
+            )
+            .await
+        {
+            Err(Rejected {
+                validation: false,
+                reason,
+            }) => Err(reason),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+
+    fn wants_again(&self, root: &str) {
+        if let Some(known) = self.roots.borrow_mut().get_mut(root) {
+            known.wanted = true;
+        }
+    }
+
+    fn leave_for_read(&self, root: &str) -> bool {
+        let mut roots = self.roots.borrow_mut();
+        let Some(known) = roots.get_mut(root) else {
+            return false;
+        };
+        let waiting = !known.jobs.is_empty();
+        known.again |= waiting;
+        waiting
+    }
+
+    async fn moving(&self, root: &str, generation: u64, job: Move) -> bool {
+        let result = self.moved(root, generation, &job).await;
+        if let Err(reason) = &result {
+            self.move_failed(root, &job, reason);
+        }
+        let wrote = result.is_ok() && self.is_wanted(root);
+        answer_move(&job.id, result);
+        wrote
+    }
+
+    fn is_wanted(&self, root: &str) -> bool {
+        self.roots
+            .borrow()
+            .get(root)
+            .is_some_and(|known| known.wanted)
+    }
+
+    fn move_failed(&self, root: &str, job: &Move, reason: &str) {
+        if !self.panels.borrow().contains_key(&job.panel) {
+            return;
+        }
+        let fact = MoveFailed {
+            root: root.to_owned(),
+            card: job.card.clone(),
+            reason: reason.to_owned(),
+        };
+        if let Err(error) = mozaic_reactor::emit(&job.panel, &fact, None) {
+            eprintln!("recording {}'s failed move: {error}", job.panel);
+            return;
+        }
+        if let Some(shown) = self.panels.borrow_mut().get_mut(&job.panel) {
+            shown.last = Last::Failed(reason.to_owned());
+        }
+    }
+
+    async fn shown(&self, root: &str, generation: u64, card: &str) -> Result<Vec<Block>, String> {
+        let ran = self
+            .run(root, generation, &command(), &["show", card, "--json"])
+            .await
+            .ok_or_else(|| BOARD_CLOSED.to_owned())?;
+        let what = "workbook show";
+        let bytes = rejected(what, ran).map_err(|rejected| rejected.reason)?;
+        let shown = match tasks::shown(&bytes) {
+            Ok(Answered::Read(shown)) => shown,
+            Ok(Answered::Refused(refused)) => return Err(refusal_of(what, &refused).reason),
+            Err(reason) => return Err(format!("{what} printed output that {reason}")),
+        };
+        let blocks =
+            serde_json::to_vec(&details::blocks(&shown)).map_err(|error| error.to_string())?;
+        let kept = mozaic_reactor::content::put(DETAILS, &blocks)?;
+        Ok(vec![Block::Stored(Stored { content: kept.hash })])
+    }
+
+    async fn detailing(&self, root: &str, generation: u64, job: Details) {
+        let result = self.shown(root, generation, &job.card).await;
+        answer_details(&job.id, result);
     }
 
     fn begin(&self, root: &str) {
@@ -351,14 +690,34 @@ impl Shared {
         }
     }
 
-    fn settle(&self, root: &str, generation: u64, outcome: Outcome) -> bool {
+    fn wants(&self, root: &str) -> bool {
+        self.roots
+            .borrow_mut()
+            .get_mut(root)
+            .is_some_and(|known| std::mem::take(&mut known.wanted))
+    }
+
+    fn continues(&self, root: &str) -> bool {
+        let mut roots = self.roots.borrow_mut();
+        let Some(known) = roots.get_mut(root) else {
+            return false;
+        };
+        if known.again {
+            return true;
+        }
+        known.reading = false;
+        false
+    }
+
+    fn settle(&self, root: &str, generation: u64, read: Read) {
+        let Read { outcome, moved } = read;
         let panels: Vec<String> = {
             let mut roots = self.roots.borrow_mut();
             let Some(known) = roots
                 .get_mut(root)
                 .filter(|known| known.generation == generation)
             else {
-                return false;
+                return;
             };
             if let Outcome::Drawn(drawing) = &outcome {
                 known.drawing = Some(drawing.clone());
@@ -371,15 +730,17 @@ impl Shared {
                 eprintln!("drawing {panel}'s board: {reason}");
             }
         }
-        let mut roots = self.roots.borrow_mut();
-        let Some(known) = roots.get_mut(root) else {
-            return false;
-        };
-        if known.again {
-            return true;
+        for Moved { id, from, to } in moved {
+            let fact = TaskMoved {
+                root: root.to_owned(),
+                id,
+                from,
+                to,
+            };
+            if let Err(reason) = mozaic_reactor::emit(PACKAGE, &fact, None) {
+                eprintln!("recording a task moved: {reason}");
+            }
         }
-        known.reading = false;
-        false
     }
 
     fn deliver(&self, panel: &str, root: &str, outcome: &Outcome) -> Result<(), String> {
@@ -428,11 +789,16 @@ impl Shared {
     }
 
     fn schedule(&self, root: &str, gather: bool) {
+        self.wake(root, gather, true);
+    }
+
+    fn wake(&self, root: &str, gather: bool, wanted: bool) {
         let generation = {
             let mut roots = self.roots.borrow_mut();
             let Some(known) = roots.get_mut(root) else {
                 return;
             };
+            known.wanted |= wanted;
             if known.reading {
                 known.again = true;
                 return;
@@ -457,7 +823,9 @@ impl Shared {
             outcome,
             reading: false,
             again: false,
+            wanted: false,
             process: None,
+            jobs: VecDeque::new(),
         };
         if let Some(before) = self.roots.borrow_mut().insert(root.to_owned(), known) {
             before.stop();
@@ -605,10 +973,16 @@ async fn reading(shared: Shared, root: String, generation: u64, mut gather: bool
             mozaic_reactor::sleep(GATHER_MS).await;
         }
         shared.begin(&root);
-        let Some(outcome) = shared.read(&root, generation).await else {
+        if !shared.working(&root, generation).await {
             return;
-        };
-        if !shared.settle(&root, generation, outcome) {
+        }
+        if shared.wants(&root) {
+            let Some(read) = shared.read(&root, generation).await else {
+                return;
+            };
+            shared.settle(&root, generation, read);
+        }
+        if !shared.continues(&root) {
             return;
         }
         gather = true;
@@ -658,6 +1032,66 @@ impl Restarted for Boards {
 }
 
 impl Reactor for Boards {
+    fn move_card(&mut self, event: Event<MoveCard>) -> Result<Answer<MoveCardReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let MoveCard {
+            card,
+            column,
+            before,
+        } = payload;
+        let valid = named(&card) && named(&column) && before.as_deref().is_none_or(named);
+        let queued = if valid {
+            self.shared.enqueue(
+                &stream,
+                Job::Move(Move {
+                    id,
+                    panel: stream.clone(),
+                    card,
+                    column,
+                    before,
+                }),
+            )
+        } else {
+            Err("that isn't a task and a status to move it to".to_owned())
+        };
+        Ok(match queued {
+            Ok(()) => Answer::Later(MOVE_WITHIN),
+            Err(value) => Answer::Now(MoveCardReply::Err { value }),
+        })
+    }
+
+    fn card_details(
+        &mut self,
+        event: Event<CardDetails>,
+    ) -> Result<Answer<CardDetailsReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let queued = if named(&payload.card) {
+            self.shared.enqueue(
+                &stream,
+                Job::Details(Details {
+                    id,
+                    card: payload.card,
+                }),
+            )
+        } else {
+            Err("that isn't a task".to_owned())
+        };
+        Ok(match queued {
+            Ok(()) => Answer::Later(MOVE_WITHIN),
+            Err(value) => Answer::Now(CardDetailsReply::Err { value }),
+        })
+    }
+
     fn open_board(&mut self, event: Event<OpenBoard>) -> Result<Answer<OpenBoardReply>, String> {
         let Event {
             stream, payload, ..
@@ -715,6 +1149,51 @@ mod tests {
                 "workbook list took longer than 20 s, so it was stopped".to_owned()
             ))
         );
+    }
+
+    #[test]
+    fn only_plain_ids_and_statuses_reach_the_commands_arguments() {
+        for good in [
+            "EX-01M9AY54NKY1AAAAAAAAAAAAAA",
+            "in-progress",
+            "in_review.2",
+        ] {
+            assert!(named(good), "{good}");
+        }
+        for bad in [
+            "",
+            "--status",
+            "-x",
+            "a b",
+            "a;b",
+            "$(x)",
+            &"x".repeat(MOST_NAME + 1),
+        ] {
+            assert!(!named(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_to_order_across_priorities_is_told_apart_from_a_failure() {
+        let refused = br#"{"format":"workbook.error","version":1,"error":{"category":"validation","message":"move anchor must be in the same status and priority bucket"}}"#;
+        let ordering = written("workbook move", Ran::Exited(Some(1), refused.to_vec()));
+        assert!(matches!(
+            ordering,
+            Err(Rejected {
+                validation: true,
+                ..
+            })
+        ));
+        let missing = br#"{"format":"workbook.error","version":1,"error":{"category":"not-found","message":"no such task"}}"#;
+        let Err(rejected) = written("workbook update", Ran::Exited(Some(1), missing.to_vec()))
+        else {
+            panic!("a missing task is a failure");
+        };
+        assert!(!rejected.validation);
+        assert!(rejected.reason.contains("no such task"));
+        assert!(written("workbook update", Ran::Exited(Some(0), b"{}".to_vec())).is_ok());
+        assert!(written("workbook update", Ran::Exited(Some(0), missing.to_vec())).is_err());
+        assert!(written("workbook update", Ran::TimedOut).is_err());
     }
 
     #[test]

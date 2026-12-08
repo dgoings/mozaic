@@ -46,7 +46,7 @@ interface facts {
     panel: string,
   }
 
-  /// The board was drawn again because its tasks changed: `blocks` is its `list<block>` in the content store, and `statuses` a JSON map of each task's id to its status, without titles, at the Workbook `head` it was read from. On the panel.
+  /// The board was drawn again because its tasks changed: `blocks` is its `list<block>` in the content store, and `statuses` a JSON map of each task's id to its status, done tasks included and titles left out, at the Workbook `head` it was read from. On the panel.
   record board-drawn {
     root: string,
     head: string,
@@ -65,19 +65,38 @@ interface facts {
     folder: string,
     why: unavailable,
   }
+
+  /// A task in the repository at `root` has a different status than it had when the board last drew it, whoever changed it: `from` is its status before, none when the task is new, and `to` its status now, none when it's gone. It carries no title or description. On `mozaic:workbook-board`.
+  record task-moved {
+    root: string,
+    id: string,
+    %from: option<string>,
+    to: option<string>,
+  }
+
+  /// Moving the card `card` on the board of `root` didn't work, for `reason`, which the board shows in a banner until it draws again. On the panel.
+  record move-failed {
+    root: string,
+    card: string,
+    reason: string,
+  }
 }
 
 interface folds {
-  use facts.{board-opened, board-watched, board-closed, board-drawn, read-failed, board-unavailable};
+  use facts.{board-opened, board-watched, board-closed, board-drawn, read-failed, board-unavailable, move-failed};
 }
 
 interface requests {
-  use mozaic:ui/section@0.1.0.{here};
+  use mozaic:ui/section@0.1.0.{here, block};
 
   /// Starts a board panel on the repository holding `folder`, or the folder you're in when there's none; the window sends it on a new panel's stream before the panel shows.
   open-board: func(folder: option<string>, here: option<here>) -> result<_, string>;
   /// Stops watching the panel's repository for it; the window sends it as the panel closes.
   close-board: func() -> result<_, string>;
+  /// Moves the task `card` to the status `column`, and above the task `before` in it when there is one, by running the command's `update` and then `move`. It's the board's `move`, and answers when both have finished, and the board draws again after it. A move that fails is shown in a banner, and the task stays where it was.
+  move-card: func(card: string, column: string, before: option<string>) -> result<_, string>;
+  /// A card's pop-up: the task's title, status, priority, description, and comments, kept in the content store so the description is never part of an answer or a fact.
+  card-details: func(card: string) -> result<list<block>, string>;
 }
 
 interface queries {

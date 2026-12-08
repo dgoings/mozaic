@@ -1,6 +1,9 @@
 not-tools = [
-  "open-board", "close-board", "board", "board-name", "board-key", "board-folder", "board-showing", "watched",
+  "open-board", "close-board", "move-card", "card-details", "board", "board-name", "board-key", "board-folder", "board-showing", "watched",
 ]
+
+[[swept-content]]
+kind = "board-card"
 
 [settings]
 command = "workbook"
