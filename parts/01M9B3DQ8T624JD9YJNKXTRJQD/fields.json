@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/bin/mozaic/lint.rs:174","crates/mozaic-witgen/src/lints.rs:86"],"kind":"tooling","title":"mozaic lint asks for a bump for the layout query's new optional field"}}
