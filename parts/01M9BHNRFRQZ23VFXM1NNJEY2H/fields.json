@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"always prefer gap","rejected-because":"not in the story"}],"chosen":"smallest distance, first candidate on ties","code":["app/src/renderer/canvas.ts"],"decided-by":"implementer","status":"decided","title":"Nearest candidate wins between flush and one gap apart"}}

@@ -1,0 +1,1 @@
+Others are computed once at pointer down by nearby() (only panels in view), so per-move work is O(visible panels) with no layout reads.
