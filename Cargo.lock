@@ -4564,6 +4564,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "workbook-board-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-common",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "workspace-extension"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,16 @@
+{
+  "format": "workbook.result",
+  "version": 1,
+  "command": "status list",
+  "data": {
+    "head": "1111111111111111111111111111111111111111",
+    "seeded": true,
+    "default": "backlog",
+    "statuses": [
+      { "status": "done", "label": "Done", "tags": ["done"], "order": 4, "tasks": 142 },
+      { "status": "backlog", "label": "Backlog", "tags": ["default"], "order": 1, "tasks": 2 },
+      { "status": "in-progress", "label": "In Progress", "tags": [], "order": 3, "tasks": 1 },
+      { "status": "ready", "label": "Ready", "tags": ["next"], "order": 2, "tasks": 0 }
+    ]
+  }
+}
