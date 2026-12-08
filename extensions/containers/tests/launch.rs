@@ -3,6 +3,7 @@ use mozaic_test::Rig;
 use mozaic_wit_json::WitResult;
 
 #[test]
+#[ignore = "loads the built containers extension, which the real tier builds"]
 fn a_terminal_in_a_docker_folder_starts_in_its_container_and_one_elsewhere_stays_on_this_mac() {
     let work = tempfile::tempdir().unwrap();
     let folder = work.path().join("app");
