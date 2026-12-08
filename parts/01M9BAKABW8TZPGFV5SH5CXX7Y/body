@@ -1,0 +1,1 @@
+Confirmed by running build-wasm before (failed, exit 101) and after the move (passed, 232 s cold).
