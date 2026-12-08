@@ -233,7 +233,7 @@ fn emit_day(path: &str, date: String, events: Vec<AgendaEvent>) -> bool {
     }
 }
 
-async fn record(path: &str, found: &Found, window: Window) -> bool {
+async fn record(path: &str, generation: u64, found: &Found, window: Window) -> bool {
     let source = DaySource::File {
         value: path.to_owned(),
     };
@@ -253,6 +253,9 @@ async fn record(path: &str, found: &Found, window: Window) -> bool {
             changed |= emit_day(path, date, events);
         }
         mozaic_reactor::sleep(1).await;
+        if !fixed(path, generation) {
+            break;
+        }
     }
     changed
 }
@@ -302,7 +305,10 @@ async fn pass(path: &str, generation: u64) {
         }
     }
     let found = reader.found();
-    let recorded = record(path, &found, window).await;
+    let recorded = record(path, generation, &found, window).await;
+    if !fixed(path, generation) {
+        return;
+    }
     let noticed = set_notice(path, found_notice(path, &found));
     if recorded || noticed {
         drawing::draw_at(now_ms(), offset);
