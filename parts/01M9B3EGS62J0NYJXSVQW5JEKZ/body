@@ -1,0 +1,1 @@
+After running both read-only once in the fork, refs/workbook's mtime didn't move, so reading doesn't trigger the board's own watch in a loop.
