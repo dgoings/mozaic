@@ -1,0 +1,1 @@
+DS-4 says a call made before the session id is known is held for up to 60 s. A call is read as tools/call. The id is learned from the session/new, session/resume or session/load result, as S1b's Session already does.
