@@ -1,0 +1,1 @@
+Only if the cloud spike shows the workspace builds and a useful share of the tests pass on Linux arm64: add `scripts/test-in-sandbox`, which makes a cloud sandbox from the pushed branch, runs the chosen tiers there with a timeout, prints the result and removes the sandbox. Otherwise record why not as an outcome and close the story.

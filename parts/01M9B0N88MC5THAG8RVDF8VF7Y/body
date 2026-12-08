@@ -1,0 +1,4 @@
+1. Make the CI tier green, so every later pull request has a check that means something.
+2. Four lanes then run side by side, each in its own worktree: agent sessions, DS9 sandboxes (its extension waits for the agent lane's first two stories), window, and components.
+3. The whole-app check runs against the six finish criteria.
+4. Packaging waits for Dylan.
