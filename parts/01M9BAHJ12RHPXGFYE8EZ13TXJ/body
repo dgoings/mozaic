@@ -1,0 +1,1 @@
+I diffed the function lists of a plain zsh and a Mozaic zsh, each started in a pty with this machine's config. The only difference outside __mz* was add-zle-hook-widget plus seven azhw:zle-* dispatch functions. The maintainer's config presumably loads add-zle-hook-widget already, so the test passed for her.

@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["shell/zsh/mozaic-integration.zsh:111","crates/mozaic-terminal/tests/zsh.rs:371"],"kind":"testing","title":"Mozaic's zsh integration adds zsh's add-zle-hook-widget and its azhw:* functions, which the plain shell lacks when the person's config never loads it"}}
