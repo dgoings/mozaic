@@ -1860,6 +1860,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "memory-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-common",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-terminal",
+ "mozaic-test",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,3 @@
+Gives your agents, whichever provider runs them, a memory they can recall, add to, revise, and forget through tools. Each memory is a Markdown file in your memory folder (`~/.config/mozaic/memory` unless Settings says another), under `general` or the repository it's about, outside every repository, and the folder is a Git repository committed after every write, so every version can be brought back and forgetting only moves a file to `.trash`.
+
+An agent recalls only general memories and those of the repository its terminal is in. The Memory app lists them by title and opens each file. The text an agent sends to remember or revise, and what recall answers, also pass through Mozaic's request log.
