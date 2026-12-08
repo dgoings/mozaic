@@ -1,0 +1,39 @@
+not-tools = [
+  "use-sandbox",
+  "open-in-sandbox",
+  "start-sandbox",
+  "stop-sandbox",
+  "refresh",
+  "sandbox-picks",
+  "provider-sandbox",
+  "in-use",
+  "listing",
+  "section",
+]
+
+[[tool]]
+function = "sandboxes"
+stream = "mozaic:ds9"
+
+[[section]]
+id = "sandboxes"
+title = "Sandboxes"
+icon = "box"
+query = "section"
+rail = "right"
+here = true
+
+[[command]]
+id = "ask-in-sandbox"
+label = "Ask Claude in a sandbox…"
+group = "Agent"
+choices = "sandbox-picks"
+front = "mozaic:terminal"
+
+[settings]
+ds9-command = "ds9"
+sbx-command = "sbx"
+refresh-minutes = 5
+holder-idle-minutes = 30
+reads-without-asking = ["catalog_installed", "catalog_about"]
+offer-acts = false

@@ -53,12 +53,28 @@ export function stop(box, side) {
   writeFileSync(path.join(sideDir(box, side), "stopped"), "")
 }
 
+const said = (box, side, what) => {
+  try {
+    return readFileSync(path.join(sideDir(box, side), what), "utf8").trim()
+  } catch {
+    return undefined
+  }
+}
+
 export function boxes() {
   const rows = []
   for (const name of readdirSync(root())) {
     for (const side of ["local", "cloud"]) {
       if (exists(name, side))
-        rows.push({ name, where: side, id: name, status: stopped(name, side) ? "stopped" : "running", agent: "claude" })
+        rows.push({
+          name,
+          where: side,
+          id: name,
+          status: stopped(name, side) ? "stopped" : "running",
+          network: "open",
+          agent: said(name, side, "agent") ?? "claude",
+          ...(side === "cloud" && said(name, side, "expires") ? { expiresAt: said(name, side, "expires") } : {}),
+        })
     }
   }
   return rows

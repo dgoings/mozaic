@@ -8,7 +8,7 @@
 .kit-facts {
   padding: 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 
@@ -102,7 +102,7 @@
   align-self: stretch;
   padding: 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 

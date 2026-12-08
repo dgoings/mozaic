@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, rmSync } from "node:fs"
 import path from "node:path"
-import { boxes, exists, sideDir, sideOf, start, stopped } from "./box.mjs"
+import { boxes, exists, sideDir, sideOf, start, stop, stopped } from "./box.mjs"
 
 const args = process.argv.slice(2)
 const split = args.indexOf("--")
@@ -25,6 +25,12 @@ if (command === "start") {
   if (existsSync(path.join(sideDir(box, side), "broken"))) refuse(`${box} won't start.`)
   rmSync(path.join(sideDir(box, side), "stopped"), { force: true })
   say({ box, where: side, status: "running" })
+  process.exit(0)
+}
+
+if (command === "stop") {
+  stop(box, side)
+  say({ name: box, where: side, status: "stopped" })
   process.exit(0)
 }
 

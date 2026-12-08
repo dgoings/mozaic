@@ -1,0 +1,155 @@
+/// Runs a terminal's Claude in one of your DS9 sandboxes, on this Mac or in the cloud, while the terminal's shell stays on this Mac, and lists your sandboxes in Sandboxes.
+package mozaic:ds9@0.1.0;
+
+interface types {
+  /// Where a sandbox runs.
+  enum side {
+    laptop,
+    cloud,
+  }
+
+  /// One of your sandboxes, as `ds9 ls` lists it.
+  record sandbox {
+    name: string,
+    side: side,
+    /// What DS9 says it's doing, such as running or stopped.
+    state: string,
+    /// Its network, open or restricted; nothing when DS9 couldn't read it.
+    network: option<string>,
+    /// The agent it was made for, such as claude, codex, or shell.
+    agent: string,
+    /// When a cloud sandbox stops, on your clock, such as 18:40.
+    stops-at: option<string>,
+    /// Whether a cloud sandbox stops within the hour.
+    stops-soon: bool,
+  }
+
+  /// What `ds9 ls` last said: the sandboxes, nothing before it first listed them, and why it last failed, when it did since.
+  record listed-state {
+    sandboxes: option<list<sandbox>>,
+    failed: option<string>,
+  }
+
+  /// A terminal whose Claude runs in `sandbox`, and whether it's working.
+  record terminal-use {
+    terminal: string,
+    sandbox: string,
+    working: bool,
+  }
+}
+
+interface facts {
+  use types.{sandbox};
+
+  /// `ds9 ls` listed these sandboxes, which differ from the ones it listed before.
+  record sandboxes-listed {
+    sandboxes: list<sandbox>,
+  }
+
+  /// `ds9 ls` couldn't list your sandboxes, for `reason`.
+  record listing-failed {
+    reason: string,
+  }
+
+  /// A terminal's Claude session started in sandbox `sandbox`.
+  record sandbox-used {
+    terminal: string,
+    sandbox: string,
+  }
+
+  /// A terminal's Claude session in a sandbox ended.
+  record sandbox-left {
+    terminal: string,
+  }
+
+  /// Claude in a sandbox started or stopped working in `terminal`.
+  record terminal-working {
+    terminal: string,
+    working: bool,
+  }
+
+  /// Claude couldn't start in sandbox `sandbox` for the terminal `terminal`, for `reason`.
+  record sandbox-failed {
+    sandbox: string,
+    terminal: string,
+    reason: string,
+  }
+}
+
+interface requests {
+  use mozaic:ui/section@0.1.0.{entry};
+
+  /// Runs the terminal's Claude in sandbox `name`, asked on the terminal: its next prompt starts there, while its shell stays on this Mac.
+  use-sandbox: func(name: string) -> result<_, string>;
+  /// Opens a new terminal in the workspace in front and runs its Claude in sandbox `name`.
+  open-in-sandbox: func(name: string) -> result<_, string>;
+  /// Starts sandbox `name` where it is, on this Mac or in the cloud.
+  start-sandbox: func(name: string) -> result<_, string>;
+  /// Stops sandbox `name`, keeping its files.
+  stop-sandbox: func(name: string) -> result<_, string>;
+  /// Lists your sandboxes again.
+  refresh: func() -> result<_, string>;
+  /// Your Claude sandboxes, each a menu entry that runs the terminal's Claude in it: ⌘P's Ask Claude in a sandbox….
+  sandbox-picks: func() -> result<list<entry>, string>;
+}
+
+interface folds {
+  use facts.{sandboxes-listed, listing-failed, sandbox-used, sandbox-left, terminal-working, sandbox-failed};
+}
+
+interface queries {
+  use types.{sandbox, terminal-use, listed-state};
+  use mozaic:ui/section@0.1.0.{block, here};
+
+  /// Your sandboxes as `ds9 ls` last listed them.
+  sandboxes: func() -> list<sandbox>;
+  /// The sandbox a provider runs in, by the provider's id, such as `ds9/ds9-api-k3x9q`; nothing for a provider that isn't a sandbox.
+  provider-sandbox: func(provider: string) -> option<sandbox>;
+  /// What `ds9 ls` last said, for ds9's reactor.
+  listing: func() -> listed-state;
+  /// The terminals whose Claude runs in a sandbox.
+  in-use: func() -> list<terminal-use>;
+  /// The Sandboxes app: each sandbox with where it runs, its state and network, the terminals using it, and buttons to use, start, and stop it.
+  section: func(here: here) -> list<block>;
+}
+
+interface settings {
+  /// DS9 sandboxes: where Claude runs when a terminal uses one.
+  record settings {
+    /// The ds9 command Mozaic runs to list, start, and stop your sandboxes.
+    ds9-command: string,
+    /// The sbx command the link to a sandbox runs.
+    sbx-command: string,
+    /// How often to list your sandboxes again while Sandboxes is open or a terminal uses one, in minutes.
+    refresh-minutes: u32,
+    /// How long Claude keeps running in a sandbox with no terminal attached, in minutes.
+    holder-idle-minutes: u32,
+    /// Mozaic tools Claude in a sandbox may read without asking you, by name.
+    reads-without-asking: list<string>,
+    /// Let Claude in a sandbox ask you to run Mozaic tools that act, such as running a command in a terminal.
+    offer-acts: bool,
+  }
+}
+
+interface logs {
+  use mozaic:agent/facts@0.14.0.{provider-ready, provider-changed};
+}
+
+interface reacts {
+  use mozaic:agent/facts@0.14.0.{
+    provider-wanted, session-started, session-ended, session-failed, turn-started, turn-finished, turn-interrupted
+  };
+  use mozaic:canvas/facts@0.7.0.{sections-arranged};
+}
+
+world uses {
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:agent/queries@0.14.0;
+}
+
+world optional {
+  import mozaic:canvas/facts@0.7.0;
+  import mozaic:canvas/queries@0.7.0;
+  import mozaic:workspace/requests@0.9.0;
+  import mozaic:workspace/queries@0.9.0;
+}

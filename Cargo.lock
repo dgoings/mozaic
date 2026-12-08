@@ -29,6 +29,7 @@ dependencies = [
  "mozaic-witgen",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1011,6 +1012,26 @@ name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
+
+[[package]]
+name = "ds9-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-canvas",
+ "mozaic-ds9",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "mozaic-workspace",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "dyn-clone"
@@ -2035,6 +2056,20 @@ dependencies = [
  "rusqlite",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "mozaic-ds9"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-agent",
+ "mozaic-canvas",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

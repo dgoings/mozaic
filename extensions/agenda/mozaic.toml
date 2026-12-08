@@ -1,4 +1,7 @@
-not-tools = ["panel", "accept", "dismiss", "drawn", "events-of", "suggestions", "find-suggestion", "same-suggestion", "standing-after"]
+not-tools = ["panel", "accept", "dismiss", "drawn", "events-of", "suggestions", "find-suggestion", "files-kept", "same-suggestion", "standing-after"]
+
+[settings]
+ics-files = []
 
 [[tool]]
 function = "set-day"

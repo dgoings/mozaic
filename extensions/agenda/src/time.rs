@@ -87,6 +87,10 @@ pub fn long_date(days: i64) -> String {
     )
 }
 
+pub fn weekday(days: i64) -> i64 {
+    (days + 3).rem_euclid(7)
+}
+
 pub fn day_of(utc_ms: i64, offset_minutes: i32) -> i64 {
     (utc_ms + i64::from(offset_minutes) * MINUTE_MS).div_euclid(DAY_MS)
 }
