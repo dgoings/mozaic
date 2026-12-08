@@ -1,0 +1,1 @@
+Order of checks: count, each pane's bounds and size, pairwise overlap, hole (sum of areas = 576), focus, panel in two panes. Messages name panes by column and row.
