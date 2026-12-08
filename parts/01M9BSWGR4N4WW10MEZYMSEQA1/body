@@ -1,0 +1,1 @@
+Catalog's `installed` is empty in a Rig until its `extensions-loaded` fact is logged, so the Rig tests log it with the requests they need.
