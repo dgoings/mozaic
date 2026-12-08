@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/settings.rs:303","extensions/canvas/mozaic.toml:20"],"kind":"codebase","title":"Adding canvas-snap to the settings record needs no bump"}}

@@ -1,0 +1,1 @@
+mozaic lint extensions/canvas reports nothing to fix. Extension settings are layered per key over the manifest defaults, so a stored settings.toml lacking canvas-snap reads Off. Checked live with a settings.toml holding only canvas-snap.
