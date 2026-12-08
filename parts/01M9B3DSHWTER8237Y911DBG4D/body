@@ -1,0 +1,1 @@
+OptionalField is NullOr with a decoding default, so a hand-built Arrangement has to say `split: null`. I added that one line to panels.test.ts's `laid`; the tiling tests are otherwise unchanged. The exact-JSON daemon test in crates/mozaicd/tests/daemon/workspaces.rs likewise gained "split": null.
