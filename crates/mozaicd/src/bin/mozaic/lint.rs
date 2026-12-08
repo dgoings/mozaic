@@ -545,6 +545,7 @@ mod tests {
     fn shipped_extensions_reach_shared_crates_through_the_workspace_so_copies_build() {
         let by_path: Vec<String> = extensions(&repo().join("extensions"))
             .into_iter()
+            .filter(|folder| folder.join("Cargo.toml").exists())
             .flat_map(|folder| {
                 let text = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap();
                 let manifest: toml::Table = toml::from_str(&text).unwrap();

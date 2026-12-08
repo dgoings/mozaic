@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { Roles } from "../src/generated/mozaic_ui.ts"
+import { canvasManifest, themeManifests } from "./themeFiles.ts"
 
 type Theme = { id: string; background: string; roles: Record<string, string> }
 
@@ -37,7 +37,11 @@ const themesIn = (toml: string): Theme[] =>
     })
     .filter((theme) => theme.id !== "")
 
-const themes = themesIn(readFileSync(new URL("../../extensions/canvas/mozaic.toml", import.meta.url), "utf8"))
+const canvasThemes = themesIn(canvasManifest())
+
+const themes = themeManifests()
+  .flatMap(themesIn)
+  .filter((theme) => Object.keys(theme.roles).some((role) => role.startsWith("syntax")))
 
 const syntaxRoles = Object.keys(Roles.fields)
   .filter((field) => field.startsWith("syntax") && field !== "syntaxVariable")
@@ -45,7 +49,7 @@ const syntaxRoles = Object.keys(Roles.fields)
 
 describe("the shipped themes' syntax roles", () => {
   it("cover Frappé, Latte, Macchiato, and Mocha", () => {
-    expect(themes.map((theme) => theme.id)).toEqual(["frappe", "latte", "macchiato", "mocha"])
+    expect(canvasThemes.map((theme) => theme.id)).toEqual(["frappe", "latte", "macchiato", "mocha"])
   })
 
   for (const theme of themes) {

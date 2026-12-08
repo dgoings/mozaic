@@ -344,6 +344,10 @@
   text-transform: uppercase;
 }
 
+:root[data-chrome="machined"] .status-blocks .progress-line {
+  margin: 0 4px 0 3px;
+}
+
 :root[data-chrome="machined"] .progress-line .progress-state,
 :root[data-chrome="machined"] .progress-line .progress-doing,
 :root[data-chrome="machined"] .progress-line .progress-step,

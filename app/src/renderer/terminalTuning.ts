@@ -2,11 +2,13 @@ import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { createContext, useMemo } from "react"
 import { Chapters, CursorShape, Density, Spacing, type TerminalView } from "../generated/mozaic_ui.ts"
-import { settingValuesAtom } from "./atoms.ts"
+import { settingValuesAtom, shownThemeAtom } from "./atoms.ts"
 import { type Metrics, measure } from "./painter.ts"
 import { named } from "./settingRows.ts"
 
-const MONOSPACE = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim()
+const monospace = () => getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim()
+
+const MONOSPACE = monospace()
 
 export type Tuned = {
   readonly density: Density
@@ -38,10 +40,14 @@ export const TUNED: Tuned = {
 
 export const TerminalTuned = createContext(TUNED)
 
-const fontOf = (font: string) => (font.trim() === "" ? MONOSPACE : `${font.trim()}, ${MONOSPACE}`)
+const fontOf = (font: string) => {
+  const base = monospace()
+  return font.trim() === "" ? base : `${font.trim()}, ${base}`
+}
 
 export const useTerminalTuning = (pkg: string, { head, lead, trail, tuning }: TerminalView): Tuned => {
   const values = useAtomValue(settingValuesAtom(pkg))
+  useAtomValue(shownThemeAtom)
   return {
     density: named(Density, values, tuning.density, TUNED.density),
     keepOpen: named(Schema.Number, values, tuning.keepOpen, TUNED.keepOpen),
