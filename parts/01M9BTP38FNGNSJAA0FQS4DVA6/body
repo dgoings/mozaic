@@ -1,0 +1,1 @@
+A 60 s tick and a 60 s quiet requirement make a real replay test take about two minutes; the parser, the arming rule and the selection are unit tested instead.
