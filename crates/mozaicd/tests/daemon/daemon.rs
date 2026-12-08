@@ -70,8 +70,14 @@ async fn a_window_gets_every_extensions_tables_of_a_kind() {
         .collect();
     assert_eq!(
         themes,
-        ["frappe", "latte", "macchiato", "mocha"]
-            .map(|id| ("mozaic:canvas".to_owned(), id.to_owned()))
+        [
+            ("mozaic:canvas", "frappe"),
+            ("mozaic:canvas", "latte"),
+            ("mozaic:canvas", "macchiato"),
+            ("mozaic:canvas", "mocha"),
+            ("mozaic:deckard-theme", "deckard"),
+        ]
+        .map(|(pkg, id)| (pkg.to_owned(), id.to_owned()))
     );
 }
 
