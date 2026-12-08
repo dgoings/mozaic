@@ -33,6 +33,7 @@ mozaic-log = { path = "crates/mozaic-log" }
 mozaic-pty = { path = "crates/mozaic-pty" }
 mozaic-quote = { path = "crates/mozaic-quote" }
 mozaic-reply = { path = "crates/mozaic-reply" }
+mozaic-schedules = { path = "crates/mozaic-schedules" }
 mozaic-sketch = { path = "crates/mozaic-sketch" }
 mozaic-terminal = { path = "crates/mozaic-terminal" }
 mozaic-test = { path = "crates/mozaic-test" }
@@ -44,6 +45,7 @@ mozaic-web = { path = "crates/mozaic-web" }
 mozaic-window = { path = "crates/mozaic-window" }
 mozaic-wit-json = { path = "crates/mozaic-wit-json" }
 mozaic-witgen = { path = "crates/mozaic-witgen" }
+mozaic-workbook-board = { path = "crates/mozaic-workbook-board" }
 mozaic-workspace = { path = "crates/mozaic-workspace" }
 notify = "8.2.2"
 oneshot = { version = "0.2.1", features = ["std", "async"] }
