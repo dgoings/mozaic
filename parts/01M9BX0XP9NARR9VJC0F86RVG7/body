@@ -1,0 +1,1 @@
+Tests and the window look each get their own data folder, so nothing touches the real one.
