@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest"
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url))
 const fakes = join(repo, "fixtures", "ds9")
-const carrierBundle = join(repo, "extensions", "ds9", "link", "carrier.mjs")
+const carrierBundle = join(repo, "packages", "ds9-carrier", "bundle", "carrier.mjs")
 const BOX = "box1"
 
 type Reply = { result?: Record<string, unknown> & { _meta?: Record<string, unknown> }; error?: { message: string } }

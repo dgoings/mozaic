@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 const root = resolve(import.meta.dir, "../..")
-const out = resolve(process.argv[2] ?? join(root, "extensions/ds9/link"))
+const out = resolve(process.argv[2] ?? join(root, "packages/ds9-carrier/bundle"))
 mkdirSync(out, { recursive: true })
 
 for (const entry of ["carrier", "holder", "attach"]) {
