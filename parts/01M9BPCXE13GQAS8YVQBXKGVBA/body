@@ -1,0 +1,1 @@
+Both Plex OFL.txt files read: Copyright 2017 IBM Corp. with Reserved Font Name Plex. IBM publishes Latin1, Latin2 and Latin3 split woff2 files itself, so the Latin1 files (21 to 23 KB each, 218 code points) ship byte-for-byte as IBM built them. Chakra Petch and Doto declare no Reserved Font Name, so those two are subset by me (fonttools pyftsubset, Google's latin range).
