@@ -1,0 +1,1 @@
+Measured with ps on the adapter's process tree: after one turn, idle, 642 MB in 10 processes (node adapter 98 MB, codex app-server 408 MB, the rest MCP servers and helpers that the user's own Codex config starts); after the agent reload and resume, idle, 453 MB (app-server 263 MB); after one more turn 456 MB. Each Codex terminal costs roughly half a gigabyte.
