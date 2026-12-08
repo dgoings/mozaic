@@ -1,0 +1,1 @@
+The first baseline run exited 101 in 0.3 s: `cargo nextest` was missing. Installed with `brew install cargo-nextest` (0.9.152). It is the runner every tier and CI uses.

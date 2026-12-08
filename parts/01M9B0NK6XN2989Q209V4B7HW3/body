@@ -1,0 +1,1 @@
+`mozaicd` runs from `~/source/mozaic-fork/target/debug/mozaicd`, so no build or test may run in that checkout. All work happens in `/tmp/mozaic-wt-*` worktrees. Workbook commands run in the fork checkout, where `.workbook/` lives untracked.

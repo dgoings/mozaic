@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run --workspace --no-fail-fast","load":"3 to 5","result":"failed","seconds":146,"title":"Baseline CI tier before any change","where":"laptop"}}

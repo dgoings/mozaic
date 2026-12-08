@@ -1,0 +1,1 @@
+One outcomes relic per feature. A `decision` records what was chosen while building, the alternatives and why each was rejected. A `discovery` is something found along the way that the spec and plan did not know. A `test-run` is one timed run of a suite. Parts link to the spec decision they bear on and to the story they came out of.

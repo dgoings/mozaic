@@ -1,0 +1,1 @@
+CI runs `cargo nextest run --workspace` with no built extensions, and 29 Rig tests need them. nextest stops at the first failure, so upstream's log shows one (containers' launch); `--no-fail-fast` shows all 29.

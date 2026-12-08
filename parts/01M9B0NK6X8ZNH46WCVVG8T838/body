@@ -1,0 +1,1 @@
+Cold debug build in a new worktree. 957 run: 928 passed, 29 failed, 243 skipped. Every failure is a Rig test that needs a built extension.
