@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"The smaller snap","rejected-because":"The story requires 7 to stick at 8"}],"chosen":"The larger snap (8, 18)","code":["app/src/renderer/split.ts"],"decided-by":"implementer","status":"decided","title":"Which snap wins when a cell is one away from two snaps (7 or 17)"}}
