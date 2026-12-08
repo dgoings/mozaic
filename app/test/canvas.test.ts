@@ -17,17 +17,20 @@ import {
   grouped,
   mostTouched,
   moved,
+  nearby,
   nextPlace,
   nudged,
   overlap,
   ownerOf,
   PANEL_SIZE,
   readingOrder,
+  reshaped,
   resized,
   restored,
   SMALLEST,
   STARTING_CAMERA,
   shown,
+  snapped,
   spreadSpot,
   stored,
   stretched,
@@ -154,6 +157,58 @@ describe("the canvas", () => {
     expect(moved(rect, { x: 50, y: -20 }, 0.5)).toEqual({ x: 100, y: -40, w: 400, h: 300 })
     expect(resized(rect, { x: 100, y: 100 }, 2)).toEqual({ x: 0, y: 0, w: 450, h: 350 })
     expect(resized(rect, { x: -1000, y: -1000 }, 1)).toEqual({ x: 0, y: 0, ...SMALLEST })
+  })
+
+  it("snaps a moved panel's edges to its neighbours' edges: aligned, flush, or one gap apart", () => {
+    const other = { x: 500, y: 0, w: 300, h: 200 }
+    const mine = { x: 0, y: 400, w: 200, h: 100 }
+    expect(snapped({ ...mine, x: 505 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 500 })
+    expect(snapped({ ...mine, x: 303 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 300 })
+    expect(snapped({ ...mine, x: 292 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 290 })
+    expect(snapped({ ...mine, x: 803 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 800 })
+    expect(snapped({ ...mine, x: 808 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 810 })
+    expect(snapped({ ...mine, y: 208 }, "move", [other], 10, 1).rect).toEqual({ ...mine, y: 210 })
+  })
+
+  it("leaves a panel more than eight screen pixels away alone, and scales the eight by zoom", () => {
+    const other = { x: 500, y: 0, w: 300, h: 200 }
+    const far = { x: 520, y: 400, w: 200, h: 100 }
+    expect(snapped(far, "move", [other], 10, 1)).toEqual({ rect: far, guides: [] })
+    const near = { ...far, x: 515 }
+    expect(snapped(near, "move", [other], 10, 1).rect).toEqual(near)
+    expect(snapped(near, "move", [other], 10, 0.5).rect).toEqual({ ...near, x: 500 })
+    expect(snapped(near, "move", [other], 10, 2).rect).toEqual(near)
+  })
+
+  it("snaps only the right and bottom edges of a resized panel, and says where the guides go", () => {
+    const other = { x: 500, y: 0, w: 300, h: 200 }
+    const mine = { x: 502, y: 100, w: 295, h: 97 }
+    const result = snapped(mine, "resize", [other], 10, 1)
+    expect(result.rect).toEqual({ x: 502, y: 100, w: 298, h: 100 })
+    expect(result.guides).toEqual([
+      { axis: "x", at: 800, from: 0, to: 200 },
+      { axis: "y", at: 200, from: 500, to: 800 },
+    ])
+  })
+
+  it("compares only the panels in view, never the one being dragged", () => {
+    const rects = new Map([
+      ["me", { x: 0, y: 0, w: 100, h: 100 }],
+      ["here", { x: 400, y: 300, w: 100, h: 100 }],
+      ["edge", { x: 950, y: 0, w: 200, h: 100 }],
+      ["gone", { x: 5000, y: 0, w: 100, h: 100 }],
+    ])
+    const found = nearby(rects, "me", { x: 0, y: 0, zoom: 1 }, { w: 1000, h: 800 })
+    expect(found).toEqual([rects.get("here"), rects.get("edge")])
+    expect(nearby(rects, "me", { x: -4900, y: 0, zoom: 1 }, { w: 1000, h: 800 })).toEqual([rects.get("gone")])
+  })
+
+  it("is exactly a move or a resize with no neighbours to snap to", () => {
+    const rect = { x: 3, y: 4, w: 400, h: 300 }
+    const by = { x: 37, y: -21 }
+    expect(reshaped(rect, by, 0.5, "move", undefined)).toEqual({ rect: moved(rect, by, 0.5), guides: [] })
+    expect(reshaped(rect, by, 2, "resize", undefined)).toEqual({ rect: resized(rect, by, 2), guides: [] })
+    expect(reshaped(rect, by, 1, "move", { others: [], gap: 10 })).toEqual({ rect: moved(rect, by, 1), guides: [] })
   })
 
   it("drags from a handle, even one that's a button, but not from a button or field inside it", () => {

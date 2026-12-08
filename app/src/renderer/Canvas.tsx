@@ -22,6 +22,7 @@ import {
   offeredPanelsAtom,
   panelSizeAtom,
   placedItemsAtom,
+  snapAtom,
   swatchesAtom,
   workspaceColorsAtom,
 } from "./atoms.ts"
@@ -30,22 +31,26 @@ import {
   arranged,
   between,
   type Camera,
+  type Change,
   cycled,
   fitAll,
   folded,
   frameOf,
+  type Guide,
   grabbed,
   grouped,
   isDirection,
   mostTouched,
   moved,
+  nearby,
   nudged,
   type Point,
   panned,
   type Rect,
   readingOrder,
-  resized,
+  reshaped,
   restored,
+  type Snapping,
   STARTING_CAMERA,
   sameRect,
   shown,
@@ -107,18 +112,47 @@ type Menu =
   | { readonly kind: "panel"; readonly at: Point; readonly panel: string; readonly group: Group | undefined }
 type Pressed = { readonly pointerId: number; readonly clientX: number; readonly clientY: number }
 
-const drag = (target: HTMLElement, pressed: Pressed, move: (by: Point) => void, done: (by: Point) => void) => {
+type Ending = { readonly cancel: () => void; readonly escape: boolean }
+
+const drag = (
+  target: HTMLElement,
+  pressed: Pressed,
+  move: (by: Point, event: globalThis.PointerEvent) => void,
+  done: (by: Point, event: globalThis.PointerEvent) => void,
+  ending?: Ending,
+) => {
   const start = { x: pressed.clientX, y: pressed.clientY }
   const by = (moving: globalThis.PointerEvent) => ({ x: moving.clientX - start.x, y: moving.clientY - start.y })
-  const onMove = (moving: globalThis.PointerEvent) => move(by(moving))
-  const onUp = (released: globalThis.PointerEvent) => {
+  const onMove = (moving: globalThis.PointerEvent) => move(by(moving), moving)
+  const stop = () => {
     target.removeEventListener("pointermove", onMove)
     target.removeEventListener("pointerup", onUp)
-    done(by(released))
+    target.removeEventListener("pointercancel", abandon)
+    target.removeEventListener("lostpointercapture", abandon)
+    window.removeEventListener("keydown", onKey, true)
+    if (target.hasPointerCapture(pressed.pointerId)) target.releasePointerCapture(pressed.pointerId)
+  }
+  const onUp = (released: globalThis.PointerEvent) => {
+    stop()
+    done(by(released), released)
+  }
+  const abandon = () => {
+    stop()
+    ending?.cancel()
+  }
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return
+    event.preventDefault()
+    event.stopPropagation()
+    abandon()
   }
   target.setPointerCapture(pressed.pointerId)
   target.addEventListener("pointermove", onMove)
   target.addEventListener("pointerup", onUp)
+  target.addEventListener("pointercancel", abandon)
+  target.addEventListener("lostpointercapture", abandon)
+  if (ending?.escape) window.addEventListener("keydown", onKey, true)
+  return stop
 }
 
 const still = (by: Point) => by.x === 0 && by.y === 0
@@ -179,6 +213,7 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
   const [box, setBox] = useState<Rect>()
   const [renaming, setRenaming] = useState<string>()
   const [renamingPanel, setRenamingPanel] = useState<string>()
+  const [guides, setGuides] = useState<readonly Guide[]>([])
   const givenNames = useAtomValue(givenNamesAtom)
   const [problem, setProblem] = useState<string>()
   const placedItems = useAtomValue(placedItemsAtom)
@@ -275,6 +310,9 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
     const box = surface.current?.getBoundingClientRect()
     return { w: box?.width ?? 0, h: box?.height ?? 0 }
   }
+
+  const snappingFor = (panel: string): Snapping | undefined =>
+    snap.edges ? { others: nearby(rects, panel, current(), viewport()), gap: snap.gap } : undefined
 
   const show = (panel: string) => {
     setFocused(panel)
@@ -481,6 +519,7 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
   }
 
   const panelSize = useAtomValue(panelSizeAtom)
+  const snap = useAtomValue(snapAtom)
   const placeAt = (world: Point) => ({ ...world, ...panelSize })
 
   const besideButton = (at: Point) => {
@@ -534,6 +573,18 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
               )
             )
           })}
+          {guides.map((guide) => (
+            <div
+              key={`${guide.axis}${guide.at}`}
+              className="snap-guide"
+              data-axis={guide.axis}
+              style={
+                guide.axis === "x"
+                  ? { left: guide.at, top: guide.from, height: guide.to - guide.from, width: 1 / zoom }
+                  : { top: guide.at, left: guide.from, width: guide.to - guide.from, height: 1 / zoom }
+              }
+            />
+          ))}
           {[...visible].map(([panel, seen]) => (
             <Panel
               key={panel}
@@ -551,7 +602,17 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
                 if (name !== undefined) renamePanel(connection, panel, name).catch(failed)
               }}
               onFocus={() => setFocused(panel)}
+              snapping={() => snappingFor(panel)}
+              onGuides={setGuides}
               onPlacing={(next) => setOverrides((current) => new Map(current).set(panel, next))}
+              onAbandoned={() =>
+                setOverrides((current) => {
+                  if (!current.has(panel)) return current
+                  const rest = new Map(current)
+                  rest.delete(panel)
+                  return rest
+                })
+              }
               onPlaced={(next) => place(laying, id, panel, next).catch(failed)}
               ending={!elsewhere(workspaces, id, panel)}
               onOpenTab={() => onOpenTab(panel)}
@@ -706,7 +767,10 @@ type PanelProps = {
   renaming: boolean
   onRenamed: (name: string | undefined) => void
   onFocus: () => void
+  snapping: () => Snapping | undefined
+  onGuides: (guides: readonly Guide[]) => void
   onPlacing: (rect: Rect) => void
+  onAbandoned: () => void
   onPlaced: (rect: Rect) => void
   ending: boolean
   onClose: (end: (() => void) | undefined) => void
@@ -726,7 +790,10 @@ function Panel({
   renaming,
   onRenamed,
   onFocus,
+  snapping,
+  onGuides,
   onPlacing,
+  onAbandoned,
   onPlaced,
   ending,
   onClose,
@@ -775,18 +842,52 @@ function Panel({
     }
   }, [])
 
-  const reshape = (event: PointerEvent<HTMLElement>, change: (rect: Rect, by: Point, zoom: number) => Rect) => {
+  const dragging = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(
+    () => () => {
+      dragging.current?.()
+      dragging.current = undefined
+    },
+    [],
+  )
+
+  const reshape = (event: PointerEvent<HTMLElement>, change: Change) => {
     if (event.button !== 0 || !frame.current || !grabbed(event.target, event.currentTarget)) return
+    dragging.current?.()
     const from = rect
-    drag(
+    const near = snapping()
+    const shaped = (by: Point, held: { readonly altKey: boolean }) =>
+      reshaped(from, by, zoom, change, held.altKey ? undefined : near)
+    const finish = () => {
+      dragging.current = undefined
+      if (near !== undefined) onGuides([])
+    }
+    const stop = drag(
       frame.current,
       event,
-      (by) => onPlacing(change(from, by, zoom)),
-      (by) => {
+      (by, moving) => {
+        const next = shaped(by, moving)
+        onPlacing(next.rect)
+        if (near !== undefined) onGuides(next.guides)
+      },
+      (by, released) => {
+        finish()
         onFocus()
-        if (!still(by)) onPlaced(change(from, by, zoom))
+        if (!still(by)) onPlaced(shaped(by, released).rect)
+      },
+      {
+        escape: near !== undefined,
+        cancel: () => {
+          finish()
+          onAbandoned()
+        },
       },
     )
+    dragging.current = () => {
+      stop()
+      finish()
+    }
   }
 
   return (
@@ -797,7 +898,7 @@ function Panel({
       data-panel={stream}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: collapsed ? TITLE_H : rect.h, zIndex: layer }}
     >
-      <header onPointerDown={(event) => reshape(event, moved)}>
+      <header onPointerDown={(event) => reshape(event, "move")}>
         <span className="grow">
           {renaming ? (
             <NameField
@@ -852,14 +953,14 @@ function Panel({
         <>
           <div className="tp-body">
             <type.Body connection={connection} panel={stream} kind={kind} focused={focused} />
-            {!focused && <div className="tp-shield" onPointerDown={(event) => reshape(event, moved)} />}
+            {!focused && <div className="tp-shield" onPointerDown={(event) => reshape(event, "move")} />}
           </div>
           <button
             type="button"
             className="tp-resize"
             aria-label={`Resize ${title}`}
             title="Drag, or ⌥⌘⇧ and the arrow keys"
-            onPointerDown={(event) => reshape(event, resized)}
+            onPointerDown={(event) => reshape(event, "resize")}
             onKeyDown={(event) => {
               const direction = event.key.replace(/^Arrow/, "").toLowerCase()
               if (!event.key.startsWith("Arrow") || !isDirection(direction)) return

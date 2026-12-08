@@ -648,6 +648,11 @@ export const tilingAtom = Atom.make((get) => {
   return { gap: tuned?.tileGap ?? 10, share: tuned?.mainShare ?? 60 }
 })
 
+export const snapAtom = Atom.make((get) => {
+  const tuned = answer(get(canvasSettingsAtom))
+  return { edges: tuned?.canvasSnap === "edges", gap: tuned?.tileGap ?? 10 }
+})
+
 export const railAtom = Atom.make((get) => {
   const tuned = answer(get(canvasSettingsAtom))
   return {
