@@ -1,0 +1,1 @@
+Follows git's extension, which also quiets stderr through sh. Exit 127 or no exit code means not installed.
