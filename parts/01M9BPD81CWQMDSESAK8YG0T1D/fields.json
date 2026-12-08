@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run check; bun run typecheck","load":"2.4","result":"passed","seconds":11,"title":"Biome and tsc","where":"laptop"}}
