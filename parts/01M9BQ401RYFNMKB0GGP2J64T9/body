@@ -1,0 +1,1 @@
+A restart runs one look with exactly the same code as a wake, so a restart between due and fire fires once late and a restart after the fire does not fire again. A run behind by 60 s or less is on time, not late.
