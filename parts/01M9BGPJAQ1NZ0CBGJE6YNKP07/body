@@ -1,0 +1,1 @@
+The review judged this and found the forged-update hole it opened (see the discovery). Confirmed: the agent never answers a card by itself; it cancels a card when no turn is running or when the turn ends, and the carrier then refuses the call as unanswered. The other-terminal rule holds because the Mac reads only the top-level string named terminal.
