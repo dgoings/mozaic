@@ -7,7 +7,7 @@ use mozaic_ui::{
 use serde_json::json;
 
 use crate::boxes::{CLAUDE, side_label};
-use crate::mozaic_ds9::{Sandbox, Side, TerminalUse};
+use crate::mozaic_ds9::{PACKAGE, Sandbox, Side, TerminalUse};
 
 const TERMINAL: &str = "mozaic:terminal";
 
@@ -21,7 +21,7 @@ pub struct Shown<'a> {
 fn action(label: &str, request: &str, name: Option<&str>) -> Action {
     Action {
         label: label.to_owned(),
-        request: request.to_owned(),
+        request: format!("{PACKAGE}/{request}"),
         payload: name.map_or_else(
             || "{}".to_owned(),
             |name| json!({ "name": name }).to_string(),
@@ -233,7 +233,7 @@ pub fn section(shown: &Shown, here: &Here) -> Vec<Block> {
         fold_in_front: false,
         empty: None,
         reorder: None,
-        stacked: None,
+        stacked: Some(true),
     }));
     blocks
 }

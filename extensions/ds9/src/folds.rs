@@ -197,6 +197,7 @@ mod tests {
             json!({"sandbox": "ds9-api-k3x9q", "terminal": "panel:t2", "reason": "Lost it"}),
         );
         let blocks = folded.ask("section", here(Some("panel:t9")));
+        assert_eq!(blocks[1]["stacked"], true);
         let listing = &blocks[1]["entries"];
         assert_eq!(
             labels(listing, "label"),
@@ -223,6 +224,14 @@ mod tests {
             ["Use in this terminal", "Open a terminal for it", "Stop"]
         );
         assert_eq!(listing[0]["actions"][0]["strm"], "panel:t9");
+        assert_eq!(
+            listing[0]["actions"][0]["request"],
+            "mozaic:ds9/use-sandbox"
+        );
+        assert_eq!(
+            listing[3]["actions"][0]["request"],
+            "mozaic:ds9/start-sandbox"
+        );
         assert_eq!(
             listing[0]["actions"][0]["payload"],
             r#"{"name":"ds9-api-k3x9q"}"#
