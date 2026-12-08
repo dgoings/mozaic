@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy env MOZAIC_PROPERTY_RUNS=1000 scripts/test-rust --no-fail-fast","load":"1.90 1.59 1.52","result":"failed","seconds":251,"title":"Rust tests of the real tier with --no-fail-fast (zsh fix in place)","where":"laptop"}}
