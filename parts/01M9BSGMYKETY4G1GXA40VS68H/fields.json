@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/loop agent --test idle","load":"3.13","result":"failed","seconds":56.3,"title":"loop agent --test idle (new tests, before fix)","where":"laptop"}}
