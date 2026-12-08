@@ -12,6 +12,7 @@ use mozaic_agent::{
 use mozaic_reactor::{Command, Output, Process, Restarted};
 use mozaic_wit_json::Event;
 
+use crate::keyed::{self, KEYED, NO_KEY, Recheck};
 use crate::mozaic_codex::{AdapterInstalled, Reactor};
 
 const PROVIDERS: &str = mozaic_agent::PACKAGE;
@@ -64,9 +65,22 @@ struct State {
     prepared: Option<ProviderReady>,
     missing_codex: bool,
     failed: Option<(Instant, String)>,
+    plain_wanted: Option<String>,
+    keyed_wanted: Option<String>,
+    recheck: Recheck,
+    probing: bool,
 }
 
 impl State {
+    fn wait(&mut self, wanted: &str, cause: &str) {
+        let slot = if wanted == KEYED {
+            &mut self.keyed_wanted
+        } else {
+            &mut self.plain_wanted
+        };
+        *slot = Some(cause.to_owned());
+    }
+
     fn held_back(&self, now: Instant) -> Option<String> {
         self.failed
             .as_ref()
@@ -92,24 +106,29 @@ impl Reactor for Codex {
         let Ok(wanted) = mozaic_reactor::query(&event.payload.strm, &StreamProvider {}) else {
             return Ok(());
         };
+        if wanted != KEYED {
+            check_key(&self.state, &event.id);
+        }
         if !answers(&wanted) {
             return Ok(());
         }
         let mut state = self.state.borrow_mut();
         if state.preparing {
+            state.wait(&wanted, &event.id);
             return Ok(());
         }
         if let Some(ready) = state.prepared.clone().filter(installed) {
             drop(state);
-            offer(&ready, &event.id);
+            answer(&wanted, ready, event.id);
             return Ok(());
         }
         if let Some(reason) = state.held_back(Instant::now()) {
             drop(state);
-            unavailable(reason, &event.id);
+            unavailable_as(&wanted, reason, &event.id);
             return Ok(());
         }
         state.preparing = true;
+        state.wait(&wanted, &event.id);
         drop(state);
         if status().is_none_or(|(state, _)| state == ProviderState::Unavailable) {
             changed(ProviderState::Preparing, None, &event.id);
@@ -119,18 +138,30 @@ impl Reactor for Codex {
             let prepared = prepare(&event.id).await;
             let mut kept = state.borrow_mut();
             kept.preparing = false;
+            let waiting = [
+                (PROVIDER, kept.plain_wanted.take()),
+                (KEYED, kept.keyed_wanted.take()),
+            ];
             match prepared {
                 Ok((ready, missing_codex)) => {
                     kept.prepared = Some(ready.clone());
                     kept.missing_codex = missing_codex;
                     kept.failed = None;
                     drop(kept);
-                    offer(&ready, &event.id);
+                    for (id, asked) in waiting {
+                        if let Some(asked) = asked {
+                            answer(id, ready.clone(), asked);
+                        }
+                    }
                 }
                 Err(reason) => {
                     kept.failed = Some((Instant::now(), reason.clone()));
                     drop(kept);
-                    unavailable(reason, &event.id);
+                    for (id, asked) in waiting {
+                        if let Some(asked) = asked {
+                            unavailable_as(id, reason.clone(), &asked);
+                        }
+                    }
                 }
             }
         });
@@ -138,6 +169,12 @@ impl Reactor for Codex {
     }
 
     fn session_failed(&mut self, event: Event<SessionFailed>) -> Result<(), String> {
+        if event.payload.provider == KEYED {
+            if keyed::missing_key(&event.payload.reason) {
+                unavailable_as(KEYED, NO_KEY.into(), &event.id);
+            }
+            return Ok(());
+        }
         let missing_codex = self.state.borrow().missing_codex;
         if let Some(hint) = sign_in_after(&event.payload, missing_codex) {
             unavailable(hint.to_owned(), &event.id);
@@ -149,7 +186,80 @@ impl Reactor for Codex {
 impl Restarted for Codex {}
 
 fn answers(wanted: &str) -> bool {
-    wanted == PROVIDER
+    wanted == PROVIDER || wanted == KEYED
+}
+
+fn answer(wanted: &str, ready: ProviderReady, cause: String) {
+    if wanted == PROVIDER {
+        offer(&ready, &cause);
+        return;
+    }
+    mozaic_reactor::spawn(async move {
+        match with_key(&ready).await {
+            Ok(Some(keyed)) => offer(&keyed, &cause),
+            Ok(None) => unavailable_as(KEYED, NO_KEY.into(), &cause),
+            Err(reason) => unavailable_as(KEYED, reason, &cause),
+        }
+    });
+}
+
+async fn with_key(ready: &ProviderReady) -> Result<Option<ProviderReady>, String> {
+    let cache = cache()?;
+    if !keyed::stored(&cache)
+        .await
+        .map_err(|reason| format!("couldn't check the Keychain: {reason}"))?
+    {
+        return Ok(None);
+    }
+    let home = keyed_home(&cache, &ready.provider).await?;
+    Ok(Some(ProviderReady {
+        provider: keyed::keyed(&ready.provider, &home),
+    }))
+}
+
+async fn keyed_home(cache: &str, plain: &Provider) -> Result<String, String> {
+    let home = format!("{cache}/{}", keyed::HOME);
+    let dir = plain
+        .args
+        .first()
+        .and_then(|entry| entry.strip_suffix(ENTRY))
+        .map(|dir| dir.trim_end_matches('/'))
+        .ok_or("Codex's adapter isn't installed")?;
+    std::fs::create_dir_all(&home).map_err(|error| format!("creating {home}: {error}"))?;
+    let wrapper = format!("{home}/codex");
+    let content = keyed::codex_wrapper(&plain.program, dir);
+    if std::fs::read_to_string(&wrapper).ok().as_deref() != Some(content.as_str()) {
+        std::fs::write(&wrapper, content).map_err(|error| format!("writing {wrapper}: {error}"))?;
+    }
+    shell(&keyed::home_script(&home), cache, PROBE_LIMIT).await?;
+    Ok(home)
+}
+
+fn check_key(state: &Rc<RefCell<State>>, cause: &str) {
+    {
+        let mut kept = state.borrow_mut();
+        if kept.probing || !kept.recheck.due(Instant::now()) {
+            return;
+        }
+        kept.probing = true;
+    }
+    let (state, cause) = (Rc::clone(state), cause.to_owned());
+    mozaic_reactor::spawn(async move {
+        let found = match cache() {
+            Ok(cache) => keyed::stored(&cache).await,
+            Err(reason) => Err(reason),
+        };
+        state.borrow_mut().probing = false;
+        match found {
+            Ok(true) => changed_as(KEYED, keyed::NAME, ProviderState::Ready, None, &cause),
+            Ok(false) => unavailable_as(KEYED, NO_KEY.into(), &cause),
+            Err(reason) => unavailable_as(
+                KEYED,
+                format!("couldn't check the Keychain: {reason}"),
+                &cause,
+            ),
+        }
+    });
 }
 
 fn sign_in_after(failed: &SessionFailed, missing_codex: bool) -> Option<&'static str> {
@@ -200,46 +310,66 @@ fn installed(ready: &ProviderReady) -> bool {
 }
 
 fn status() -> Option<(ProviderState, Option<String>)> {
+    status_of(PROVIDER)
+}
+
+fn status_of(id: &str) -> Option<(ProviderState, Option<String>)> {
     mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})
         .ok()?
         .into_iter()
-        .find(|status| status.provider == PROVIDER)
+        .find(|status| status.provider == id)
         .map(|status| (status.state, status.detail))
 }
 
 fn changed(state: ProviderState, detail: Option<String>, cause: &str) {
-    if status() == Some((state, detail.clone())) {
+    changed_as(PROVIDER, NAME, state, detail, cause);
+}
+
+fn changed_as(id: &str, name: &str, state: ProviderState, detail: Option<String>, cause: &str) {
+    if status_of(id) == Some((state, detail.clone())) {
         return;
     }
     let changed = ProviderChanged {
         status: ProviderStatus {
-            provider: PROVIDER.to_owned(),
-            name: NAME.to_owned(),
+            provider: id.to_owned(),
+            name: name.to_owned(),
             state,
             detail,
         },
     };
     if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &changed, Some(cause)) {
-        eprintln!("couldn't say how Codex is: {reason}");
+        eprintln!("couldn't say how {name} is: {reason}");
     }
 }
 
 fn offer(ready: &ProviderReady, cause: &str) {
-    changed(ProviderState::Ready, None, cause);
+    let provider = &ready.provider;
+    changed_as(
+        &provider.provider,
+        &provider.name,
+        ProviderState::Ready,
+        None,
+        cause,
+    );
     let latest = mozaic_reactor::query(PROVIDERS, &Providers {})
         .unwrap_or_default()
         .into_iter()
-        .find(|provider| provider.provider == PROVIDER);
-    if latest.as_ref() == Some(&ready.provider) {
+        .find(|offered| offered.provider == provider.provider);
+    if latest.as_ref() == Some(provider) {
         return;
     }
     if let Err(reason) = mozaic_reactor::emit(PROVIDERS, ready, Some(cause)) {
-        eprintln!("couldn't offer Codex: {reason}");
+        eprintln!("couldn't offer {}: {reason}", provider.name);
     }
 }
 
 fn unavailable(reason: String, cause: &str) {
     changed(ProviderState::Unavailable, Some(reason), cause);
+}
+
+fn unavailable_as(id: &str, reason: String, cause: &str) {
+    let name = if id == KEYED { keyed::NAME } else { NAME };
+    changed_as(id, name, ProviderState::Unavailable, Some(reason), cause);
 }
 
 fn cache() -> Result<String, String> {
@@ -397,6 +527,7 @@ mod tests {
     #[test]
     fn codex_answers_only_a_terminal_whose_provider_is_codex() {
         assert!(answers("codex"));
+        assert!(answers("codex-key"));
         assert!(!answers(""));
         assert!(!answers("claude"));
         assert!(!answers("codex-b"));

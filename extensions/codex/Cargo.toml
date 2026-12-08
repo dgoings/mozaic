@@ -31,3 +31,4 @@ mozaic-witgen.workspace = true
 mozaic-agent.workspace = true
 mozaic-test.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
