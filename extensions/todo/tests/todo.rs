@@ -5,11 +5,12 @@ mod mozaic_todo {
 
 use mozaic_test::{Rig, Spawned};
 use mozaic_todo::{
-    Add, Badge, DayTurned, Digest, DigestSet, PACKAGE, Panel, Rank, Ranked, Remove, Reopen, Tick,
-    Todo, TodoAdded, TodoDone, TodoFrom, TodoList, Todos, TodosRanked,
+    Add, AskAgent, Badge, DayTurned, Digest, DigestSet, PACKAGE, Panel, Rank, Ranked, Remove,
+    Reopen, Tick, Todo, TodoAdded, TodoDone, TodoFrom, TodoList, Todos, TodosRanked,
 };
 use mozaic_ui::Block;
 use mozaic_wit_json::WitResult;
+use mozaic_workspace::TemplateAsked;
 
 fn answered_date(rig: &Rig) {
     let date: Spawned = rig.spawned();
@@ -188,4 +189,26 @@ fn a_long_list_still_adds_ranks_ticks_and_draws_inside_a_reactors_fuel() {
         (list.open.len(), list.done.len(), list.open_count),
         (100, 50, 1_701)
     );
+}
+
+#[test]
+#[ignore = "loads the built todo extension, which the real tier builds"]
+fn rank_with_agent_opens_a_daily_workspace_with_a_terminal_in_the_agent_folder() {
+    let settings = "[extensions.\"mozaic:todo\"]\nagent-folder = \"/home/you/todos\"\n";
+    let rig = Rig::with_settings(&["extensions/todo", "extensions/workspace"], settings);
+    answered_date(&rig);
+    let reply = rig.request(PACKAGE, &AskAgent {});
+    let WitResult::Err { value } = reply else {
+        panic!("no terminal starts in the rig: {reply:?}");
+    };
+    assert!(value.contains("terminal hasn't started yet"), "{value}");
+    let [asked]: [TemplateAsked; 1] = rig
+        .live(mozaic_workspace::PACKAGE)
+        .try_into()
+        .expect("one workspace opened");
+    assert_eq!(asked.template.name, "Daily");
+    let [terminal] = asked.template.panels.as_slice() else {
+        panic!("one terminal: {:?}", asked.template.panels);
+    };
+    assert_eq!(terminal.cwd.as_deref(), Some("/home/you/todos"));
 }

@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::limits::{KEPT_DONE, KEPT_REMOVED, SHOWN};
 use crate::mozaic_todo::{
     BadgeReply, Checked, CheckedRankingReply, DayTurned, DigestSet, FindReply, Fold, Found,
-    PanelReply, Ranked, SameAsReply, StandingReply, State, Tally, Todo, TodoAdded, TodoChanged,
-    TodoDone, TodoList, TodoRemoved, TodoReopened, TodoView, TodosRanked, TodosReply, Upcasters,
+    PACKAGE, PanelReply, Ranked, SameAsReply, StandingReply, State, Tally, Todo, TodoAdded,
+    TodoChanged, TodoDone, TodoList, TodoRemoved, TodoReopened, TodoView, TodosRanked, TodosReply,
+    Upcasters,
 };
 
 const SECONDS_A_DAY: i64 = 24 * 60 * 60;
@@ -67,7 +68,7 @@ fn local_clock(at: u64, offset_minutes: i32) -> String {
 fn button(label: &str, request: &str, payload: &str) -> Action {
     Action {
         label: label.to_owned(),
-        request: request.to_owned(),
+        request: format!("{PACKAGE}/{request}"),
         payload: payload.to_owned(),
         strm: None,
         confirm: None,
@@ -586,7 +587,9 @@ mod tests {
         assert_eq!(blocks[4]["folds"], 1);
         assert_eq!(blocks[5]["chosen"], json!(["a"]));
         assert_eq!(blocks[6]["_tag"], "form");
+        assert_eq!(blocks[6]["buttons"][0]["request"], "mozaic:todo/add");
         assert_eq!(blocks[7]["label"], "Rank with agent");
+        assert_eq!(blocks[7]["request"], "mozaic:todo/ask-agent");
     }
 
     #[test]
