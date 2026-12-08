@@ -532,7 +532,11 @@ impl Shared {
                 known.jobs.pop_front()
             };
             match job {
-                Some(Job::Move(job)) => self.moving(root, generation, job).await,
+                Some(Job::Move(job)) => {
+                    if self.moving(root, generation, job).await && self.leave_for_read(root) {
+                        return true;
+                    }
+                }
                 Some(Job::Details(job)) => self.detailing(root, generation, job).await,
                 None => return true,
             }
@@ -609,12 +613,31 @@ impl Shared {
         }
     }
 
-    async fn moving(&self, root: &str, generation: u64, job: Move) {
+    fn leave_for_read(&self, root: &str) -> bool {
+        let mut roots = self.roots.borrow_mut();
+        let Some(known) = roots.get_mut(root) else {
+            return false;
+        };
+        let waiting = !known.jobs.is_empty();
+        known.again |= waiting;
+        waiting
+    }
+
+    async fn moving(&self, root: &str, generation: u64, job: Move) -> bool {
         let result = self.moved(root, generation, &job).await;
         if let Err(reason) = &result {
             self.move_failed(root, &job, reason);
         }
+        let wrote = result.is_ok() && self.is_wanted(root);
         answer_move(&job.id, result);
+        wrote
+    }
+
+    fn is_wanted(&self, root: &str) -> bool {
+        self.roots
+            .borrow()
+            .get(root)
+            .is_some_and(|known| known.wanted)
     }
 
     fn move_failed(&self, root: &str, job: &Move, reason: &str) {
