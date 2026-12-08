@@ -21,6 +21,27 @@ struct Queue {
 #[derive(Clone, Default)]
 pub struct Commits(Rc<RefCell<Queue>>);
 
+pub fn ours(folder: &Path) -> bool {
+    let kept = [
+        crate::store::GENERAL,
+        crate::store::PROJECTS,
+        crate::store::TRASH,
+        ".DS_Store",
+    ];
+    match std::fs::symlink_metadata(folder.join(".git")) {
+        Ok(found) => {
+            found.is_dir()
+                && std::fs::read_to_string(folder.join(".git").join("config"))
+                    .is_ok_and(|config| config.contains(EMAIL))
+        }
+        Err(_) => std::fs::read_dir(folder).is_ok_and(|listed| {
+            listed
+                .filter_map(Result::ok)
+                .all(|entry| kept.contains(&entry.file_name().to_string_lossy().as_ref()))
+        }),
+    }
+}
+
 pub fn first_use(folder: &Path) -> Vec<Vec<String>> {
     if folder.join(".git").exists() {
         return Vec::new();
@@ -123,6 +144,13 @@ pub async fn root_of(cwd: &str) -> Option<String> {
 
 async fn committed(commits: &Commits, folder: &Path) {
     let at = folder.display().to_string();
+    if !ours(folder) {
+        eprintln!(
+            "memory: the memory folder holds other files or a Git repository memory didn't make, so nothing is committed"
+        );
+        commits.taken(folder);
+        return;
+    }
     for args in first_use(folder) {
         if let Err(why) = ran(&command(&at, &args)).await {
             eprintln!("memory: git {} failed: {why}", args[0]);
@@ -231,6 +259,36 @@ mod tests {
                 .iter()
                 .all(|arg| !arg.contains("4821"))
         );
+    }
+
+    #[test]
+    fn git_runs_only_in_a_folder_of_memories_or_memory_s_own_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("general")).unwrap();
+        std::fs::create_dir(folder.path().join(".trash")).unwrap();
+        assert!(ours(folder.path()));
+
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("general")).unwrap();
+        std::fs::write(home.path().join("taxes.pdf"), "mine").unwrap();
+        assert!(!ours(home.path()));
+
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".git")).unwrap();
+        std::fs::write(
+            project.path().join(".git/config"),
+            "[user]\n\temail = me@example.com\n",
+        )
+        .unwrap();
+        assert!(!ours(project.path()));
+
+        std::fs::write(
+            project.path().join(".git/config"),
+            format!("[user]\n\temail = {EMAIL}\n"),
+        )
+        .unwrap();
+        std::fs::write(project.path().join("notes.txt"), "by hand").unwrap();
+        assert!(ours(project.path()));
     }
 
     #[test]
