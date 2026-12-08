@@ -1,0 +1,5 @@
+Rows: stream, panel, workspace, provider id and name, place, state (live, stopped, ended, failed), last activity, cost. The fold keeps at most 200 rows, newest change first. Panel and workspace come from the terminal (`terminal_name` and the workspace query the reactor already uses in `holding_up`, `reactor.rs:1373`) and are recorded in `session-live`, or the row leaves them empty; cost comes from the stream's folded usage.
+
+The launch wraps the command as `/bin/sh -c 'echo $$ > "$1"; shift; exec "$@"' sh <cache>/pids/<stream-hash> <program> <args…>`. Because `exec` keeps the pid and the host makes it the group leader (`processes.rs:119`), the pid file names the session's process group. `session-memory` runs one `ps -axo pgid=,rss=` and sums RSS per known group. A container or sandbox session measures only the local client and says so (`local-only`).
+
+`mozaic sessions [--json]` is a `[[shell-command]] name = "sessions"` answered by a request that prints the rows, like `mozaic claudes`. `restarted()` may read `sessions` (live rows) instead of only the terminals in workspaces.

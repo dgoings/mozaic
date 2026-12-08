@@ -1,0 +1,3 @@
+The bar item lists each offered provider with its status, the same data `provider-choices` gives, and each entry sends `choose-provider` on the terminal. An entry other than the current one says "Starts a new conversation". Before any session the bar answers just this item, so a provider can be picked before typing `@`. The ⌘P command is a `[[command]]` with `choices = "provider-picks"` so a terminal can be switched before a default session starts.
+
+Unsettled visible choices for the pull request: where the item sits (first on the bar, recommended; a group in the existing agent menu; only ⌘P) and whether it is hidden when only one provider is installed (hidden, recommended; always shown).

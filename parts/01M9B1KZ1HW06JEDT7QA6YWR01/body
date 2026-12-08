@@ -1,0 +1,19 @@
+**On a terminal's stream (new facts, no bump):** `provider-chosen { provider }` (empty = back to the default), `session-stopped { reason }`.
+
+**On `mozaic:agent` (new facts, no bump):** `default-provider { provider }` (the global setting as the reactor last read it, recorded only when it changes, so folds can resolve), `session-live { strm, provider, cwd }`, `session-down { strm, how, reason }` (`how`: ended, stopped, failed).
+
+**Changed record (one bump of `mozaic:agent`, 0.13.0 to 0.14.0, with upcasters):** `provider` gains `folder: option<string>` and `place: option<string>` (story A2).
+
+**Requests:** `choose-provider(provider)` on a stream; `stop-session()` and `end-session()` on a stream; `session-memory()` on `mozaic:agent`; `sessions-printed` for the `mozaic sessions` shell command; `provider-picks` for the ⌘P command.
+
+**Queries:** `stream-provider()` on a stream (the resolved id, empty for Automatic); `sessions()` on `mozaic:agent` (at most 200 rows, newest change first).
+
+**Settings (agent, all defaulting to today):** `stop-idle-after` (seconds, 0 = never), `resume-at-start` (`all` | `cut-off`, default `all`), `live-sessions` (0 = no cap), `stop-under-pressure` (`off` | `warning` | `critical`, default `off`). `[[preset]] id = "light"`, "Light on memory": 900, `cut-off`, 4, `warning`.
+
+**`mozaic:ui` (optional fields):** `agent-name: option<string>` on `progress` (`wit/ui.wit:999`), `opened-panels` (`wit/ui.wit:1048`) and `made-bar` (`wit/ui.wit:857`).
+
+**New extension:** `extensions/codex`, package `mozaic:codex`, provider ids `codex` and, with a key, `codex-key`. `extensions/claude` adds `claude-key`.
+
+**Command line:** `mozaic key set|remove|list <provider>` in `crates/mozaicd/src/bin/mozaic/key.rs`.
+
+Every new request and query is either a `[[tool]]` or listed in `not-tools` (`mozaic lint`, `docs/extensions/reference.md:165`).

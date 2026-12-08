@@ -1,0 +1,7 @@
+Resolution, one pure function `provider_for` with unit tests: (1) the stream's open logged session's provider (`current-session().provider` while `ended` is none), (2) the stream's `provider-chosen` when not empty, (3) the global `provider` setting, (4) Automatic, the provider offered last, as today.
+
+The reactor replaces `Agent.provider: Option<Provider>` with `offered: HashMap<String, Provider>`, filled by every `provider-ready` (stop dropping non-chosen offers at `reactor.rs:778`) and seeded from the `providers` query. Each `Stream` keeps the id it waits for; `provider_ready` wakes only streams waiting for that id (or for Automatic). `ensure_after`, `retry`, `resume` and the naming helpers take the stream.
+
+`choose-provider` records `provider-chosen`. With a live session on another provider and no turn running, it ends that session with the reason "switched to <Name>" so the next prompt starts with the new provider; while a turn runs it refuses. `provider-wanted`, `provider-ready` and the `provider` record keep their shapes, so there is no bump.
+
+Folds cannot read settings, so for `stream-provider` to include step 3 the reactor records `default-provider {provider}` on `mozaic:agent` whenever the setting it reads differs from the last one recorded (checked in `ensure_after` before `provider-wanted`). See q-default-provider.

@@ -1,0 +1,3 @@
+Today Automatic is "the provider offered last", so a Codex extension answering every `provider-wanted` would silently take over every Automatic terminal, and every provider would prepare on every `@`. With this rule Codex prepares only for terminals that chose it, and its offers never change what Automatic picks.
+
+The provider reactor calls `mozaic_reactor::query` for `mozaic:agent/stream-provider` on the stream named in `provider-wanted`; the query is synchronous. If the implementer finds a provider reactor cannot query the agent's fold at that moment, fall back to agent-A's `provider-offered` fact (an offer that is never chosen automatically) and record that as an outcome.

@@ -1,0 +1,5 @@
+- Agent sessions on streams that are not terminals (AG-10; story A-L1).
+- API keys inside containers and DS9 sandboxes (story A-L2). A keyed provider inside a container falls back to signing in there, as today.
+- A per-folder default provider, Codex usage limits and cost, Codex quiet reads, and running the user's own `codex` through `CODEX_PATH` (stories A-L3 to A-L5).
+- A declared-features fact for providers (AG-4 says draw from data instead).
+- Any change to the daemon, the host or `wit/reactor.wit`.

@@ -1,0 +1,14 @@
+Agent sessions today run one provider for the whole app: the `provider` setting in Settings → Your agent, or Automatic, which means the provider offered last. Every terminal gets the same agent, there is no Codex, the only sign-in is each CLI's own, and every terminal's session stays alive (about 750 MB each) until its terminal closes. A restart wakes every one of them at once.
+
+This feature makes the agent session something Dylan can choose and limit:
+
+- **A provider for each terminal**, picked on the session bar or with ⌘P, with the global setting as the default and Automatic unchanged.
+- **Codex** as a second provider extension, through `@agentclientprotocol/codex-acp`.
+- **API keys** from Anthropic or OpenAI kept in the macOS Keychain and offered as their own providers ("Claude (API key)", "Codex (API key)").
+- **A list of every session**, with stop, end and a memory reading, for Control and `mozaic sessions --json`.
+- **Limits**: stop idle sessions and resume them when you type, a cap on live sessions, a memory-pressure guard, and a "Light on memory" preset that turns them on. Every default keeps today's behavior.
+- **Hooks for providers that run elsewhere** (`folder`, `place`, the terminal's stream id in the environment, a failed start with Retry for every provider), which the DS9 feature builds on.
+
+It serves two finish-line criteria: "I can choose between multiple agent providers" and "running several workspaces with various agent threads doesn't consume all of the resources on my computer".
+
+Everything lives in `extensions/agent`, `extensions/claude`, a new `extensions/codex`, the `mozaic` command line and the window. Nothing changes in the daemon, the host or `wit/reactor.wit`.

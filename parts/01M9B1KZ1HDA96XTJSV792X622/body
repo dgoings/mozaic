@@ -1,0 +1,1 @@
+Codex persists threads under `~/.codex/sessions` and codex-acp advertises resume and load, but resuming after SIGKILL was not tried. Story A4 checks it by hand; story A7 relies on it. Also measure one Codex session's memory for the outcomes.

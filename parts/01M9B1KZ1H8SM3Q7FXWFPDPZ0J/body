@@ -1,0 +1,1 @@
+AG-2 depends on it. `mozaic_reactor::query` is synchronous, so it should work; prove it with the fixture provider in story A1. If not, fall back to a `provider-offered` fact per AG-2 and record it.

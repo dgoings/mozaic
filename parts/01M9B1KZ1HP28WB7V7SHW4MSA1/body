@@ -1,0 +1,1 @@
+Every existing surface (progress line, questions, approvals, `claudes`, `would-cut-off`, restart carry-on) works on a terminal. AG-7's `sessions` fold and `end-session` remove two terminal-only assumptions, so a later headless thread needs a hidden panel kind more than agent changes. Story A-L1 holds the rest.
