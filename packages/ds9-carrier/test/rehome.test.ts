@@ -59,7 +59,39 @@ describe.concurrent("rehoming through the fakes", () => {
     }),
   )
 
-  it("exits 75 with the reason after three failed rehomes", { timeout: 30_000 }, () =>
+  it(
+    "keeps a started conversation after three failed rehomes, and tries again on the next prompt",
+    { timeout: 30_000 },
+    () =>
+      inWorld(async (world) => {
+        world.saveSide("local")
+        const carrier = world.carrier("terminal-parked", ["--rehome-waits", "0.2,0.2,0.2"])
+        await carrier.initialize()
+        const started = await carrier.request("session/new", { cwd: "/Users/someone/project", mcpServers: [] })
+        const sessionId = started.result?.sessionId
+        world.breakStart()
+        world.order("stop")
+        await until("the carrier to wait for a prompt", () =>
+          world.carrierLog("terminal-parked").includes("waiting for a prompt"),
+        )
+        expect(carrier.child.exitCode).toBeNull()
+        const refused = await carrier.request("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text: "stream 0.3" }],
+        })
+        expect(refused.error?.message).toContain("box1")
+        expect(carrier.child.exitCode).toBeNull()
+        world.mendStart()
+        const next = await carrier.request("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text: "stream 0.3" }],
+        })
+        expect(next.result?.stopReason).toBe("end_turn")
+        expect(next.result?._meta).toMatchObject({ sessionId })
+      }),
+  )
+
+  it("exits 75 with the reason after three failed rehomes before a session started", { timeout: 30_000 }, () =>
     inWorld(async (world) => {
       world.saveSide("local")
       const carrier = world.carrier("terminal-fail", ["--rehome-waits", "0.2,0.2,0.2"])

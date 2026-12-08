@@ -110,6 +110,7 @@ let sideNext: Side | null = null
 let resting = false
 let closing: (() => void) | null = null
 let lostAt: number | null = null
+let parked: string | null = null
 const waiting = new Set<string>()
 
 const lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`
@@ -142,6 +143,11 @@ function send(text: string): void {
 
 const heldFull = (): boolean => held.length >= RING_FRAMES || heldBytes >= RING_BYTES
 
+function hold(lines: string[]): void {
+  held = lines
+  heldBytes = lines.reduce((sum, text) => sum + Buffer.byteLength(text), 0)
+}
+
 function sendAck(): void {
   if (received === acked || !linked) return
   acked = received
@@ -168,6 +174,7 @@ function fromMozaic(line: string): void {
     return
   }
   if (m) session.fromMozaic(m)
+  if (parked && m && isRequest(m) && m.method === "session/prompt") unpark()
   if (m && isRequest(m) && m.method === "session/prompt") {
     if (handshaking ? heldFull() : !linked && ring.full()) {
       log.write(`refused a prompt: the link is down and ${ring.size} frames wait`)
@@ -294,9 +301,8 @@ function rehomed(token: string): void {
   session.retire()
   answeredHere.clear()
   dropCalls()
-  held = [...stillQueued(), ...held]
+  hold([...stillQueued(), ...held])
   lostAt = null
-  heldBytes = held.reduce((sum, text) => sum + Buffer.byteLength(text), 0)
   ring.clear()
   handshaking = true
   void handshake(token)
@@ -323,6 +329,32 @@ async function handshake(token: string): Promise<void> {
   }
 }
 
+function unasked(text: string): boolean {
+  const m = message(text)
+  return !(m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)))
+}
+
+function park(reason: string): void {
+  log.write(`waiting for a prompt to try again: ${reason}`)
+  parked = reason
+  clearTimeout(retry)
+  failPrompts(`${reason} Send another prompt to try again.`, "giving up for now")
+  hold(held.filter(unasked))
+  if (!linked) return
+  lostHolder = true
+  lostAt = ring.next
+  control({ ch: "stop" })
+}
+
+function unpark(): void {
+  log.write("a prompt came; trying again")
+  parked = null
+  failures = 0
+  holderStarted = null
+  backoff = FIRST_BACKOFF
+  if (!child) void connect()
+}
+
 async function resume(initialized: Message): Promise<void> {
   const how = canResume(initialized)
   const resuming = how ? session.resumeCall(how) : null
@@ -340,6 +372,10 @@ async function resume(initialized: Message): Promise<void> {
 }
 
 function giveUp(reason: string): void {
+  if (session.sessionId) {
+    park(reason)
+    return
+  }
   log.write(`giving up: ${reason}`)
   process.stderr.write(`${reason}\n`)
   end(75)
@@ -440,7 +476,7 @@ async function startHolder(side: Side): Promise<string | null> {
 }
 
 function again(): void {
-  if (ending || closing) return
+  if (ending || closing || parked) return
   clearTimeout(retry)
   retry = setTimeout(() => void connect(), backoff)
   backoff = Math.min(backoff * 2, LAST_BACKOFF)
@@ -479,7 +515,7 @@ async function needHolder(side: Side, stopped: boolean): Promise<void> {
 }
 
 async function connect(): Promise<void> {
-  if (ending || closing || child) return
+  if (ending || closing || child || parked) return
   if (RESTING.has(savedState(state, box) ?? "")) {
     if (!resting) log.write(`${box} is moving or unclear; waiting`)
     resting = true

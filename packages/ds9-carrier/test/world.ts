@@ -70,6 +70,10 @@ export class World {
     writeFileSync(join(this.sandboxes, BOX, "local", "broken"), "")
   }
 
+  mendStart(): void {
+    rmSync(join(this.sandboxes, BOX, "local", "broken"), { force: true })
+  }
+
   carrier(terminal: string, more: string[] = [], adapter: string[] = []): Carrier {
     const args = [
       carrierBundle,

@@ -614,6 +614,7 @@ var sideNext = null;
 var resting = false;
 var closing = null;
 var lostAt = null;
+var parked = null;
 var waiting = new Set;
 var lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`;
 var tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`;
@@ -644,6 +645,10 @@ function send(text) {
     write(frame);
 }
 var heldFull = () => held.length >= RING_FRAMES || heldBytes >= RING_BYTES;
+function hold(lines) {
+  held = lines;
+  heldBytes = lines.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+}
 function sendAck() {
   if (received === acked || !linked)
     return;
@@ -674,6 +679,8 @@ function fromMozaic(line) {
   }
   if (m)
     session.fromMozaic(m);
+  if (parked && m && isRequest(m) && m.method === "session/prompt")
+    unpark();
   if (m && isRequest(m) && m.method === "session/prompt") {
     if (handshaking ? heldFull() : !linked && ring.full()) {
       log.write(`refused a prompt: the link is down and ${ring.size} frames wait`);
@@ -804,9 +811,8 @@ function rehomed(token) {
   session.retire();
   answeredHere.clear();
   dropCalls();
-  held = [...stillQueued(), ...held];
+  hold([...stillQueued(), ...held]);
   lostAt = null;
-  heldBytes = held.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
   ring.clear();
   handshaking = true;
   handshake(token);
@@ -836,6 +842,31 @@ async function handshake(token) {
     giveUp(`Couldn't continue the conversation in ${box}: ${error.message}.`);
   }
 }
+function unasked(text) {
+  const m = message(text);
+  return !(m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)));
+}
+function park(reason) {
+  log.write(`waiting for a prompt to try again: ${reason}`);
+  parked = reason;
+  clearTimeout(retry);
+  failPrompts(`${reason} Send another prompt to try again.`, "giving up for now");
+  hold(held.filter(unasked));
+  if (!linked)
+    return;
+  lostHolder = true;
+  lostAt = ring.next;
+  control({ ch: "stop" });
+}
+function unpark() {
+  log.write("a prompt came; trying again");
+  parked = null;
+  failures = 0;
+  holderStarted = null;
+  backoff = FIRST_BACKOFF;
+  if (!child2)
+    connect();
+}
 async function resume(initialized) {
   const how = canResume(initialized);
   const resuming = how ? session.resumeCall(how) : null;
@@ -856,6 +887,10 @@ async function resume(initialized) {
   }
 }
 function giveUp(reason) {
+  if (session.sessionId) {
+    park(reason);
+    return;
+  }
   log.write(`giving up: ${reason}`);
   process.stderr.write(`${reason}
 `);
@@ -962,7 +997,7 @@ async function startHolder(side) {
   return null;
 }
 function again() {
-  if (ending || closing)
+  if (ending || closing || parked)
     return;
   clearTimeout(retry);
   retry = setTimeout(() => void connect(), backoff);
@@ -1005,7 +1040,7 @@ async function needHolder(side, stopped) {
   again();
 }
 async function connect() {
-  if (ending || closing || child2)
+  if (ending || closing || child2 || parked)
     return;
   if (RESTING.has(savedState(state, box) ?? "")) {
     if (!resting)
