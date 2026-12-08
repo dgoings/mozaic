@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/workflows/src/folds.rs"],"finding":"Needs 6 real agent prompts; covered by fold and Rig tests only","title":"Paused not seen in a real window"}}
