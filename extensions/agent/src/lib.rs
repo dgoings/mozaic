@@ -22,6 +22,8 @@ mod folds;
 mod limits;
 #[cfg(feature = "folds")]
 mod marks;
+#[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
+mod memory;
 #[cfg(feature = "folds")]
 mod opened;
 #[cfg(feature = "folds")]
@@ -52,6 +54,8 @@ mod runs;
 mod session;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
 mod sessions;
+#[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
+mod stopping;
 #[cfg(feature = "folds")]
 mod stream;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]

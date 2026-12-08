@@ -12,6 +12,7 @@ const PLAN: &str = "plan";
 const QUIET_AFTER: &str = "no-activity-after";
 const ASKED_CUT: usize = 80;
 const SECOND_MS: u64 = 1000;
+const STOPPED: &str = "Stopped, resumes when you type";
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Pulse {
@@ -171,6 +172,7 @@ pub struct Standing<'a> {
     pub last: Option<&'a Turn>,
     pub pulse: &'a Pulse,
     pub countdown: Option<(String, u64)>,
+    pub stopped: bool,
 }
 
 fn progress(state: RunState, label: &str) -> Progress {
@@ -243,7 +245,7 @@ impl Standing<'_> {
 
     pub fn mid_work(&self) -> Option<MidWork> {
         let session = self.session?;
-        if session.ended.is_some() {
+        if session.ended.is_some() || self.stopped {
             return None;
         }
         let turn_running = self
@@ -272,6 +274,12 @@ impl Standing<'_> {
             return Some(Progress {
                 reason: Some(reason.clone()),
                 ..progress(RunState::Stopped, "Stopped")
+            });
+        }
+        if self.stopped {
+            return Some(Progress {
+                doing: session.place.clone(),
+                ..progress(RunState::Idle, STOPPED)
             });
         }
         let running = self

@@ -17,6 +17,11 @@ const CLAUDE: &str = "claude-agent-acp";
 const FIXTURE_B: &str = "fixture-b";
 const REMOTE: &str = "remote";
 
+fn launched(spawned: &Spawned) -> &str {
+    assert_eq!(spawned.program, "/bin/sh");
+    &spawned.args[4]
+}
+
 fn transcript(name: &str) -> Transcript {
     Transcript::load(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/transcripts/{name}.jsonl")),
@@ -78,7 +83,7 @@ fn prompt(rig: &Rig, stream: &str) {
 
 fn answered(rig: &Rig, stream: &str, program: &str) -> Player {
     let spawned: Spawned = rig.spawned();
-    assert_eq!(spawned.program, program);
+    assert_eq!(launched(&spawned), program);
     let mut player = spawned.play(transcript("read-file"));
     rig.wait_for::<TurnFinished>(stream, |_| true);
     player.finished().unwrap();
@@ -226,7 +231,7 @@ fn resume(rig: &Rig, stream: &str, program: &str) {
     let reply = rig.request(stream, &ResumeWanted {});
     assert!(matches!(reply, ResumeWantedReply::Ok { .. }));
     let spawned = rig.spawned();
-    assert_eq!(spawned.program, program);
+    assert_eq!(launched(&spawned), program);
     let mut player = spawned.play(resumed());
     player.finished().unwrap();
     let sent = player.sent("session/resume");
@@ -303,7 +308,7 @@ fn a_provider_that_couldnt_start_says_so_and_retry_starts_it_again() {
     choose(&rig, FIRST, FIXTURE_B);
     prompt(&rig, FIRST);
     let failing = rig.spawned();
-    assert_eq!(failing.program, FIXTURE_B);
+    assert_eq!(launched(&failing), FIXTURE_B);
     failing.exit(Some(1));
     let failed = rig.wait_for::<SessionFailed>(FIRST, |_| true);
     assert_eq!(failed.name.as_deref(), Some("Fixture B"));

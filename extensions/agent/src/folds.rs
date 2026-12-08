@@ -17,13 +17,13 @@ use crate::mozaic_agent::{
     ProvidersListed, ProvidersReply, QuestionAnswer, QuestionAnswered, QuestionAsked,
     QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session, SessionBarReply,
     SessionDown, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
-    SessionRestarted, SessionRow, SessionStarted, SessionState, SessionsReply, Steered,
-    StreamProviderReply, Subagent, SubagentBegan, SubagentChanged, SubagentCost,
-    SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded, ThoughtHeard,
-    Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished, TurnInterrupted,
-    TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage, UsageChanged,
-    UsageLimitsReply, UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0,
-    v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0, v0_11_0, v0_13_0,
+    SessionRestarted, SessionRow, SessionStarted, SessionState, SessionStopped, SessionsReply,
+    Steered, StoppedSessionReply, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged,
+    SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded,
+    ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished,
+    TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage,
+    UsageChanged, UsageLimitsReply, UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0,
+    v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0, v0_11_0, v0_13_0,
 };
 use mozaic_ui::Progress;
 use mozaic_wit_json::{Event, U64};
@@ -95,6 +95,8 @@ pub struct Agent {
     listed: Vec<ProviderPick>,
     #[serde(default)]
     listed_automatic: Option<String>,
+    #[serde(default)]
+    stopped: Option<String>,
     changed: stream::Changed,
 }
 
@@ -250,6 +252,7 @@ impl Agent {
             last: self.turns.last(),
             pulse: &self.pulse,
             countdown: self.restarts.countdown(),
+            stopped: self.stopped.is_some(),
         }
     }
 
@@ -387,6 +390,7 @@ impl Fold for Agent {
             ended: None,
             place: started.place,
         });
+        self.stopped = None;
         self.failed_start = None;
         if !self.restarts.session_started() {
             self.queued.clear();
@@ -516,10 +520,22 @@ impl Fold for Agent {
         Ok(())
     }
 
+    fn session_stopped(&mut self, event: Event<SessionStopped>) -> Result<(), String> {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.ended.is_none())
+        {
+            self.stopped = Some(event.payload.reason);
+        }
+        Ok(())
+    }
+
     fn session_ended(&mut self, event: Event<SessionEnded>) -> Result<(), String> {
         if let Some(session) = &mut self.session {
             session.ended = Some(event.payload.reason);
         }
+        self.stopped = None;
         self.failed_start = None;
         self.queued.clear();
         Ok(())
@@ -1059,6 +1075,10 @@ impl Fold for Agent {
             agent_name: self.agent_name(),
             ..progress
         })
+    }
+
+    fn stopped_session(&self) -> StoppedSessionReply {
+        self.stopped.clone()
     }
 
     fn would_cut_off(&self) -> WouldCutOffReply {
@@ -1864,6 +1884,35 @@ mod tests {
         let turns = folded.ask("last-turns", json!({"count": 2}));
         assert_eq!(turns[0]["subagents"].as_array().map(Vec::len), Some(1));
         assert_eq!(turns[0]["subagents"][0]["state"], "done");
+    }
+
+    #[test]
+    fn a_stopped_session_stays_open_to_resume_until_it_starts_again_or_ends() {
+        let mut folded = folded();
+        session_started(&mut folded);
+        folded.fold("session-stopped", json!({"reason": "you stopped it"}));
+        assert_eq!(
+            folded.ask("current-session", json!({}))["ended"],
+            Value::Null
+        );
+        assert_eq!(folded.ask("stopped-session", json!({})), "you stopped it");
+        let line = folded.ask("claude-state", json!({}));
+        assert_eq!(
+            (&line["state"], &line["label"]),
+            (&json!("idle"), &json!("Stopped, resumes when you type"))
+        );
+        assert_eq!(folded.ask("would-cut-off", json!({})), Value::Null);
+        session_started(&mut folded);
+        assert_eq!(folded.ask("stopped-session", json!({})), Value::Null);
+        assert_eq!(folded.ask("claude-state", json!({}))["label"], "Idle");
+        folded.fold("session-stopped", json!({"reason": "you stopped it"}));
+        folded.fold("session-ended", json!({"reason": "you ended it"}));
+        folded.fold("session-stopped", json!({"reason": "late"}));
+        assert_eq!(
+            folded.ask("current-session", json!({}))["ended"],
+            "you ended it"
+        );
+        assert_eq!(folded.ask("stopped-session", json!({})), Value::Null);
     }
 
     fn session_started(folded: &mut Folded<Agent>) {

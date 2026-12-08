@@ -292,6 +292,13 @@ interface types {
     cost: option<cost>,
   }
 
+  /// How much memory one terminal's agent session uses on this Mac, read on demand and never logged: the resident memory of its process and everything that process started, in kibibytes. `local-only` says the session's work runs in a container or sandbox, so this counts only the part on the Mac that talks to it.
+  record memory-reading {
+    strm: string,
+    rss-kb: u64,
+    local-only: bool,
+  }
+
   /// What would be cut off if agent restarted now, in one terminal: the tool call running, the subagents working, a question waiting on you, or a turn about to carry on. Writing and thinking don't count, since a restart carries those on.
   record mid-work {
     /// The tool call running now, by its title.
@@ -500,6 +507,11 @@ interface facts {
 
   /// A terminal's agent session ended, for `reason`.
   record session-ended {
+    reason: string,
+  }
+
+  /// A terminal's agent session was stopped, for `reason`: its process ended and its conversation waits, so it resumes when you next type to it.
+  record session-stopped {
     reason: string,
   }
 
@@ -785,7 +797,7 @@ interface live {
 }
 
 interface requests {
-  use types.{attachment, content-ref, excerpt, config-set, prompted, tool-part, subagent-part};
+  use types.{attachment, content-ref, excerpt, config-set, prompted, tool-part, subagent-part, memory-reading};
   use mozaic:ui/section@0.1.0.{entry, choice-option, item};
   use mozaic:ui/selection-action@0.1.0.{selection};
   use mozaic:ui/shell-command@0.1.0.{printed};
@@ -856,6 +868,12 @@ interface requests {
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
   /// `mozaic sessions`: lists each agent session on its own line with its panel, provider, state, and when that last changed, or as JSON with `--json`.
   sessions-printed: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
+  /// Stops the terminal's agent session to free its memory, keeping its conversation, which resumes when you next type to it. Refused while it works or waits on you: a turn running, a subagent working, a question or approval open, a command it ran still running, a turn waiting to carry on, or prompts waiting. Refused too when its agent can't resume a conversation, or before it has started.
+  stop-session: func() -> result<_, string>;
+  /// Ends the terminal's agent session, running or stopped, as closing the terminal does: your next prompt starts a new conversation.
+  end-session: func() -> result<_, string>;
+  /// How much memory each running agent session uses on this Mac, read now from the processes agent started. Asked on `mozaic:agent`. Nothing is logged.
+  session-memory: func() -> result<list<memory-reading>, string>;
 }
 
 interface folds {
@@ -867,7 +885,7 @@ interface folds {
     excerpt-attached, excerpt-detached, attachments-sent,
     subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
     command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed,
-    session-live, session-down
+    session-live, session-down, session-stopped
   };
 }
 
@@ -893,6 +911,8 @@ interface queries {
   automatic-provider: func() -> option<string>;
   /// The terminal's current agent session: its provider, folder, mode, options, usage, and why it ended if it did. Nothing before one has started.
   current-session: func() -> option<session>;
+  /// Why the terminal's agent session was stopped, while its process is gone and its conversation waits to resume when you next type to it. Nothing while it runs, once it ends, or before one has started.
+  stopped-session: func() -> option<string>;
   /// The latest `count` turns of the terminal's session, oldest first, each with its prompt, text, tool calls, and status.
   last-turns: func(count: u32) -> list<turn>;
   /// The latest `count` turns as entries in the terminal's stream, oldest first. A run of tool calls is one line saying what it did, with only the calls waiting on you or still running, so a turn costs the same to draw however many tool calls it holds.
