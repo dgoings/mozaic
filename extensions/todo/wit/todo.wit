@@ -1,0 +1,183 @@
+/// Your own to-do list, kept as facts: you type tasks, your agents add, complete, and rank them through tools, and an app shows the open ones in ranked order with a reason each, a digest of the day, and an input.
+package mozaic:todo@0.1.0;
+
+interface types {
+  /// Who a todo came from.
+  enum todo-from {
+    you,
+    agent,
+    workflow,
+    suggestion,
+  }
+
+  /// One task: its `id`, its `text`, the day it's `due` as YYYY-MM-DD, and who it came from.
+  record todo {
+    id: string,
+    text: string,
+    due: option<string>,
+    %from: todo-from,
+  }
+
+  /// One id in a ranking, with the reason it's where it is.
+  record ranked {
+    id: string,
+    why: string,
+  }
+
+  /// A todo as it's read back: with the reason the latest ranking gave it, if it named it, and whether it's done.
+  record todo-view {
+    id: string,
+    text: string,
+    due: option<string>,
+    %from: todo-from,
+    why: option<string>,
+    done: bool,
+  }
+
+  /// The list as it's read back.
+  record todo-list {
+    /// Today's date as YYYY-MM-DD, once Todo knows it.
+    today: option<string>,
+    /// How many todos are open, though `open` holds at most the first 100.
+    open-count: u32,
+    /// The open todos in the order the app shows them: the latest ranking's, then the unranked, newest first.
+    open: list<todo-view>,
+    /// The last 50 done, most recently done first.
+    done: list<todo-view>,
+    /// The digest an agent last set.
+    digest: option<string>,
+    /// When the latest ranking was made, in milliseconds since 1970.
+    ranked-at: option<u64>,
+  }
+
+  /// Where a todo is.
+  enum state {
+    open,
+    done,
+    removed,
+  }
+
+  /// A todo asked for by its id.
+  record found {
+    state: state,
+    text: string,
+    due: option<string>,
+  }
+
+  /// What Todo knows without listing it: how many are open, today's date, and the digest now.
+  record tally {
+    open: u32,
+    today: option<string>,
+    digest: option<string>,
+  }
+
+  /// A ranking cut down to the ids that are open, and whether it differs from the latest ranking.
+  record checked {
+    order: list<ranked>,
+    changed: bool,
+  }
+}
+
+interface facts {
+  use types.{todo, ranked};
+
+  /// A todo was added.
+  record todo-added {
+    todo: todo,
+  }
+
+  /// A todo's text or due date was changed.
+  record todo-changed {
+    id: string,
+    text: string,
+    due: option<string>,
+  }
+
+  /// A todo was ticked off.
+  record todo-done {
+    id: string,
+  }
+
+  /// A todo that was done, or removed, is open again.
+  record todo-reopened {
+    id: string,
+  }
+
+  /// A todo was removed. Its text stays in the log, and the last 20 removed can be reopened.
+  record todo-removed {
+    id: string,
+  }
+
+  /// The open todos were ranked: `order` names them first to last, each with a reason. Ids it doesn't know are dropped, and todos it leaves out follow the ranked ones, newest first.
+  record todos-ranked {
+    order: list<ranked>,
+  }
+
+  /// An agent wrote the digest, a few lines on what matters today.
+  record digest-set {
+    text: string,
+  }
+
+  /// The local date changed to `date` (YYYY-MM-DD), with this machine's offset from UTC in minutes, so the app can tell what is due today or overdue and show times as yours.
+  record day-turned {
+    date: string,
+    offset-minutes: option<s32>,
+  }
+}
+
+interface folds {
+  use facts.{todo-added, todo-changed, todo-done, todo-reopened, todo-removed, todos-ranked, digest-set, day-turned};
+}
+
+interface requests {
+  use types.{todo-from, ranked};
+
+  /// Adds a todo. `text` is one short task in plain words, at most 300 characters, and `due` is the day it must be done as YYYY-MM-DD when it has one. Adding a task that is already open adds nothing. Answers the todo's id. `from` is who it came from: `you` for what you typed; when left out, `agent`.
+  add: func(text: string, due: option<string>, %from: option<todo-from>) -> result<string, string>;
+  /// Ticks the open todo `id` off. Nothing changes when it's done already.
+  complete: func(id: string) -> result<_, string>;
+  /// Opens the done or recently removed todo `id` again.
+  reopen: func(id: string) -> result<_, string>;
+  /// Changes the text and due date of the todo `id`.
+  change: func(id: string, text: string, due: option<string>) -> result<_, string>;
+  /// Removes the todo `id`. Its text stays in the log, and the last 20 removed can be reopened.
+  remove: func(id: string) -> result<_, string>;
+  /// Ranks the open todos: `order` names the ids from what to do first to last, each with one short reason (at most 160 characters) it's where it is. Ids that aren't open are dropped, and open todos left out follow the ranked ones. Nothing changes when the ranking is the one already set. Answers how many it ranked.
+  rank: func(order: list<ranked>) -> result<u32, string>;
+  /// Sets the digest the app shows: at most five lines saying what matters today, at most 600 characters.
+  digest: func(text: string) -> result<_, string>;
+  /// What the app's tick lists send: `values` are the ids ticked in a list. In the open list (`done` false) each one is ticked off; in the Done list (`done` true) the ids left out of `values` are reopened.
+  tick: func(done: bool, values: list<string>) -> result<_, string>;
+  /// Asks the agent in a terminal in your agent folder to rank the open todos and write the digest, opening a Daily workspace with a terminal there when none is. Answers where it asked.
+  ask-agent: func() -> result<string, string>;
+}
+
+interface queries {
+  use types.{todo-list, found, tally, ranked, checked};
+  use mozaic:ui/section@0.1.0.{block, count};
+
+  /// Your todos: the first 100 open ones in the order the app shows them with the reason each was ranked where it is, the last 50 done, the digest, and today's date. Read it before ranking.
+  todos: func() -> todo-list;
+  /// The Todo app: the digest, the open todos to tick, the done ones, an input, and Rank with agent.
+  panel: func() -> list<block>;
+  /// How many open todos are due today or overdue, shown on the app's rail button.
+  badge: func() -> count;
+  /// Where the todo `id` is, with its text, so a request changes nothing that is already so.
+  find: func(id: string) -> option<found>;
+  /// The id of the open todo whose text is `text`, ignoring case, so adding it twice adds it once.
+  same-as: func(text: string) -> option<string>;
+  /// How many todos are open, today's date, and the digest now.
+  standing: func() -> tally;
+  /// `order` cut down to the open ids, once each, and whether it differs from the latest ranking.
+  checked-ranking: func(order: list<ranked>) -> checked;
+}
+
+interface settings {
+  type folder-path = string;
+
+  /// Todo.
+  record settings {
+    /// The folder whose terminal Rank with agent asks, your home folder when it's empty.
+    agent-folder: folder-path,
+  }
+}

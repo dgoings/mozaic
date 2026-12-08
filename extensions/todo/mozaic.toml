@@ -1,0 +1,32 @@
+not-tools = ["tick", "panel", "badge", "change", "remove", "reopen", "ask-agent", "find", "same-as", "standing", "checked-ranking"]
+
+[[tool]]
+function = "add"
+stream = "mozaic:todo"
+
+[[tool]]
+function = "complete"
+stream = "mozaic:todo"
+
+[[tool]]
+function = "rank"
+stream = "mozaic:todo"
+
+[[tool]]
+function = "digest"
+stream = "mozaic:todo"
+
+[[tool]]
+function = "todos"
+stream = "mozaic:todo"
+
+[settings]
+agent-folder = ""
+
+[[section]]
+id = "todo"
+title = "Todo"
+icon = "list"
+query = "panel"
+badge = "badge"
+rail = "right"
