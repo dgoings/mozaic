@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rename, rm, writeFile } from "node:fs/promises"
+import { copyFile, cp, mkdir, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { transformAsync } from "@babel/core"
 import type { BunPlugin } from "bun"
@@ -54,6 +54,7 @@ await Promise.all([
   }),
   copyFile(path.join(src, "renderer/index.html"), path.join(next, "index.html")),
   writeFile(path.join(next, "styles.css"), stylesheet()),
+  cp(path.join(src, "renderer/fonts"), path.join(next, "fonts"), { recursive: true }),
 ])
 if (!into) {
   await rm(dist, { recursive: true, force: true })
