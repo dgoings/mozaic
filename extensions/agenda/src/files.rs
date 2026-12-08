@@ -12,7 +12,9 @@ use crate::draw::Notice;
 use crate::drawing;
 use crate::ics::{Found, Reader, Window};
 use crate::limits::{MOST_EVENTS, MOST_FILE_BYTES, MOST_FILES, SLICE_UNITS};
-use crate::mozaic_agenda::{DaySet, DaySource, EventsOf, FilesKept, PACKAGE, Settings};
+use crate::mozaic_agenda::{
+    AgendaEvent, DaySet, DaySource, EventsOf, FilesKept, PACKAGE, Settings,
+};
 use crate::time::{date_text, day_of};
 use crate::zones::OsZones;
 
@@ -213,15 +215,32 @@ fn kept_dates(path: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn set_days(
-    path: &str,
-    days: impl IntoIterator<Item = (String, Vec<crate::mozaic_agenda::AgendaEvent>)>,
-) -> bool {
+fn emit_day(path: &str, date: String, events: Vec<AgendaEvent>) -> bool {
+    let set = DaySet {
+        date,
+        events,
+        from: DaySource::File {
+            value: path.to_owned(),
+        },
+        by: None,
+    };
+    match mozaic_reactor::emit(PACKAGE, &set, None) {
+        Ok(_) => true,
+        Err(reason) => {
+            eprintln!("agenda: couldn't record a calendar file's day: {reason}");
+            false
+        }
+    }
+}
+
+async fn record(path: &str, found: &Found, window: Window) -> bool {
     let source = DaySource::File {
         value: path.to_owned(),
     };
     let mut changed = false;
-    for (date, events) in days {
+    for day in window.first..=window.last {
+        let date = date_text(day);
+        let events = found.events.get(&day).cloned().unwrap_or_default();
         let stored = mozaic_reactor::query(
             PACKAGE,
             &EventsOf {
@@ -230,41 +249,20 @@ fn set_days(
             },
         )
         .unwrap_or_default();
-        if stored == events {
-            continue;
+        if stored != events {
+            changed |= emit_day(path, date, events);
         }
-        let set = DaySet {
-            date,
-            events,
-            from: source.clone(),
-            by: None,
-        };
-        match mozaic_reactor::emit(PACKAGE, &set, None) {
-            Ok(_) => changed = true,
-            Err(reason) => {
-                eprintln!("agenda: couldn't record a calendar file's day: {reason}");
-            }
-        }
+        mozaic_reactor::sleep(1).await;
     }
     changed
 }
 
-fn record(path: &str, found: &Found, window: Window) -> bool {
-    let inside = (window.first..=window.last).map(|day| {
-        (
-            date_text(day),
-            found.events.get(&day).cloned().unwrap_or_default(),
-        )
-    });
-    set_days(path, inside)
-}
-
 fn clear(path: &str) -> bool {
-    let days: Vec<_> = kept_dates(path)
-        .into_iter()
-        .map(|date| (date, Vec::new()))
-        .collect();
-    set_days(path, days)
+    let mut changed = false;
+    for date in kept_dates(path) {
+        changed |= emit_day(path, date, Vec::new());
+    }
+    changed
 }
 
 async fn pass(path: &str, generation: u64) {
@@ -304,7 +302,7 @@ async fn pass(path: &str, generation: u64) {
         }
     }
     let found = reader.found();
-    let recorded = record(path, &found, window);
+    let recorded = record(path, &found, window).await;
     let noticed = set_notice(path, found_notice(path, &found));
     if recorded || noticed {
         drawing::draw_at(now_ms(), offset);

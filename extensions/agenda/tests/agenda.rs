@@ -275,7 +275,7 @@ fn telling_an_agent_whose_terminal_is_gone_sends_nothing_and_records_nothing() {
 fn calendar(today: &Today, title: &str, tomorrow: &str) -> String {
     let compact = |date: &str| date.replace('-', "");
     format!(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{0}T100000\r\nDTEND:{0}T103000\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART;VALUE=DATE:{2}\r\nSUMMARY:Offsite\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{0}T100000\r\nDTEND:{0}T103000\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:z\r\nDTSTART;TZID=America/New_York:{0}T120000\r\nDTEND;TZID=America/New_York:{0}T123000\r\nSUMMARY:Boston\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART;VALUE=DATE:{2}\r\nSUMMARY:Offsite\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
         compact(&today.date),
         title,
         compact(tomorrow)
@@ -358,7 +358,22 @@ fn a_named_calendar_file_fills_its_days_and_an_unchanged_save_records_nothing() 
     let first = rig.wait_for::<DaySet>(PACKAGE, |set| {
         from_file(set, &named) && set.date == today.date
     });
-    assert_eq!(first.events[0].title, "Standup");
+    assert!(first.events.iter().any(|event| event.title == "Standup"));
+    let boston = first
+        .events
+        .iter()
+        .find(|event| event.title.starts_with("Boston"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                first
+                    .events
+                    .iter()
+                    .map(|event| &event.title)
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(!boston.all_day, "the zone database was not read");
     assert_eq!(first.by, None);
     rig.wait_for::<DaySet>(PACKAGE, |set| {
         from_file(set, &named) && set.date == tomorrow
@@ -387,7 +402,7 @@ fn a_named_calendar_file_fills_its_days_and_an_unchanged_save_records_nothing() 
         WitResult::Ok { value } => value,
         WitResult::Err { value } => panic!("{value}"),
     };
-    assert_eq!(both.len(), 2);
+    assert_eq!(both.len(), 3);
     assert_eq!(
         set_day(&rig, &today, Vec::new()),
         WitResult::Ok { value: 0 }
@@ -401,8 +416,8 @@ fn a_named_calendar_file_fills_its_days_and_an_unchanged_save_records_nothing() 
         WitResult::Ok { value } => value,
         WitResult::Err { value } => panic!("{value}"),
     };
-    assert_eq!(left.len(), 1);
-    assert_eq!(left[0].title, "Planning");
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().any(|event| event.title == "Planning"));
 
     let big = "BEGIN:VCALENDAR\r\n".to_owned() + &"X-FILLER:0123456789\r\n".repeat(280_000);
     std::fs::write(&path, big).unwrap();
@@ -502,7 +517,7 @@ fn a_calendar_near_the_size_cap_is_read_in_slices_and_the_reactor_keeps_answerin
     });
     assert_eq!(
         set_day(&rig, &today, Vec::new()),
-        WitResult::Ok { value: 1 }
+        WitResult::Ok { value: 0 }
     );
 }
 

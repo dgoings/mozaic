@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::ics::Zones;
 
+const VERSIONS: &str = "/var/db/timezone/tz";
 const FOLDERS: [&str; 3] = [
     "/var/db/timezone/zoneinfo",
     "/usr/share/zoneinfo",
@@ -127,12 +128,28 @@ fn load(name: &str) -> Option<Zone> {
     if !plain(name) {
         return None;
     }
-    FOLDERS.iter().find_map(|folder| {
-        let bytes = std::fs::read(format!("{folder}/{name}")).ok()?;
-        (bytes.len() <= MOST_FILE)
-            .then(|| zone_of(&bytes))
-            .flatten()
-    })
+    let mut versions: Vec<String> = std::fs::read_dir(VERSIONS)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| {
+            format!(
+                "{VERSIONS}/{}/zoneinfo",
+                entry.file_name().to_string_lossy()
+            )
+        })
+        .collect();
+    versions.sort_by(|one, other| other.cmp(one));
+    versions
+        .iter()
+        .map(String::as_str)
+        .chain(FOLDERS)
+        .find_map(|folder| {
+            let bytes = std::fs::read(format!("{folder}/{name}")).ok()?;
+            (bytes.len() <= MOST_FILE)
+                .then(|| zone_of(&bytes))
+                .flatten()
+        })
 }
 
 #[derive(Default)]
@@ -211,6 +228,15 @@ mod tests {
         let slim = zone_of(&eastern("EST5EDT,M3.2.0,M11.1.0")).unwrap();
         assert_eq!(slim.offset_minutes(JULY_2026), Some(-240));
         assert_eq!(slim.offset_minutes(NOVEMBER_2026 + 86_400_000), None);
+    }
+
+    #[test]
+    fn the_computers_own_zone_file_reads() {
+        let Ok(bytes) = std::fs::read("/etc/localtime") else {
+            return;
+        };
+        let zone = zone_of(&bytes).expect("the computer's zone file parses");
+        assert!(zone.offset_minutes(1_786_000_000_000).is_some());
     }
 
     #[test]

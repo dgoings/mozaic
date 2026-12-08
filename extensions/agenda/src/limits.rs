@@ -24,4 +24,4 @@ pub const MOST_DRAFTS: usize = 4_000;
 pub const MOST_EXCEPTIONS: usize = 2_000;
 pub const MOST_LINE: usize = 16 * 1024;
 pub const MOST_STEPS: usize = 20_000;
-pub const SLICE_UNITS: usize = 96 * 1024;
+pub const SLICE_UNITS: usize = 32 * 1024;
