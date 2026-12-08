@@ -317,6 +317,27 @@ pub fn next(upload: bool, last: Option<&Last>) -> Next {
     }
 }
 
+pub const MOST_MAKING: usize = 3;
+pub const MOST_ASKING: usize = 3;
+
+pub fn room_to_make(making: usize) -> Result<(), String> {
+    if making >= MOST_MAKING {
+        return Err(format!(
+            "Mozaic is already making {MOST_MAKING} sandboxes: wait for one to finish"
+        ));
+    }
+    Ok(())
+}
+
+pub fn room_to_ask(asking: usize) -> Result<(), String> {
+    if asking >= MOST_ASKING {
+        return Err(format!(
+            "{MOST_ASKING} New sandbox forms are already waiting for you: answer one first"
+        ));
+    }
+    Ok(())
+}
+
 pub fn within_minutes(step: &str) -> u32 {
     match step {
         CREATE => 45,
@@ -524,6 +545,14 @@ mod tests {
             env_files([".env.local", "src", ".env", ".envrc", "README.md"].map(str::to_owned)),
             [".env", ".env.local", ".envrc"]
         );
+    }
+
+    #[test]
+    fn only_a_few_sandboxes_are_made_or_asked_about_at_once() {
+        assert!(room_to_make(MOST_MAKING - 1).is_ok());
+        assert!(room_to_make(MOST_MAKING).is_err());
+        assert!(room_to_ask(MOST_ASKING - 1).is_ok());
+        assert!(room_to_ask(MOST_ASKING).is_err());
     }
 
     #[test]

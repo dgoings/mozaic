@@ -176,6 +176,7 @@ pub async fn begin(shared: &Rc<Shared>, plan: Plan) -> Result<String, String> {
     if shared.driving.borrow().contains(&name) {
         return Err(format!("{name} is already being made"));
     }
+    making::room_to_make(shared.driving.borrow().len())?;
     let listed = ensure_listed(shared)
         .await
         .ok_or("ds9 couldn't list your sandboxes")?;
@@ -496,6 +497,7 @@ async fn confirmed(shared: &Rc<Shared>, spec: SandboxSpec, asked: &str) -> Resul
         let plan = plan_for(shared, &spec, &look);
         return begin(shared, plan).await;
     }
+    making::room_to_ask(shared.confirming.borrow().len())?;
     let (sender, confirmed) = oneshot::channel();
     shared
         .confirming
