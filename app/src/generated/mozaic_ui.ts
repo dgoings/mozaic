@@ -998,6 +998,14 @@ export const Terminal = Schema.Struct({
 })
 export type Terminal = typeof Terminal.Type
 
+export const Faces = Schema.Struct({
+  ui: OptionalField(WitString),
+  mono: OptionalField(WitString),
+  frame: OptionalField(WitString),
+  readout: OptionalField(WitString),
+})
+export type Faces = typeof Faces.Type
+
 export const Theme = Schema.Struct({
   id: WitString,
   name: WitString,
@@ -1006,6 +1014,9 @@ export const Theme = Schema.Struct({
   roles: OptionalField(Roles),
   terminal: Terminal,
   swatches: OptionalField(Schema.Array(WitString)),
+  faces: OptionalField(Faces),
+  corners: OptionalField(WitString),
+  chrome: OptionalField(WitString),
 })
 export type Theme = typeof Theme.Type
 
