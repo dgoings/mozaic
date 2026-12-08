@@ -12,24 +12,25 @@ use crate::mozaic_agent::{
     DefaultProvider, Excerpt, ExcerptAttached, ExcerptDetached, FieldAttachment, Fold, ItemsReply,
     LastTurnsReply, LatestSaidReply, LimitRead, LimitReset, ModeChanged, OpenedSeen,
     OptionsChanged, PanelOpened, Part, PermissionAnswered, PermissionAsked, PlanReply, PlanUpdated,
-    Prompt, PromptQueued, PromptsReply, Provider, ProviderChanged, ProviderChosen, ProviderReady,
-    ProviderState, ProviderStatus, ProviderStatusesReply, ProviderWanted, ProvidersReply,
-    QuestionAnswer, QuestionAnswered, QuestionAsked, QueuedPromptsReply, RunStepsReply,
-    RunningReply, Said, SaidAtReply, Session, SessionBarReply, SessionEnded, SessionFailed,
-    SessionLost, SessionMeta, SessionRestarted, SessionStarted, Steered, StreamProviderReply,
-    Subagent, SubagentBegan, SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted,
-    SubagentState, SubagentsReply, TextAdded, ThoughtHeard, Tool, ToolCall, ToolCalled,
-    ToolLinesReply, ToolUpdated, Turn, TurnFinished, TurnInterrupted, TurnOpened, TurnQuestion,
-    TurnStarted, TurnStatus, Upcasters, Usage, UsageChanged, UsageLimitsReply, UsageStatusReply,
-    Variable, WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0,
-    v0_10_0, v0_11_0, v0_13_0,
+    Prompt, PromptQueued, PromptsReply, Provider, ProviderChanged, ProviderChosen, ProviderPick,
+    ProviderReady, ProviderState, ProviderStatus, ProviderStatusesReply, ProviderWanted,
+    ProvidersListed, ProvidersReply, QuestionAnswer, QuestionAnswered, QuestionAsked,
+    QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session, SessionBarReply,
+    SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted, SessionStarted,
+    Steered, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged, SubagentCost,
+    SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded, ThoughtHeard,
+    Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished, TurnInterrupted,
+    TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage, UsageChanged,
+    UsageLimitsReply, UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0,
+    v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0, v0_11_0, v0_13_0,
 };
+use mozaic_ui::Progress;
 use mozaic_wit_json::{Event, U64};
 use serde::{Deserialize, Serialize};
 
 use crate::cost::Costs;
 use crate::marks::{Mark, Restarts, Told};
-use crate::opened::Opened;
+use crate::opened::{self, Opened};
 use crate::progress::{Pulse, Standing};
 use crate::running::{Ran, Shown};
 use crate::runs::{Counted, Kept};
@@ -86,6 +87,10 @@ pub struct Agent {
     automatic: Option<String>,
     #[serde(default)]
     failed_start: Option<StartFailure>,
+    #[serde(default)]
+    listed: Vec<ProviderPick>,
+    #[serde(default)]
+    listed_automatic: Option<String>,
     changed: stream::Changed,
 }
 
@@ -222,6 +227,18 @@ impl Agent {
         open.chain(self.turns.last())
     }
 
+    fn agent(&self) -> Option<&ProviderPick> {
+        let wanted = self.stream_provider();
+        let id = Some(wanted.as_str())
+            .filter(|wanted| !wanted.is_empty())
+            .or(self.listed_automatic.as_deref())?;
+        self.listed.iter().find(|pick| pick.provider == id)
+    }
+
+    fn agent_name(&self) -> Option<String> {
+        self.agent().map(|pick| pick.name.clone())
+    }
+
     fn standing(&self) -> Standing<'_> {
         Standing {
             session: self.session.as_ref(),
@@ -325,11 +342,18 @@ impl Fold for Agent {
 
     fn provider_chosen(&mut self, event: Event<ProviderChosen>) -> Result<(), String> {
         self.chosen = event.payload.provider;
+        self.failed_start = None;
         Ok(())
     }
 
     fn default_provider(&mut self, event: Event<DefaultProvider>) -> Result<(), String> {
         self.default = event.payload.provider;
+        Ok(())
+    }
+
+    fn providers_listed(&mut self, event: Event<ProvidersListed>) -> Result<(), String> {
+        self.listed = event.payload.providers;
+        self.listed_automatic = event.payload.automatic;
         Ok(())
     }
 
@@ -945,7 +969,7 @@ impl Fold for Agent {
             |turn| self.own.contains(&turn.seq.0),
             &queued,
             &self.changed,
-            |turn| self.opened.notes(turn.turn),
+            |turn| self.opened.notes(turn.turn).by(self.agent_name()),
             &self.restarts,
         );
         items.extend(self.failed_start.as_ref().map(stream::start_failed));
@@ -959,25 +983,44 @@ impl Fold for Agent {
         let kept = self.kept_of(turn);
         kept.runs
             .get(run as usize)
-            .map(|found| stream::run_steps(turn, found, &self.opened.notes(turn.turn)))
+            .map(|found| {
+                stream::run_steps(
+                    turn,
+                    found,
+                    &self.opened.notes(turn.turn).by(self.agent_name()),
+                )
+            })
             .unwrap_or_default()
     }
 
     fn session_bar(&self) -> SessionBarReply {
-        bar::items(
-            self.session.as_ref(),
-            self.claude_state(),
-            self.shown().chip(),
-            self.turns
-                .last()
-                .is_some_and(|turn| turn.status == TurnStatus::Running),
-            self.costs.lines(),
-            self.opened.floating(),
+        let agent = self.agent();
+        bar::led_by(
+            bar::provider(
+                agent.map(|pick| pick.name.as_str()),
+                agent.and_then(|pick| pick.place.as_deref()),
+                self.listed.len(),
+            ),
+            bar::items(
+                self.session.as_ref(),
+                self.claude_state(),
+                self.shown().chip(),
+                self.turns
+                    .last()
+                    .is_some_and(|turn| turn.status == TurnStatus::Running),
+                self.costs.lines(),
+                self.opened
+                    .floating()
+                    .map(|block| opened::by(self.agent_name().as_deref(), block)),
+            ),
         )
     }
 
     fn claude_state(&self) -> ClaudeStateReply {
-        self.standing().progress()
+        self.standing().progress().map(|progress| Progress {
+            agent_name: self.agent_name(),
+            ..progress
+        })
     }
 
     fn would_cut_off(&self) -> WouldCutOffReply {
@@ -2460,6 +2503,64 @@ mod tests {
         assert_eq!(stream_provider(&folded), json!("claude"));
         folded.fold("session-ended", json!({"reason": "switched to Fixture B"}));
         assert_eq!(stream_provider(&folded), json!("fixture-b"));
+    }
+
+    fn listed(folded: &mut Folded<Agent>, picks: &[(&str, &str)], automatic: &str) {
+        let providers: Vec<Value> = picks
+            .iter()
+            .map(|(id, name)| json!({"provider": id, "name": name, "place": null}))
+            .collect();
+        folded.fold(
+            "providers-listed",
+            json!({"providers": providers, "automatic": automatic}),
+        );
+    }
+
+    fn provider_item(folded: &Folded<Agent>) -> Option<Value> {
+        folded
+            .ask("session-bar", json!({}))
+            .as_array()?
+            .iter()
+            .find(|item| item["key"] == "provider")
+            .map(|item| item["block"].clone())
+    }
+
+    #[test]
+    fn the_bar_names_the_terminals_provider_only_when_several_are_offered() {
+        let mut folded = folded();
+        assert_eq!(provider_item(&folded), None);
+        listed(&mut folded, &[("claude", "Claude")], "claude");
+        assert_eq!(provider_item(&folded), None);
+        listed(
+            &mut folded,
+            &[("claude", "Claude"), ("fixture-b", "Fixture B")],
+            "claude",
+        );
+        let automatic = provider_item(&folded).unwrap();
+        assert_eq!(
+            (automatic["text"].clone(), automatic["more"].clone()),
+            (json!("Claude"), json!("provider-picks"))
+        );
+        folded.fold("provider-chosen", json!({"provider": "fixture-b"}));
+        assert_eq!(provider_item(&folded).unwrap()["text"], json!("Fixture B"));
+    }
+
+    #[test]
+    fn the_line_and_the_notice_carry_the_providers_name_and_say_nothing_without_one() {
+        let mut folded = folded();
+        session_started(&mut folded);
+        let state =
+            |folded: &Folded<Agent>| folded.ask("claude-state", json!({}))["agentName"].clone();
+        assert_eq!(state(&folded), Value::Null);
+        listed(
+            &mut folded,
+            &[("claude", "Claude"), ("fixture-b", "Fixture B")],
+            "claude",
+        );
+        assert_eq!(state(&folded), json!("Claude"));
+        folded.fold("session-ended", json!({"reason": "switched"}));
+        folded.fold("provider-chosen", json!({"provider": "fixture-b"}));
+        assert_eq!(state(&folded), json!("Fixture B"));
     }
 
     #[test]
@@ -4066,6 +4167,29 @@ mod tests {
     }
 
     #[test]
+    fn the_restart_banner_names_the_provider_the_terminal_runs() {
+        let mut folded = cut_off_turn();
+        listed(
+            &mut folded,
+            &[("claude", "Codex"), ("fixture-b", "Fixture B")],
+            "claude",
+        );
+        folded.fold(
+            "session-failed",
+            json!({"provider": "claude", "fallback": false, "reason": "exit 1"}),
+        );
+        let items = stream_items(&folded);
+        let banner = items[0]["body"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(banner["title"], "Codex couldn't start again");
+        assert!(
+            banner["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("The Codex adapter")
+        );
+    }
+
+    #[test]
     fn a_failure_with_no_restart_waiting_marks_nothing() {
         let mut folded = folded();
         session_started(&mut folded);
@@ -4099,6 +4223,19 @@ mod tests {
         assert_eq!(button_labels(line), [json!("Retry")]);
         assert_eq!(line["buttons"][0]["does"]["request"], "retry-start");
         session_started(&mut folded);
+        assert!(stream_items(&folded).is_empty());
+    }
+
+    #[test]
+    fn choosing_another_provider_drops_the_line_about_the_one_that_couldnt_start() {
+        let mut folded = folded();
+        folded.fold(
+            "session-failed",
+            json!({"provider": "fixture-b", "fallback": false, "reason": "no such program",
+                   "name": "Fixture B"}),
+        );
+        assert_eq!(stream_items(&folded).len(), 1);
+        folded.fold("provider-chosen", json!({"provider": "claude"}));
         assert!(stream_items(&folded).is_empty());
     }
 

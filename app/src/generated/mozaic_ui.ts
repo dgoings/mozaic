@@ -289,6 +289,7 @@ export const Step = Schema.Struct({
   answers: Schema.Array(StepButton),
   open: WitBool,
   opened: OptionalField(Schema.Array(WitString)),
+  agentName: OptionalField(WitString),
 })
 export type Step = typeof Step.Type
 
@@ -645,6 +646,7 @@ export const MadeBar = Schema.Struct({
   live: WitBool,
   revision: OptionalField(WitString),
   actions: Schema.Array(Action),
+  agentName: OptionalField(WitString),
 })
 export type MadeBar = typeof MadeBar.Type
 
@@ -741,6 +743,7 @@ export const Progress = Schema.Struct({
   step: OptionalField(WitString),
   plan: OptionalField(WitString),
   countsTo: OptionalField(U64),
+  agentName: OptionalField(WitString),
 })
 export type Progress = typeof Progress.Type
 
@@ -763,6 +766,7 @@ export const OpenedPanels = Schema.Struct({
   style: OptionalField(WitString),
   floating: WitBool,
   seen: Sent,
+  agentName: OptionalField(WitString),
 })
 export type OpenedPanels = typeof OpenedPanels.Type
 

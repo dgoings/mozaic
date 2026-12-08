@@ -12,6 +12,10 @@ const SET_OPTION: &str = "set-option";
 const METER: &str = "context-meter";
 const COST: &str = "cost";
 const CLAUDE: &str = "claude";
+const PROVIDER: &str = "provider";
+const PROVIDER_PICKS: &str = "provider-picks";
+const AUTOMATIC: &str = "Automatic";
+const STATUS: [&str; 4] = [OPENED, PROGRESS, "running", STOP];
 const PROGRESS: &str = "progress";
 const OPENED: &str = "opened";
 const STOP: &str = "stop";
@@ -195,6 +199,31 @@ fn gauges(whole: &Meter) -> [Option<BarItem>; 2] {
         }),
     });
     [Some(context), cost]
+}
+
+pub fn provider(name: Option<&str>, place: Option<&str>, offered: usize) -> Option<BarItem> {
+    (offered > 1).then(|| BarItem {
+        key: PROVIDER.to_owned(),
+        block: Block::Menu(Item {
+            text: name.unwrap_or(AUTOMATIC).to_owned(),
+            detail: place.map(ToOwned::to_owned),
+            tone: None,
+            menu: Vec::new(),
+            more: Some(PROVIDER_PICKS.to_owned()),
+            placing: None,
+        }),
+    })
+}
+
+pub fn led_by(provider: Option<BarItem>, mut items: Vec<BarItem>) -> Vec<BarItem> {
+    if let Some(provider) = provider {
+        let at = items
+            .iter()
+            .take_while(|item| STATUS.contains(&item.key.as_str()))
+            .count();
+        items.insert(at, provider);
+    }
+    items
 }
 
 pub fn items(
@@ -454,6 +483,7 @@ mod tests {
             step: None,
             plan: None,
             counts_to: None,
+            agent_name: None,
         }
     }
 
@@ -494,6 +524,72 @@ mod tests {
         };
         let carrying = items(Some(&open), Some(counting), None, false, Vec::new(), None);
         assert_eq!(keys(&carrying), ["progress", "claude"]);
+    }
+
+    #[test]
+    fn the_provider_leads_the_controls_when_several_are_offered_and_is_answered_with_no_session() {
+        let chosen = || provider(Some("Codex"), Some("sandbox ds9-x"), 2);
+        let open = session(vec![mode()], Some(spent()));
+        let chip = BarItem {
+            key: "running".to_owned(),
+            block: Block::Text {
+                value: "2 running".to_owned(),
+            },
+        };
+        let all = led_by(
+            chosen(),
+            items(
+                Some(&open),
+                Some(line()),
+                Some(chip),
+                true,
+                Vec::new(),
+                None,
+            ),
+        );
+        assert_eq!(
+            keys(&all),
+            [
+                "progress",
+                "running",
+                "stop",
+                "provider",
+                "context-meter",
+                "claude",
+                "cost"
+            ]
+        );
+        let Block::Menu(menu) = &all[3].block else {
+            panic!("a menu, got {:?}", all[3].block)
+        };
+        assert_eq!(
+            (
+                menu.text.as_str(),
+                menu.detail.as_deref(),
+                menu.more.as_deref(),
+                menu.menu.len()
+            ),
+            ("Codex", Some("sandbox ds9-x"), Some("provider-picks"), 0)
+        );
+        let before = led_by(chosen(), items(None, None, None, false, Vec::new(), None));
+        assert_eq!(keys(&before), ["provider"]);
+        let automatic = provider(None, None, 2).unwrap();
+        let Block::Menu(menu) = &automatic.block else {
+            panic!("a menu")
+        };
+        assert_eq!(menu.text, "Automatic");
+    }
+
+    #[test]
+    fn the_provider_is_hidden_when_only_one_is_offered() {
+        assert!(provider(Some("Claude"), None, 1).is_none());
+        assert!(provider(Some("Claude"), None, 0).is_none());
+        let open = session(vec![mode()], None);
+        let bare = led_by(
+            provider(Some("Claude"), None, 1),
+            items(Some(&open), None, None, false, Vec::new(), None),
+        );
+        assert_eq!(keys(&bare), ["claude"]);
     }
 
     #[test]

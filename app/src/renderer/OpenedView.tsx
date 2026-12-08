@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { useRef, useState } from "react"
 import type { OpenedPanels } from "../generated/mozaic_ui.ts"
+import { agentNamed } from "./agentName.ts"
 import { aboutAtom, listed, offeredPanelsAtom, settingValuesAtom, workspacesAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
 import { useHeld } from "./held.ts"
@@ -63,7 +64,10 @@ export function OpenedView({ connection, stream, pkg, opened }: Props) {
   }
   const several = shown.length > 1
   const first = shown[0]
-  const title = several ? `Show the ${shown.length} panels Claude opened` : `Show ${first?.title}, which Claude opened`
+  const agent = agentNamed(opened.agentName)
+  const title = several
+    ? `Show the ${shown.length} panels ${agent} opened`
+    : `Show ${first?.title}, which ${agent} opened`
   const words = openedWords(shown)
 
   const link = (
@@ -96,7 +100,7 @@ export function OpenedView({ connection, stream, pkg, opened }: Props) {
 
   const menu = anchor && (
     <MenuBox
-      label="Panels Claude opened"
+      label={`Panels ${agent} opened`}
       className="option-menu floating-menu"
       placed={{ below: anchor }}
       keeps='[data-menu-trigger="opened"]'

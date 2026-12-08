@@ -21,6 +21,7 @@ import {
 import { Connection } from "../src/renderer/connection.ts"
 import { OpenedView } from "../src/renderer/OpenedView.tsx"
 import { openedWords } from "../src/renderer/opened.ts"
+import { StepOpened } from "../src/renderer/StepsView.tsx"
 
 const PKG = "mozaic:agent"
 const roots: Root[] = []
@@ -76,9 +77,10 @@ const notice = (panels: readonly string[], floating = false): OpenedPanels => ({
   style: "opened-notice",
   floating,
   seen: { request: "clear-opened", payload: JSON.stringify({ panels }) },
+  agentName: null,
 })
 
-const draw = (opened: OpenedPanels, held: readonly string[], style = "line") => {
+const draw = (opened: OpenedPanels, held: readonly string[], style = "line", step = false) => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
   const { connection, asked } = daemon()
   const registry = AtomRegistry.make({
@@ -100,7 +102,9 @@ const draw = (opened: OpenedPanels, held: readonly string[], style = "line") => 
       createElement(
         RegistryContext.Provider,
         { value: registry },
-        createElement(OpenedView, { connection, stream: "terminal:a", pkg: PKG, opened }),
+        step
+          ? createElement(StepOpened, { panels: opened.panels, agent: opened.agentName, connection })
+          : createElement(OpenedView, { connection, stream: "terminal:a", pkg: PKG, opened }),
       ),
     ),
   )
@@ -119,6 +123,22 @@ describe("the notice of a panel Claude opened", () => {
     await vi.waitFor(() =>
       expect(asked).toEqual([{ typ: "mozaic:agent/clear-opened", strm: "terminal:a", payload: { panels: ["a"] } }]),
     )
+  })
+
+  it("says which agent opened the panel, Claude when none is named", () => {
+    const claude = draw(notice(["a"]), ["a"])
+    expect(claude.host.querySelector(".opened-link")?.getAttribute("title")).toBe("Show a.html, which Claude opened")
+    const codex = draw({ ...notice(["a"]), agentName: "Codex" }, ["a"])
+    expect(codex.host.querySelector(".opened-link")?.getAttribute("title")).toBe("Show a.html, which Codex opened")
+    const several = draw({ ...notice(["a", "b"]), agentName: "Codex" }, ["a", "b"])
+    expect(several.host.querySelector(".opened-link")?.getAttribute("title")).toBe("Show the 2 panels Codex opened")
+  })
+
+  it("says which agent ran the step that opened it, Claude when none is named", () => {
+    const claude = draw(notice(["a"]), ["a"], "line", true)
+    expect(claude.host.querySelector(".tool-file")?.getAttribute("title")).toBe("Show a.html, which Claude opened")
+    const codex = draw({ ...notice(["a"]), agentName: "Codex" }, ["a"], "line", true)
+    expect(codex.host.querySelector(".tool-file")?.getAttribute("title")).toBe("Show a.html, which Codex opened")
   })
 
   it("is drawn only in the style the setting picks: a line, or a chip with × that only clears", async () => {

@@ -16,12 +16,13 @@ use crate::mozaic_agent::{
     DefaultProvider, Detach, DetachReply, Excerpt, ExcerptAttached, ExcerptDetached, LatestSaid,
     LinkTerminal, LinkTerminalReply, NoteOpened, NoteOpenedReply, OpenedSeen, PanelOpened, Prompt,
     PromptReply, Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply,
-    ProviderChosen, ProviderReady, ProviderStatuses, ProviderWanted, Providers, Question,
-    QuestionAnswer, Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply,
-    RetryStart, RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply,
-    SetOption, SetOptionReply, Settings, StartFresh, StartFreshReply, SubagentPart, SubagentText,
-    SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText, ToolTextReply,
-    WhenShellMoves, WouldCutOff,
+    ProviderChosen, ProviderPick, ProviderPicks, ProviderPicksReply, ProviderReady,
+    ProviderStatuses, ProviderWanted, Providers, ProvidersListed, Question, QuestionAnswer,
+    Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply, RetryStart,
+    RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SetOption,
+    SetOptionReply, Settings, StartFresh, StartFreshReply, StreamProvider, SubagentPart,
+    SubagentText, SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText,
+    ToolTextReply, WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
@@ -44,8 +45,8 @@ use crate::session;
 use crate::turn::{
     Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, claimed, copied,
     folder_name, holding, looking_at, offered_options, pointed_at, prompted, provider_choices,
-    renews, replied, reply_source, reply_text, selected, subagent_said, told, tool_text,
-    unavailable,
+    provider_picks, renews, replied, reply_source, reply_text, selected, subagent_said, told,
+    tool_text, unavailable,
 };
 
 pub const PROVIDERS: &str = crate::mozaic_agent::PACKAGE;
@@ -217,6 +218,7 @@ pub struct Agent {
     offers: Offers,
     seeded: bool,
     defaults: HashMap<String, String>,
+    listed: HashMap<String, (Vec<ProviderPick>, Option<String>)>,
     streams: HashMap<String, Stream>,
     retiring: HashMap<String, oneshot::Receiver<()>>,
     last_asked: Option<String>,
@@ -363,6 +365,25 @@ impl Agent {
     fn provider_for(&mut self, stream: &str) -> Option<Provider> {
         let (open, chosen) = self.choices(stream);
         choosing::provider_for(open.as_deref(), &chosen, &chosen_provider(), &self.offers)
+    }
+
+    fn list(&mut self, stream: &str) {
+        self.seed();
+        let listing = self.offers.listing();
+        if self.listed.get(stream) == Some(&listing) {
+            return;
+        }
+        let (providers, automatic) = listing.clone();
+        let listed = ProvidersListed {
+            providers,
+            automatic,
+        };
+        match mozaic_reactor::emit(stream, &listed, None) {
+            Ok(()) => {
+                self.listed.insert(stream.to_owned(), listing);
+            }
+            Err(reason) => eprintln!("couldn't log the offered providers: {reason}"),
+        }
     }
 
     fn want(&mut self, stream: &str) {
@@ -822,7 +843,7 @@ impl Agent {
         ))
     }
 
-    fn target_item(&self, panel: &str) -> Result<Item, String> {
+    fn target_item(&mut self, panel: &str) -> Result<Item, String> {
         let workspace = workspace_of(panel)?;
         let links = mozaic_reactor::query(WORKSPACES, &Links {}).unwrap_or_default();
         let chosen = asked_terminal(panel, &workspace, &links, self.last_asked.as_deref())
@@ -842,7 +863,11 @@ impl Agent {
             })
             .collect();
         Ok(Item {
-            text: format!("Claude in {}", terminal_name(&chosen)),
+            text: format!(
+                "{} in {}",
+                self.name(&chosen, "Claude"),
+                terminal_name(&chosen)
+            ),
             detail: None,
             tone: None,
             menu,
@@ -957,6 +982,10 @@ impl Reactor for Agent {
         self.offers
             .offer(provider.clone(), event.caused_by.as_deref());
         self.log_automatic(Some(&event.id));
+        let listed: Vec<String> = self.listed.keys().cloned().collect();
+        for stream in listed {
+            self.list(&stream);
+        }
         let ready: Vec<(String, Provider)> = self
             .streams
             .iter()
@@ -976,6 +1005,7 @@ impl Reactor for Agent {
     fn input_wanted(&mut self, event: Event<InputWanted>) -> Result<(), String> {
         let InputWanted { prefix, cwd } = event.payload;
         if prefix == PREFIX {
+            self.list(&event.stream);
             self.renew_if_moved(&event.stream, &cwd);
             self.ensure(&event.stream, &cwd);
         }
@@ -1105,6 +1135,7 @@ impl Reactor for Agent {
         self.unwatch(&event.stream, &event.id);
         self.end(&event.stream, CLOSED.to_owned());
         self.defaults.remove(&event.stream);
+        self.listed.remove(&event.stream);
         Ok(())
     }
 
@@ -1112,6 +1143,7 @@ impl Reactor for Agent {
         &mut self,
         event: Event<AgentWanted>,
     ) -> Result<Answer<AgentWantedReply>, String> {
+        self.list(&event.stream);
         self.renew_if_moved(&event.stream, &event.payload.cwd);
         self.ensure(&event.stream, &event.payload.cwd);
         Ok(Answer::Now(AgentWantedReply::Ok { value: () }))
@@ -1159,6 +1191,20 @@ impl Reactor for Agent {
         let statuses = mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})?;
         Ok(Answer::Now(ProviderChoicesReply::Ok {
             value: provider_choices(current.as_ref(), &offered, &statuses),
+        }))
+    }
+
+    fn provider_picks(
+        &mut self,
+        event: Event<ProviderPicks>,
+    ) -> Result<Answer<ProviderPicksReply>, String> {
+        let current = mozaic_reactor::query(PROVIDERS, &CurrentProvider {})?;
+        let offered = mozaic_reactor::query(PROVIDERS, &Providers {})?;
+        let statuses = mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})?;
+        let in_use = mozaic_reactor::query(&event.stream, &StreamProvider {})?;
+        let choices = provider_choices(current.as_ref(), &offered, &statuses);
+        Ok(Answer::Now(ProviderPicksReply::Ok {
+            value: provider_picks(&in_use, choices),
         }))
     }
 

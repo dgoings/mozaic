@@ -21,6 +21,7 @@ not-tools = [
   "link-terminal",
   "note-opened",
   "plan",
+  "provider-picks",
   "provider-statuses",
   "providers",
   "queued-prompts",
@@ -145,6 +146,13 @@ group = "Prompts"
 choices = "recent-prompts"
 front = "mozaic:terminal"
 inline = true
+
+[[command]]
+id = "use-provider"
+label = "Use a provider in this terminal"
+group = "Agent"
+choices = "provider-picks"
+front = "mozaic:terminal"
 
 [[setting-choices]]
 setting = "provider"

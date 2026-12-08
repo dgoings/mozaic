@@ -22,6 +22,7 @@ const FAILED: &str = "it failed";
 const LAST_TOOL: usize = 60;
 const NO_REPLY_YET: &str = "It hasn't replied yet.";
 const NO_TOOLS: &str = "It hasn't called a tool yet.";
+const NEW_CONVERSATION: &str = "Starts a new conversation";
 
 pub enum Ended {
     Finished(String),
@@ -332,6 +333,24 @@ pub fn provider_choices(
         }
     }
     choices
+}
+
+pub fn provider_picks(in_use: &str, choices: Vec<ChoiceOption>) -> Vec<Entry> {
+    choices
+        .into_iter()
+        .map(|choice| {
+            let current = choice.value == in_use;
+            Entry {
+                label: choice.label,
+                description: (!current).then(|| NEW_CONVERSATION.to_owned()),
+                current,
+                does: Does::Request(Sent {
+                    request: "choose-provider".to_owned(),
+                    payload: json!({ "provider": choice.value }).to_string(),
+                }),
+            }
+        })
+        .collect()
 }
 
 pub fn holding(workspaces: Vec<Workspace>, panel: &str) -> Option<Workspace> {
@@ -1581,6 +1600,62 @@ mod tests {
             "=Automatic: CLAUDE · unavailable: claude isn't signed in"
         );
         assert!(provider_choices(None, &offered, &[]).is_empty());
+    }
+
+    #[test]
+    fn each_provider_pick_chooses_it_and_all_but_the_one_in_use_start_a_new_conversation() {
+        let choices = vec![
+            ChoiceOption {
+                value: String::new(),
+                label: "Automatic: CLAUDE · ready".to_owned(),
+            },
+            ChoiceOption {
+                value: "claude".to_owned(),
+                label: "CLAUDE · ready".to_owned(),
+            },
+            ChoiceOption {
+                value: "codex".to_owned(),
+                label: "CODEX · getting ready".to_owned(),
+            },
+        ];
+        let picks = provider_picks("claude", choices);
+        let seen: Vec<(&str, bool, Option<&str>)> = picks
+            .iter()
+            .map(|pick| {
+                (
+                    pick.label.as_str(),
+                    pick.current,
+                    pick.description.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "Automatic: CLAUDE · ready",
+                    false,
+                    Some("Starts a new conversation")
+                ),
+                ("CLAUDE · ready", true, None),
+                (
+                    "CODEX · getting ready",
+                    false,
+                    Some("Starts a new conversation")
+                ),
+            ]
+        );
+        let Does::Request(sent) = &picks[2].does else {
+            panic!("chooses it, got {:?}", picks[2].does)
+        };
+        assert_eq!(
+            (sent.request.as_str(), sent.payload.as_str()),
+            ("choose-provider", r#"{"provider":"codex"}"#)
+        );
+        let Does::Request(automatic) = &picks[0].does else {
+            panic!("goes back to the default")
+        };
+        assert_eq!(automatic.payload, r#"{"provider":""}"#);
     }
 
     #[test]

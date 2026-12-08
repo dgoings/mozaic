@@ -1,10 +1,11 @@
 use std::path::Path;
 
 use mozaic_agent::{
-    AutomaticPicked, ChooseProvider, ChooseProviderReply, CurrentSession, Items, Prompt,
-    PromptReply, Prompted, Provider, ProviderReady, ResumeWanted, ResumeWantedReply, RetryStart,
-    RetryStartReply, SessionEnded, SessionFailed, SessionStarted, StreamProvider, TurnFinished,
-    TurnStarted,
+    AgentWanted, AutomaticPicked, ChooseProvider, ChooseProviderReply, CurrentSession, Items,
+    Prompt, PromptReply, Prompted, Provider, ProviderChanged, ProviderPicks, ProviderPicksReply,
+    ProviderReady, ProviderState, ProviderStatus, ProvidersListed, ResumeWanted, ResumeWantedReply,
+    RetryStart, RetryStartReply, SessionBar, SessionEnded, SessionFailed, SessionStarted,
+    StreamProvider, TurnFinished, TurnStarted,
 };
 use mozaic_test::{Line, Player, Rig, Spawned, Transcript};
 use serde_json::json;
@@ -300,4 +301,78 @@ fn a_provider_that_couldnt_start_says_so_and_retry_starts_it_again() {
             .as_str()
             .is_some_and(|title| title.contains("couldn't start"))
     }));
+}
+
+fn picks(rig: &Rig, stream: &str) -> Vec<mozaic_ui::Entry> {
+    match rig.request(stream, &ProviderPicks {}) {
+        ProviderPicksReply::Ok { value } => value,
+        ProviderPicksReply::Err { value } => panic!("the picks were refused: {value}"),
+    }
+}
+
+fn provider_on_bar(rig: &Rig, stream: &str) -> Option<mozaic_ui::Item> {
+    rig.query(stream, &SessionBar {})
+        .into_iter()
+        .find_map(|item| match item.block {
+            mozaic_ui::Block::Menu(menu) if item.key == "provider" => Some(menu),
+            _ => None,
+        })
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_fresh_terminal_picks_a_provider_before_any_session_and_its_bar_names_it() {
+    let rig = started();
+    choose(&rig, SECOND, FIXTURE_B);
+    prompt(&rig, SECOND);
+    let _fixture = answered(&rig, SECOND, FIXTURE_B);
+    for (provider, name) in [("claude", "Claude"), (FIXTURE_B, "Fixture B")] {
+        rig.log(
+            PROVIDERS,
+            &ProviderChanged {
+                status: ProviderStatus {
+                    provider: provider.into(),
+                    name: name.into(),
+                    state: ProviderState::Ready,
+                    detail: None,
+                },
+            },
+        );
+    }
+    assert!(provider_on_bar(&rig, FIRST).is_none());
+    let before = picks(&rig, FIRST);
+    let labels: Vec<&str> = before.iter().map(|pick| pick.label.as_str()).collect();
+    assert_eq!(
+        labels.len(),
+        3,
+        "Automatic and both providers, got {labels:?}"
+    );
+    assert!(before[0].current && before[0].description.is_none());
+    choose(&rig, FIRST, FIXTURE_B);
+    let after = picks(&rig, FIRST);
+    let current: Vec<bool> = after.iter().map(|pick| pick.current).collect();
+    assert_eq!(current, [false, false, true]);
+    assert_eq!(
+        after[0].description.as_deref(),
+        Some("Starts a new conversation")
+    );
+    assert_eq!(
+        rig.request(
+            FIRST,
+            &AgentWanted {
+                cwd: "/work".into()
+            }
+        ),
+        mozaic_agent::AgentWantedReply::Ok { value: () }
+    );
+    let listed = rig.wait_for::<ProvidersListed>(FIRST, |listed| listed.providers.len() == 2);
+    let names: Vec<&str> = listed
+        .providers
+        .iter()
+        .map(|pick| pick.name.as_str())
+        .collect();
+    assert_eq!(names, ["Claude", "Fixture B"]);
+    let item = provider_on_bar(&rig, FIRST).expect("the provider on the bar");
+    assert_eq!(item.text, "Fixture B");
+    assert_eq!(item.more.as_deref(), Some("provider-picks"));
 }
