@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/check-rust-fast","load":"3.22 3.60 4.30","result":"passed","seconds":11,"title":"Clippy and fmt","where":"laptop"}}
