@@ -1,0 +1,1 @@
+Pure helpers that need a unit test belong in a module compiled under test, such as choosing.rs; session_cwd lives there.

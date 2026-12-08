@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/lib.rs:1"],"kind":"testing","title":"session.rs is compiled only for the wasm reactor, so its unit tests never run on the host"}}
