@@ -1,0 +1,1 @@
+The fact still holds the story's schedule record. The request takes its fields so the id can be left out (the request id becomes the schedule id) and catch-up defaults to once. Setting the same thing again changes nothing.
