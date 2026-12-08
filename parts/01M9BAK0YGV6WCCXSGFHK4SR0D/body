@@ -1,0 +1,1 @@
+BoardView passes board.move to the connection unchanged but prefixes the pop-up's request with pkg. Nothing in wit/ui.wit says so; workspace's reorder (extensions/workspace/src/folds.rs:331) uses the full name.

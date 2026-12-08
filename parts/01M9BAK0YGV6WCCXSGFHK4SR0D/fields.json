@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/BoardView.tsx:179","app/src/renderer/BoardView.tsx:186"],"kind":"codebase","title":"Board move needs the full request name, popup the relative one"}}
