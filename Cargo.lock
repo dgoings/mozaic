@@ -508,6 +508,7 @@ name = "claude-extension"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "mozaic-agent",
  "mozaic-fold",
  "mozaic-reactor",
@@ -515,6 +516,7 @@ dependencies = [
  "mozaic-witgen",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -540,6 +542,7 @@ dependencies = [
  "mozaic-witgen",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
