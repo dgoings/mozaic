@@ -1,0 +1,1 @@
+Pre-existing: end() inserts a retiring receiver whose sender is fired by the session task, but a Failed stream's task has already settled. A later ensure_after on that stream waits on it forever. choose-provider avoids it; renew_if_moved and a cleared terminal still can hit it.
