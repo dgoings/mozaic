@@ -1,6 +1,6 @@
 .composer {
   container: composer / inline-size;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 

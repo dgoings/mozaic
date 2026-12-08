@@ -59,4 +59,64 @@ describe("themes", () => {
     expect(root.style.getPropertyValue("--syntax-keyword")).toBe("")
     expect(root.style.colorScheme).toBe("light")
   })
+
+  it("set the faces, the corner cap and the chrome a theme names, and remove them for one that doesn't", () => {
+    const root = document.createElement("div")
+    const [, latte] = themes
+    const dressed = offeredThemes([
+      {
+        ...table("deckard", "dark"),
+        table: JSON.stringify({
+          ...JSON.parse(table("deckard", "dark").table),
+          faces: { ui: "IBM Plex Sans", mono: "IBM Plex Mono", frame: "Chakra Petch", readout: null },
+          corners: "2px",
+          chrome: "machined",
+        }),
+      },
+    ])[0]
+    if (!dressed || !latte) throw new Error("both themes decode")
+    applyTheme(root, dressed)
+    expect(root.style.getPropertyValue("--font-ui")).toBe("IBM Plex Sans")
+    expect(root.style.getPropertyValue("--font-mono")).toBe("IBM Plex Mono")
+    expect(root.style.getPropertyValue("--font-frame")).toBe("Chakra Petch")
+    expect(root.style.getPropertyValue("--font-readout")).toBe("")
+    expect(root.style.getPropertyValue("--corner-max")).toBe("2px")
+    expect(root.dataset.chrome).toBe("machined")
+    applyTheme(root, latte)
+    for (const name of ["--font-ui", "--font-mono", "--font-frame", "--font-readout", "--corner-max"])
+      expect(root.style.getPropertyValue(name)).toBe("")
+    expect(root.dataset.chrome).toBeUndefined()
+  })
+
+  it("from an extension built before faces, corners and chrome still load and apply", () => {
+    const old = JSON.parse(table("old", "dark").table)
+    expect(Object.keys(old)).not.toContain("faces")
+    const [theme] = offeredThemes([{ pkg: "mozaic:old", table: JSON.stringify(old) }])
+    expect(theme?.id).toBe("old")
+    const root = document.createElement("div")
+    if (theme) applyTheme(root, theme)
+    expect(root.style.getPropertyValue("--corner-max")).toBe("")
+    expect(root.dataset.chrome).toBeUndefined()
+  })
+
+  it("ignore a corner cap that is not a plain length, a face with markup in it, and a chrome the window doesn't know", () => {
+    const root = document.createElement("div")
+    const odd = offeredThemes([
+      {
+        ...table("odd", "dark"),
+        table: JSON.stringify({
+          ...JSON.parse(table("odd", "dark").table),
+          faces: { ui: "x; } body { display: none", mono: "Mono, monospace", frame: null, readout: null },
+          corners: "2px; } * { color: red",
+          chrome: "unheard-of",
+        }),
+      },
+    ])[0]
+    if (!odd) throw new Error("decodes")
+    applyTheme(root, odd)
+    expect(root.style.getPropertyValue("--corner-max")).toBe("")
+    expect(root.style.getPropertyValue("--font-ui")).toBe("")
+    expect(root.style.getPropertyValue("--font-mono")).toBe("Mono, monospace")
+    expect(root.dataset.chrome).toBeUndefined()
+  })
 })

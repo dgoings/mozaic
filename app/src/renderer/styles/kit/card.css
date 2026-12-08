@@ -5,7 +5,7 @@
   min-width: 0;
   overflow: clip;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 
@@ -65,7 +65,7 @@
 .kit-card-label {
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   color: var(--muted);
   font-size: 11px;
   line-height: 18px;

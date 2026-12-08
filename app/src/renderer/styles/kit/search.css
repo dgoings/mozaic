@@ -2,7 +2,7 @@
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--input-border);
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--input-bg);
   color: var(--fg);
   font: 13px var(--font-ui);

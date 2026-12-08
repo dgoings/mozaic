@@ -9,7 +9,7 @@
 .kit-header-glyph {
   width: 40px;
   height: 40px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   font: 700 15px var(--font-mono);
   font-size: var(--text-small);
 }
@@ -20,7 +20,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 11px;
+  border-radius: min(11px, var(--corner-max));
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -66,7 +66,7 @@
 .kit-header-actions .segment {
   padding: 3px 9px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--button-bg);
   color: var(--button-fg);
 }
@@ -80,6 +80,6 @@
   .kit-header .kit-header-icon {
     width: 32px;
     height: 32px;
-    border-radius: 7px;
+    border-radius: min(7px, var(--corner-max));
   }
 }

@@ -2,5 +2,5 @@
   height: 360px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
 }
