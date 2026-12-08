@@ -1,0 +1,1 @@
+Due times are worked out in the offset read at each look, so the behavior follows from re-reading it. Unit-tested both ways.
