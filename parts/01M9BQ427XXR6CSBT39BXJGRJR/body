@@ -1,0 +1,1 @@
+scheduled.since carries it. Changing a schedule's rule resets it; renaming does not.
