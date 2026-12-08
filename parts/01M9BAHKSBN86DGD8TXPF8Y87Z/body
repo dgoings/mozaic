@@ -1,0 +1,1 @@
+HTTPServer.server_bind calls socket.getfqdn after binding and before listening. With Homebrew Python 3.15 on this network, getfqdn('127.0.0.1') takes 35.03 s; macOS's /usr/bin/python3 3.9 takes 0.03 s. The daemon ports test waits 20 s, so it failed every time. People running http.server in Mozaic on such a machine will see the port chip late for the same reason.
