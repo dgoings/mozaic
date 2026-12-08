@@ -1,0 +1,12 @@
+Deckard's own interfaces become Mozaic extensions, one per component, each named `mozaic:<name>` and living in `extensions/<name>` in Dylan's fork:
+
+- **workbook-board**: a Workbook board panel per repository, with drag to change status.
+- **todo**: personal tasks you and your agents add, tick and rank.
+- **memory**: notes any agent can remember and recall, kept as Markdown files with Git history.
+- **agenda**: your day as a timeline, filled by an agent or `.ics` files, with suggestions.
+- **schedules**: local schedules that fire on time and survive restarts.
+- **workflows**: "when this happens, do that" across extensions, with runs you can follow.
+- **control**: what needs you and every agent thread, with stop, resume, end and move.
+- **deckard**: a Daily workspace and the Deckard setup in one step.
+
+It is for Dylan, the one user of this alpha. It serves the finish-line criterion "all of the custom Deckard interfaces are built as Mozaic extensions", and helps "running several workspaces with various agent threads does not consume all of the machine's resources" through Control's Stop and the Light on memory setup.

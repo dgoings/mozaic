@@ -1,0 +1,16 @@
+Three patterns repeat:
+
+1. **Mirror facts, on change only** (control): hear the other extensions' facts, re-query, record one fact of your own only when what you would show changed.
+2. **Drawn blocks** (workbook-board, agenda, memory): the reactor renders `list<block>`, puts it in the content store, and records a small fact holding the hash; the panel answers `stored`. The log keeps a hash, not the data.
+3. **Agents take part through tools.** Tools with no `stream` arrive on the calling terminal's stream, so the extension knows which terminal (and so which repository and session) called. Scheduled agent work is a workflow that prompts an agent in a terminal (AG-10).
+
+Records by extension (full shapes in each story):
+
+- `mozaic:workbook-board`: `board-opened`, `board-watched`, `board-closed`, `board-drawn { root, head, blocks, statuses }`, `read-failed`, `move-failed`, `task-moved { root, id, from, to }`; requests `open-board`, `close-board`, `move-card`, `card-details`; setting `command`.
+- `mozaic:todo`: `todo-added`, `todo-changed`, `todo-done`, `todo-reopened`, `todo-removed`, `todos-ranked`, `digest-set`, `day-turned`; tools `add`, `complete`, `rank`, `digest`, `todos`; setting `agent-folder`.
+- `mozaic:memory`: files under the `folder` setting; fact `memories-drawn` only; tools `recall`, `memories`, `remember`, `revise`, `forget`.
+- `mozaic:agenda`: `day-set`, `suggestion-made`, `suggestion-accepted`, `suggestion-dismissed`, `agenda-drawn`; tools `set-day`, `suggest`, `day`; setting `ics-files`.
+- `mozaic:schedules`: `schedule-set`, `schedule-removed`, `schedule-fired`, `schedules-armed`; tools `set`, `remove`, `schedules`.
+- `mozaic:workflows`: `workflow-saved`, `workflow-switched`, `workflow-removed`, `run-started`, `step-finished`, `run-finished`, `workflow-paused`, `workflow-terminal`; tools `workflows`, `runs`, `triggers`, `save`, `switch`, `run-now`; settings `prompt-timeout-minutes`. SDK helpers `request_named` and `query_named` in `crates/mozaic-reactor`.
+- `mozaic:control`: `control-seen`, `actions-known`; no tools.
+- `mozaic:deckard`: commands `open-daily`, `use-setup`; canvas gets a `[[preset]]` "Deckard"; the CLI gets `mozaic preset <extension> <preset>`.

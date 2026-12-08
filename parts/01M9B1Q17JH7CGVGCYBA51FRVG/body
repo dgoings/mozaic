@@ -1,0 +1,1 @@
+DS-5 names `move-sandbox` but its argument shape lands in the ds9 stack. C7 derives the box from the `ds9/<box>` provider id (DS-1) and shows the button only when catalog lists the request. Confirm the payload against the ds9 extension's WIT when C7 is built; if ds9 has not landed, ship without the button (it is hidden anyway).
