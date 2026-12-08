@@ -7,6 +7,7 @@ import { parseArgs } from "node:util"
 import { errorReply, forSandbox, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
 import { isCardId, namesCard } from "./cards.ts"
 import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
+import { ensureRuntime, type Install } from "./install.ts"
 import { eachLine } from "./lines.ts"
 import { Liveness, SILENT_AFTER } from "./liveness.ts"
 import { Log } from "./log.ts"
@@ -25,6 +26,7 @@ import {
   waitsFrom,
 } from "./rehome.ts"
 import { RING_BYTES, RING_FRAMES, Ring } from "./ring.ts"
+import { ADAPTER_COMMAND, adapterArgv, pinsHash, type RuntimeFiles, type Source } from "./runtime.ts"
 import {
   cloudFlag,
   listedBox,
@@ -37,6 +39,7 @@ import {
   savedState,
   sideFlag,
   uploadScript,
+  writeStatus,
 } from "./sandbox.ts"
 
 const FIRST_BACKOFF = 500
@@ -48,6 +51,9 @@ const LINK_FILES = ["holder.mjs", "attach.mjs"] as const
 const OWN = "mozaic-ds9-rehome-"
 const CLOSE_WITHIN = 1_500
 const MAX_WAITING = 4096
+const RUNTIME_POLL = 1000
+
+class Blocked extends Error {}
 
 const { values, positionals } = parseArgs({
   options: {
@@ -63,6 +69,11 @@ const { values, positionals } = parseArgs({
     acts: { type: "string", default: "0" },
     "mcp-idle": { type: "string" },
     "mcp-hold": { type: "string" },
+    runtime: { type: "boolean", default: false },
+    "runtime-node-url": { type: "string" },
+    "runtime-node-sha256": { type: "string" },
+    "runtime-registry": { type: "string" },
+    "runtime-poll": { type: "string" },
   },
   allowPositionals: true,
 })
@@ -78,10 +89,14 @@ if (!box || !values.state || !values.logs || positionals.length === 0 || !(silen
   )
   process.exit(64)
 }
+if (values.runtime && positionals[0] !== ADAPTER_COMMAND) {
+  process.stderr.write(`with --runtime the adapter argv starts with ${ADAPTER_COMMAND}\n`)
+  process.exit(64)
+}
 const state = values.state
 const waits = waitsFrom(values["rehome-waits"])
 const ds9 = values.ds9 ?? "ds9"
-const adapterArgv = positionals
+const adapterWords = positionals
 const terminal = process.env.MOZAIC_STREAM ?? process.env.MOZAIC_TERMINAL
 const key = terminal ? createHash("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex")
 const gen = randomBytes(8).toString("hex")
@@ -94,6 +109,18 @@ const hash = createHash("sha256")
   .digest("hex")
   .slice(0, 16)
 const link = sandboxLink(hash)
+const runtimeFiles: RuntimeFiles | null = values.runtime
+  ? {
+      packageJson: readFileSync(join(here, "runtime", "package.json"), "utf8"),
+      lockfile: readFileSync(join(here, "runtime", "package-lock.json"), "utf8"),
+    }
+  : null
+const runtimeHash = runtimeFiles ? pinsHash(runtimeFiles) : ""
+const runtimeSource: Source = {
+  nodeUrl: values["runtime-node-url"],
+  nodeSha256: values["runtime-node-sha256"],
+  registry: values["runtime-registry"],
+}
 
 const ring = new Ring()
 let sideNow: Side | null = null
@@ -428,6 +455,7 @@ function giveUp(reason: string): void {
     return
   }
   log.write(`giving up: ${reason}`)
+  for (const id of waiting) toMozaic(errorReply(JSON.parse(id), reason))
   process.stderr.write(`${reason}\n`)
   end(75)
 }
@@ -525,11 +553,40 @@ async function sideOf(): Promise<Side | null> {
   return listedSide(listed.stdout, box)
 }
 
+function installing(side: Side): Install | null {
+  if (!runtimeFiles) return null
+  return {
+    box,
+    side,
+    sbx: values.sbx ?? "sbx",
+    ds9,
+    hash: runtimeHash,
+    files: runtimeFiles,
+    source: runtimeSource,
+    poll: Number(values["runtime-poll"]) > 0 ? Number(values["runtime-poll"]) : RUNTIME_POLL,
+    ending: () => ending,
+    say: (preparing) => writeStatus(state, box, preparing),
+    log: (text) => log.write(text),
+  }
+}
+
+async function adapterFor(side: Side): Promise<string[] | string> {
+  const install = installing(side)
+  if (!install) return adapterWords
+  const ready = await ensureRuntime(install)
+  if ("retry" in ready) return ready.retry
+  if ("blocked" in ready) throw new Blocked(ready.blocked)
+  return adapterArgv(ready.dir, adapterWords.slice(1))
+}
+
 async function startHolder(side: Side): Promise<string | null> {
   const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash)
   const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script)
   if (prepared.code !== 0) return `couldn't put the link files in ${box} (exit ${prepared.code})`
-  const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapterArgv]
+  const adapter = await adapterFor(side)
+  if (ending) return "ending"
+  if (typeof adapter === "string") return adapter
+  const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapter]
   const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder])
   if (started.code !== 0) return `couldn't start Claude's holder in ${box} (exit ${started.code})`
   log.write(`started a holder in ${box}`)
@@ -568,7 +625,14 @@ async function needHolder(side: Side, stopped: boolean): Promise<void> {
     if (started.code !== 0) return failed(`ds9 couldn't start ${box} (exit ${started.code})`)
     log.write(`started ${box}`)
   }
-  const why = await startHolder(side)
+  let why: string | null
+  try {
+    why = await startHolder(side)
+  } catch (error) {
+    if (!(error instanceof Blocked)) throw error
+    if (ending) return
+    return giveUp(error.message)
+  }
   if (ending) return
   if (why) return failed(why)
   holderStarted = Date.now()
@@ -659,6 +723,7 @@ async function lostLink(attach: ChildProcessWithoutNullStreams, code: number | n
 function end(code: number): void {
   if (ending) return
   ending = true
+  if (runtimeFiles) writeStatus(state, box, null)
   clearTimeout(retry)
   liveness?.stop()
   dropCalls()

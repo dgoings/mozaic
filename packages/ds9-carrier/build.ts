@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { copyFileSync, mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 const root = resolve(import.meta.dir, "../..")
@@ -20,3 +20,8 @@ for (const entry of ["carrier", "holder", "attach"]) {
   )
   if (built.exitCode !== 0) process.exit(built.exitCode ?? 1)
 }
+
+const runtime = join(out, "runtime")
+mkdirSync(runtime, { recursive: true })
+for (const file of ["package.json", "package-lock.json"])
+  copyFileSync(join(root, "packages/ds9-carrier/runtime", file), join(runtime, file))

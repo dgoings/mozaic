@@ -14,7 +14,13 @@ it("keeps the committed carrier, holder and attach bundles current", { timeout: 
   try {
     const built = spawnSync("bun", [build, out], { cwd: repo, encoding: "utf8" })
     expect(built.status, built.stderr).toBe(0)
-    for (const name of ["carrier.mjs", "holder.mjs", "attach.mjs"]) {
+    for (const name of [
+      "carrier.mjs",
+      "holder.mjs",
+      "attach.mjs",
+      "runtime/package.json",
+      "runtime/package-lock.json",
+    ]) {
       expect(
         readFileSync(join(out, name), "utf8") === readFileSync(join(committed, name), "utf8"),
         `extensions/ds9/link/${name} is out of date; run UPDATE_GOLDEN=1 bun run test packages/ds9-carrier`,

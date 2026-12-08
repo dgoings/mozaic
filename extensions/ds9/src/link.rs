@@ -2,13 +2,21 @@ use std::path::Path;
 
 pub const CARRIER: &str = "carrier.mjs";
 
-pub const FILES: [(&str, &str); 3] = [
+pub const FILES: [(&str, &str); 5] = [
     (CARRIER, include_str!("../link/carrier.mjs")),
     ("holder.mjs", include_str!("../link/holder.mjs")),
     ("attach.mjs", include_str!("../link/attach.mjs")),
+    (
+        "runtime/package.json",
+        include_str!("../link/runtime/package.json"),
+    ),
+    (
+        "runtime/package-lock.json",
+        include_str!("../link/runtime/package-lock.json"),
+    ),
 ];
 
-const fn fnv(files: &[(&str, &str); 3]) -> u64 {
+const fn fnv(files: &[(&str, &str); 5]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut file = 0;
     while file < files.len() {
@@ -52,7 +60,7 @@ pub fn ensure(cache: &str, attempt: u64) -> Result<String, String> {
     }
     let parting = format!("{dir}.part-{attempt}");
     let part = Path::new(&parting);
-    let made = std::fs::create_dir_all(part).and_then(|()| {
+    let made = std::fs::create_dir_all(part.join("runtime")).and_then(|()| {
         FILES
             .iter()
             .try_for_each(|(name, text)| std::fs::write(part.join(name), text))

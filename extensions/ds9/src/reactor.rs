@@ -11,7 +11,7 @@ use mozaic_agent::{
     TurnFinished, TurnInterrupted, TurnStarted,
 };
 use mozaic_canvas::{Layout, SectionsArranged};
-use mozaic_reactor::{Command, Process, Restarted};
+use mozaic_reactor::{Command, FolderWatch, Process, Restarted};
 use mozaic_ui::{Does, Entry, Sent};
 use mozaic_wit_json::{Answer, Event, Request, WitResult};
 use mozaic_workspace::{AddPanel, Opened};
@@ -53,10 +53,12 @@ struct Shared {
     timer: Cell<bool>,
     open: Cell<bool>,
     node: Cell<bool>,
+    watching: Cell<bool>,
     offset: Cell<Option<i32>>,
     attempt: Cell<u64>,
     using: RefCell<HashMap<String, (String, bool)>>,
     offering: RefCell<HashSet<String>>,
+    preparing: RefCell<HashSet<String>>,
 }
 
 impl Shared {
@@ -253,6 +255,75 @@ fn changed(name: &str, state: ProviderState, detail: Option<String>, cause: Opti
 
 fn unavailable(name: &str, why: String, cause: Option<&str>) {
     changed(name, ProviderState::Unavailable, Some(why), cause);
+}
+
+fn statuses(data: &str) -> HashMap<String, String> {
+    let Ok(entries) = std::fs::read_dir(format!("{data}/boxes")) else {
+        return HashMap::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let name = boxes::status_owner(&file)?.to_owned();
+            let line = boxes::preparing_line(&std::fs::read_to_string(entry.path()).ok()?)?;
+            Some((name, line))
+        })
+        .collect()
+}
+
+fn apply_statuses(shared: &Shared, data: &str) {
+    let found = statuses(data);
+    for (name, line) in &found {
+        if status_of(&provider_id(name)).is_none() {
+            continue;
+        }
+        shared.preparing.borrow_mut().insert(name.clone());
+        changed(name, ProviderState::Preparing, Some(line.clone()), None);
+    }
+    let gone: Vec<String> = shared
+        .preparing
+        .borrow()
+        .iter()
+        .filter(|name| !found.contains_key(*name))
+        .cloned()
+        .collect();
+    for name in gone {
+        shared.preparing.borrow_mut().remove(&name);
+        if matches!(
+            status_of(&provider_id(&name)),
+            Some((ProviderState::Preparing, Some(_)))
+        ) {
+            changed(&name, ProviderState::Ready, None, None);
+        }
+    }
+}
+
+fn forget_status(shared: &Shared, name: &str) {
+    let Ok(data) = folder("MOZAIC_EXTENSION_DATA") else {
+        return;
+    };
+    drop(std::fs::remove_file(format!("{data}/boxes/{name}.status")));
+    apply_statuses(shared, &data);
+}
+
+fn watch_statuses(shared: &Rc<Shared>) {
+    if shared.watching.replace(true) {
+        return;
+    }
+    let Ok(data) = folder("MOZAIC_EXTENSION_DATA") else {
+        return;
+    };
+    for name in statuses(&data).into_keys() {
+        drop(std::fs::remove_file(format!("{data}/boxes/{name}.status")));
+    }
+    let watch = FolderWatch::start(&data);
+    let shared = Rc::clone(shared);
+    mozaic_reactor::spawn(async move {
+        while watch.changes().await.is_some() {
+            apply_statuses(&shared, &data);
+        }
+    });
 }
 
 fn mark_removed(sandboxes: &[Sandbox]) {
@@ -547,9 +618,10 @@ impl Ds9 {
     }
 
     fn left(&self, terminal: &str, cause: &str) -> Result<(), String> {
-        if self.shared.using.borrow_mut().remove(terminal).is_none() {
+        let Some((sandbox, _)) = self.shared.using.borrow_mut().remove(terminal) else {
             return Ok(());
-        }
+        };
+        forget_status(&self.shared, &sandbox);
         let fact = SandboxLeft {
             terminal: terminal.to_owned(),
         };
@@ -560,6 +632,7 @@ impl Ds9 {
 impl Restarted for Ds9 {
     fn restarted(&mut self, _reason: &str) -> Result<(), String> {
         self.seed();
+        watch_statuses(&self.shared);
         let sections = mozaic_reactor::query(POOL, &Layout {})
             .ok()
             .and_then(|layout| layout.sections);
@@ -639,6 +712,7 @@ impl Reactor for Ds9 {
         let Some(name) = sandbox_of(&event.payload.provider) else {
             return Ok(());
         };
+        forget_status(&self.shared, name);
         let fact = SandboxFailed {
             sandbox: name.to_owned(),
             terminal: event.stream.clone(),

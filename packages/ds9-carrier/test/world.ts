@@ -79,16 +79,19 @@ export class World {
     rmSync(join(this.sandboxes, BOX, "local", "broken"), { force: true })
   }
 
-  carrier(terminal: string, more: string[] = [], adapter: string[] = []): Carrier {
+  carrier(
+    terminal: string,
+    more: string[] = [],
+    adapter: string[] = [],
+    command: string[] = ["node", join(fakes, "adapter.mjs"), ...adapter],
+  ): Carrier {
     const args = [
       carrierBundle,
       ...["--box", BOX, "--state", this.state, "--logs", this.logs],
       ...["--sbx", join(this.root, "bin", "sbx"), "--ds9", join(this.root, "bin", "ds9"), "--idle", "1"],
       ...more,
       "--",
-      "node",
-      join(fakes, "adapter.mjs"),
-      ...adapter,
+      ...command,
     ]
     const carrier = new Carrier(spawn("node", args, { env: { ...process.env, MOZAIC_TERMINAL: terminal } }))
     this.carriers.push(carrier)
