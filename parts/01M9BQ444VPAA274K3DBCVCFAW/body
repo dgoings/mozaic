@@ -1,0 +1,1 @@
+The held-records lint has no way to suppress it. A story that fixes a flat fact shape must be checked against it: the story's schedule-fired clashed with next-due and a fire record.

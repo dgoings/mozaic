@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/bin/mozaic/lint.rs:164"],"kind":"tooling","title":"mozaic lint rejects a fact that repeats every field of another record"}}
