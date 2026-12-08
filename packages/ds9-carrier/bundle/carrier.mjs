@@ -1,5 +1,5 @@
 // packages/ds9-carrier/src/carrier.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
@@ -30,14 +30,14 @@ function summary(m, bytes) {
   return `${m.error === undefined ? "reply" : "error"}${id}, ${bytes} bytes`;
 }
 var errorReply = (id, text) => JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: text } });
-function forSandbox(m) {
+function forSandbox(m, servers = () => []) {
   if (typeof m.method !== "string" || !starts.has(m.method))
     return false;
   const params = m.params;
   if (typeof params !== "object" || params === null)
     return false;
   const fields = params;
-  fields.mcpServers = [];
+  fields.mcpServers = servers(fields.mcpServers);
   const cwd = fields.cwd;
   if (typeof cwd !== "string" || !(cwd === SANDBOX_HOME || cwd.startsWith(`${SANDBOX_HOME}/`)))
     fields.cwd = SANDBOX_WORKSPACE;
@@ -61,6 +61,7 @@ var shapes = {
   "mcp-close": { id: "string" }
 };
 var carrierHello = { key: "string", gen: "string", from: "number" };
+var mcpHello = { key: "string", server: "string" };
 var holderHello = { holder: "string", gen: "string", got: "number", first: "number" };
 var fits = (value, kind) => {
   if (kind === "string")
@@ -74,7 +75,11 @@ var numbered = (frame) => ["n", "seq"].every((name) => frame[name] === undefined
 var shapeOf = (frame) => {
   if (frame.ch !== "hello")
     return typeof frame.ch === "string" ? shapes[frame.ch] : undefined;
-  return frame.role === "carrier" ? carrierHello : frame.role === undefined ? holderHello : undefined;
+  if (frame.role === "carrier")
+    return carrierHello;
+  if (frame.role === "mcp")
+    return mcpHello;
+  return frame.role === undefined ? holderHello : undefined;
 };
 function parsed(line, note = () => {}) {
   if (line.length > MAX_LINE) {
@@ -259,6 +264,373 @@ var sizeOf = (path) => {
   }
 };
 
+// packages/ds9-carrier/src/mcp.ts
+import { spawn } from "node:child_process";
+
+// packages/ds9-carrier/src/policy.ts
+var FREE_READS = "catalog_installed,catalog_about";
+var READS_SERVER = "mozaic";
+var OFFERED_SERVERS = new Set([READS_SERVER]);
+var NEVER_FREE = /^(memory|todo|agenda)_/;
+var NEVER = new Set(["mozaic_change_setting", "mozaic_apply_preset"]);
+var PASSED = new Set(["initialize", "ping", "tools/list"]);
+var NOTICES = new Set(["notifications/initialized", "notifications/cancelled"]);
+var SANDBOX_INSTRUCTIONS = "You are running in a sandbox, away from the person's Mac. Mozaic, the terminal app they use there, lends you a few of its tools over the sandbox's link. When they ask what Mozaic or one of its extensions does, look it up with these tools rather than answering from memory: a name like git or terminal may mean Mozaic's extension rather than the program. The files you change and the commands you run are in the sandbox, not on the Mac.";
+var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+function freeReads(list = FREE_READS) {
+  const names = list.split(",").map((name) => name.trim()).filter((name) => name && !NEVER_FREE.test(name) && !NEVER.has(name));
+  return new Set(names);
+}
+var refusal = (name) => `Mozaic doesn't offer ${name.slice(0, 80)} to a sandbox.`;
+function judged(m, free) {
+  const method = typeof m.method === "string" ? m.method : null;
+  const isCall = method !== null && m.id !== undefined && m.id !== null;
+  if (!method)
+    return { kind: "drop" };
+  if (!isCall)
+    return NOTICES.has(method) ? { kind: "pass" } : { kind: "drop" };
+  if (PASSED.has(method))
+    return { kind: "pass" };
+  if (method === "tools/call") {
+    const name = fields(m.params)?.name;
+    if (typeof name !== "string")
+      return { kind: "answer", error: "Which tool?" };
+    return free.has(name) ? { kind: "call", name } : { kind: "answer", error: refusal(name) };
+  }
+  if (method === "resources/list")
+    return { kind: "answer", result: { resources: [] } };
+  if (method === "resources/templates/list")
+    return { kind: "answer", result: { resourceTemplates: [] } };
+  if (method === "resources/read")
+    return { kind: "answer", error: "Mozaic's records don't reach a sandbox." };
+  return { kind: "answer", error: `Mozaic doesn't offer ${method.slice(0, 80)} to a sandbox.` };
+}
+function initializedFor(result) {
+  const capabilities = fields(result.capabilities);
+  const shaped = {
+    protocolVersion: result.protocolVersion,
+    capabilities: capabilities?.tools === undefined ? {} : { tools: capabilities.tools },
+    instructions: SANDBOX_INSTRUCTIONS
+  };
+  if (result.serverInfo !== undefined)
+    shaped.serverInfo = result.serverInfo;
+  return shaped;
+}
+function listedFor(result, free) {
+  const tools = Array.isArray(result.tools) ? result.tools : [];
+  const shaped = { tools: tools.filter((tool) => free.has(String(fields(tool)?.name))) };
+  if (typeof result.nextCursor === "string")
+    shaped.nextCursor = result.nextCursor;
+  return shaped;
+}
+function shaped(asked, reply, free) {
+  const result = fields(reply.result);
+  if (!result)
+    return reply;
+  if (asked === "initialize")
+    return { ...reply, result: initializedFor(result) };
+  if (asked === "tools/list")
+    return { ...reply, result: listedFor(result, free) };
+  return reply;
+}
+
+// packages/ds9-carrier/src/mcp.ts
+var MCP_IDLE = 300000;
+var MCP_HOLD = 60000;
+var MAX_CHANNELS = 16;
+var MAX_PENDING = 1024;
+var MAX_QUEUED = 256;
+var MAX_HELD = 64;
+var WRITE_CAP = 16 * 1024 * 1024;
+var OWN = "mozaic-ds9-mcp-";
+var fields2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var shim = (link, key, name) => ({
+  name,
+  command: "node",
+  args: [`${link}/attach.mjs`, "mcp", key, name],
+  env: []
+});
+function givenFrom(server) {
+  if (typeof server.command !== "string")
+    return null;
+  const args = Array.isArray(server.args) ? server.args.filter((arg) => typeof arg === "string") : [];
+  const env = {};
+  for (const pair of Array.isArray(server.env) ? server.env : []) {
+    const named = fields2(pair);
+    if (named && typeof named.name === "string" && typeof named.value === "string")
+      env[named.name] = named.value;
+  }
+  return { command: server.command, args, env };
+}
+
+class Reach {
+  #options;
+  #idleMs;
+  #holdMs;
+  #link;
+  #key;
+  #given = new Map;
+  #shims = [];
+  #channels = new Map;
+  #held = [];
+  #count = 0;
+  constructor(link, key, options) {
+    this.#link = link;
+    this.#key = key;
+    this.#options = options;
+    this.#idleMs = options.idleMs ?? MCP_IDLE;
+    this.#holdMs = options.holdMs ?? MCP_HOLD;
+  }
+  get shims() {
+    return this.#shims;
+  }
+  rewrite(servers) {
+    this.#given = new Map;
+    for (const server of Array.isArray(servers) ? servers : []) {
+      const named = fields2(server);
+      const name = named?.name;
+      if (!named || typeof name !== "string" || !OFFERED_SERVERS.has(name))
+        continue;
+      const given = givenFrom(named);
+      if (given)
+        this.#given.set(name, given);
+    }
+    this.#shims = [...this.#given.keys()].map((name) => shim(this.#link, this.#key, name));
+    return this.#shims;
+  }
+  open(id, server) {
+    if (this.#channels.has(id))
+      return;
+    const given = this.#given.get(server);
+    if (!given || this.#channels.size >= MAX_CHANNELS) {
+      this.#options.log(`refused a tool channel to ${server.slice(0, 40)}`);
+      this.#options.send({ ch: "mcp-close", id });
+      return;
+    }
+    const channel = {
+      id,
+      server,
+      given,
+      child: null,
+      init: null,
+      pending: new Map,
+      own: null,
+      queue: [],
+      idle: undefined
+    };
+    this.#channels.set(id, channel);
+    this.#options.log(`a tool channel opened for ${server}`);
+    this.#start(channel);
+  }
+  line(id, text) {
+    const channel = this.#channels.get(id);
+    if (!channel) {
+      this.#options.send({ ch: "mcp-close", id });
+      return;
+    }
+    const m = message(text);
+    if (!m || isReply(m))
+      return;
+    const verdict = judged(m, this.#options.free);
+    if (verdict.kind === "drop")
+      return;
+    if (verdict.kind === "answer") {
+      this.#options.log(`refused the sandbox's ${summary(m, text.length)}`);
+      if (verdict.error !== undefined)
+        this.#answer(channel, errorReply(m.id, verdict.error));
+      else
+        this.#answer(channel, JSON.stringify({ jsonrpc: "2.0", id: m.id, result: verdict.result }));
+      return;
+    }
+    if (verdict.kind === "call" && !this.#options.started()) {
+      this.#hold(channel, m, text);
+      return;
+    }
+    if (m.method === "initialize")
+      channel.init = m.params;
+    this.#forward(channel, m, text);
+  }
+  closed(id) {
+    const channel = this.#channels.get(id);
+    if (!channel)
+      return;
+    this.#channels.delete(id);
+    this.#stopServer(channel, "its shim closed");
+    this.#held = this.#held.filter((held) => {
+      if (held.channel !== id)
+        return true;
+      clearTimeout(held.timer);
+      return false;
+    });
+  }
+  sessionKnown() {
+    if (this.#held.length === 0)
+      return;
+    const held = this.#held;
+    this.#held = [];
+    this.#options.log(`the session started; passing ${held.length} held call(s)`);
+    for (const call of held) {
+      clearTimeout(call.timer);
+      const channel = this.#channels.get(call.channel);
+      if (channel)
+        this.#forward(channel, call.m, call.text);
+    }
+  }
+  stop() {
+    for (const held of this.#held)
+      clearTimeout(held.timer);
+    this.#held = [];
+    for (const channel of this.#channels.values())
+      this.#stopServer(channel, "the carrier is done with it");
+    this.#channels.clear();
+  }
+  #hold(channel, m, text) {
+    if (this.#held.length >= MAX_HELD) {
+      this.#answer(channel, errorReply(m.id, "Too many of Mozaic's tools are waiting for the session to start."));
+      return;
+    }
+    this.#options.log(`holding ${summary(m, text.length)} until the session starts`);
+    const timer = setTimeout(() => {
+      this.#held = this.#held.filter((held) => held.timer !== timer);
+      this.#options.log(`refused ${summary(m, text.length)}: the session didn't start`);
+      const seconds = Math.round(this.#holdMs / 1000);
+      this.#answer(channel, errorReply(m.id, `Mozaic's tools wait for the session to start, and it didn't within ${seconds} s.`));
+    }, this.#holdMs);
+    this.#held.push({ channel: channel.id, m, text, timer });
+  }
+  #forward(channel, m, text) {
+    if (isRequest(m)) {
+      if (channel.pending.size >= MAX_PENDING) {
+        this.#answer(channel, errorReply(m.id, "Too many calls to Mozaic's tools are waiting."));
+        return;
+      }
+      channel.pending.set(idKey(m.id), { method: String(m.method) });
+      if (m.method === "tools/call")
+        this.#options.log(`passing ${summary(m, text.length)}`);
+    }
+    if (!channel.child && !isRequest(m))
+      return;
+    if (!channel.child)
+      this.#start(channel, m.method !== "initialize");
+    this.#touch(channel);
+    if (channel.own !== null) {
+      if (channel.queue.length >= MAX_QUEUED) {
+        if (isRequest(m))
+          this.#fail(channel, m.id, "Too many calls to Mozaic's tools are waiting.");
+        return;
+      }
+      channel.queue.push(text);
+      return;
+    }
+    this.#write(channel, text);
+  }
+  #write(channel, text) {
+    const stdin = channel.child?.stdin;
+    if (!stdin || stdin.destroyed)
+      return;
+    if (stdin.writableLength > WRITE_CAP) {
+      this.#stopServer(channel, "it isn't reading what's written to it");
+      return;
+    }
+    stdin.write(`${text}
+`);
+  }
+  #start(channel, handshake = false) {
+    const { command, args, env } = channel.given;
+    const child = spawn(command, args, {
+      env: { ...process.env, ...env, MOZAIC_MCP_INSTRUCTIONS: SANDBOX_INSTRUCTIONS },
+      stdio: ["pipe", "pipe", "ignore"]
+    });
+    channel.child = child;
+    channel.own = null;
+    this.#options.log(`started the ${channel.server} tool server, pid ${child.pid ?? "none"}`);
+    child.stdin?.on("error", () => {});
+    if (child.stdout)
+      eachLine(child.stdout, MAX_LINE, {
+        line: (line) => {
+          if (channel.child === child)
+            this.#fromServer(channel, line);
+        },
+        oversize: (bytes) => this.#options.log(`dropped a tool server line of ${bytes} bytes, over the 8 MB limit`)
+      });
+    const gone = (how) => {
+      if (channel.child !== child)
+        return;
+      this.#serverGone(channel, how);
+    };
+    child.on("error", (error) => {
+      if (child.pid === undefined)
+        gone(`didn't start: ${error.message}`);
+    });
+    child.on("exit", (code, signal) => gone(`exited ${code ?? signal}`));
+    if (handshake && channel.init !== null) {
+      this.#count += 1;
+      channel.own = idKey(`${OWN}${this.#count}`);
+      this.#write(channel, JSON.stringify({ jsonrpc: "2.0", id: `${OWN}${this.#count}`, method: "initialize", params: channel.init }));
+    }
+  }
+  #fromServer(channel, line) {
+    const m = message(line);
+    if (!m || !isReply(m))
+      return;
+    const key = idKey(m.id);
+    if (key === channel.own) {
+      channel.own = null;
+      if (m.error !== undefined) {
+        this.#stopServer(channel, "it didn't start again");
+        return;
+      }
+      this.#write(channel, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+      const queued = channel.queue;
+      channel.queue = [];
+      for (const text of queued)
+        this.#write(channel, text);
+      return;
+    }
+    const asked = channel.pending.get(key);
+    if (!asked)
+      return;
+    channel.pending.delete(key);
+    this.#touch(channel);
+    const text = JSON.stringify(shaped(asked.method, m, this.#options.free));
+    if (!this.#options.send({ ch: "mcp", id: channel.id, line: text })) {
+      this.#options.log(`an answer of ${text.length} bytes is too large for the link`);
+      this.#answer(channel, errorReply(m.id, "That answer is too large to send to the sandbox."));
+    }
+  }
+  #answer(channel, text) {
+    this.#options.send({ ch: "mcp", id: channel.id, line: text });
+  }
+  #fail(channel, id, why) {
+    channel.pending.delete(idKey(id));
+    this.#answer(channel, errorReply(id, why));
+  }
+  #touch(channel) {
+    clearTimeout(channel.idle);
+    channel.idle = setTimeout(() => this.#stopServer(channel, `after ${Math.round(this.#idleMs / 1000)} s without a call`), this.#idleMs);
+  }
+  #serverGone(channel, how) {
+    this.#options.log(`the ${channel.server} tool server ${how}`);
+    channel.child = null;
+    channel.own = null;
+    clearTimeout(channel.idle);
+    const waiting = [...channel.pending.keys()];
+    for (const key of waiting)
+      this.#fail(channel, JSON.parse(key), "Mozaic's tools stopped. Try again.");
+    channel.queue = [];
+  }
+  #stopServer(channel, why) {
+    const child = channel.child;
+    clearTimeout(channel.idle);
+    if (!child)
+      return;
+    this.#options.log(`stopped the ${channel.server} tool server ${why}`);
+    this.#serverGone(channel, "was stopped");
+    child.kill("SIGTERM");
+    setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+  }
+}
+
 // packages/ds9-carrier/src/places.ts
 var NO_HOLDER = 3;
 var linkIn = (home, hash) => `${home}/.mozaic/ds9/link/${hash}`;
@@ -273,9 +645,9 @@ var RESTING = new Set(["moving", "unclear"]);
 var MAX_OPTIONS = 64;
 var MAX_ASKS = 1024;
 var cutTurn = (box) => `${box} stopped while Claude was working. Its files and conversation are kept.`;
-var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var fields3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 var child = (parent, name) => {
-  const found = fields(parent[name]);
+  const found = fields3(parent[name]);
   if (found)
     return found;
   const made = {};
@@ -294,8 +666,8 @@ function waitsFrom(text) {
   return waits.length > 0 && waits.every((wait) => wait >= 0) ? waits : REHOME_WAITS;
 }
 function canResume(initialized) {
-  const caps = fields(fields(initialized.result)?.agentCapabilities);
-  if (fields(caps?.sessionCapabilities)?.resume != null)
+  const caps = fields3(fields3(initialized.result)?.agentCapabilities);
+  if (fields3(caps?.sessionCapabilities)?.resume != null)
     return "resume";
   return caps?.loadSession === true ? "load" : null;
 }
@@ -311,7 +683,7 @@ class Session {
   #asks = new Set;
   #oldAsks = new Set;
   fromMozaic(m) {
-    const params = fields(m.params);
+    const params = fields3(m.params);
     if (isReply(m)) {
       this.#asks.delete(idKey(m.id));
       return;
@@ -352,7 +724,7 @@ class Session {
     if (this.#starts.has(id)) {
       const named = this.#starts.get(id) ?? null;
       this.#starts.delete(id);
-      const result = fields(m.result);
+      const result = fields3(m.result);
       if (result && typeof result.sessionId === "string")
         this.sessionId = result.sessionId;
       else if (result && named)
@@ -360,7 +732,7 @@ class Session {
     }
     if (!this.#inits.delete(id))
       return false;
-    const result = fields(m.result);
+    const result = fields3(m.result);
     if (!result)
       return false;
     child(child(result, "agentCapabilities"), "sessionCapabilities").close = {};
@@ -376,10 +748,10 @@ class Session {
     this.#inits.clear();
     this.#starts.clear();
   }
-  resumeCall(how) {
+  resumeCall(how, mcpServers = []) {
     if (!this.sessionId)
       return null;
-    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers: [] } };
+    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers } };
   }
   replays() {
     const sessionId = this.sessionId;
@@ -463,7 +835,7 @@ class Ring {
 }
 
 // packages/ds9-carrier/src/sandbox.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -478,7 +850,7 @@ var sideFlag = (side) => `--${side}`;
 var isSide = (value) => value === "local" || value === "cloud";
 function run(command, args, input) {
   return new Promise((done) => {
-    const child = spawn(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn2(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
@@ -549,10 +921,10 @@ mv "$d/${name}.part" "$d/${name}"`;
 var FIRST_BACKOFF = 500;
 var LAST_BACKOFF = 1e4;
 var ACK_EVERY = 200;
-var WRITE_CAP = 16 * 1024 * 1024;
+var WRITE_CAP2 = 16 * 1024 * 1024;
 var STDERR_TAIL = 4096;
 var LINK_FILES = ["holder.mjs", "attach.mjs"];
-var OWN = "mozaic-ds9-rehome-";
+var OWN2 = "mozaic-ds9-rehome-";
 var CLOSE_WITHIN = 1500;
 var MAX_WAITING = 4096;
 var { values, positionals } = parseArgs({
@@ -564,14 +936,21 @@ var { values, positionals } = parseArgs({
     ds9: { type: "string", default: "ds9" },
     idle: { type: "string", default: "30" },
     "silent-after": { type: "string" },
-    "rehome-waits": { type: "string" }
+    "rehome-waits": { type: "string" },
+    reads: { type: "string", default: FREE_READS },
+    "mcp-idle": { type: "string" },
+    "mcp-hold": { type: "string" }
   },
   allowPositionals: true
 });
 var box = values.box ?? "";
 var silentAfter = values["silent-after"] ? Number(values["silent-after"]) * 1000 : SILENT_AFTER;
+var seconds2 = (text, fallback) => {
+  const value = Number(text) * 1000;
+  return text && value > 0 ? value : fallback;
+};
 if (!box || !values.state || !values.logs || positionals.length === 0 || !(silentAfter > 0)) {
-  process.stderr.write(`usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> -- <adapter argv>
+  process.stderr.write(`usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> -- <adapter argv>
 `);
   process.exit(64);
 }
@@ -588,6 +967,14 @@ var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync2
 var hash = createHash("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
 var link = sandboxLink(hash);
 var ring = new Ring;
+var reach = new Reach(link, key, {
+  free: freeReads(values.reads),
+  send: toShim,
+  log: (text) => log.write(text),
+  started: () => session.sessionId !== null,
+  idleMs: seconds2(values["mcp-idle"], MCP_IDLE),
+  holdMs: seconds2(values["mcp-hold"], MCP_HOLD)
+});
 var prompts = new Set;
 var answeredHere = new Set;
 var child2 = null;
@@ -626,7 +1013,7 @@ function write(text) {
   const to = child2;
   if (!to || to.stdin.destroyed)
     return;
-  if (to.stdin.writableLength > WRITE_CAP) {
+  if (to.stdin.writableLength > WRITE_CAP2) {
     replace("the link isn't taking what's written to it");
     return;
   }
@@ -636,13 +1023,22 @@ function write(text) {
 function control(frame) {
   write(encoded(frame));
 }
-function send(text) {
+function sendFrame(frame) {
   const before = ring.dropped;
-  const frame = ring.add((n) => encoded({ ch: "acp", n, line: text }));
+  const text = ring.add((n) => encoded({ ...frame, n }));
   if (ring.dropped > before)
     log.write(`dropped ${ring.dropped - before} unsent frames to stay within the buffer`);
   if (linked)
-    write(frame);
+    write(text);
+}
+function send(text) {
+  sendFrame({ ch: "acp", line: text });
+}
+function toShim(frame) {
+  if (Buffer.byteLength(encoded({ ...frame, n: ring.next })) > MAX_LINE)
+    return false;
+  sendFrame(frame);
+  return true;
 }
 var heldFull = () => held.length >= RING_FRAMES || heldBytes >= RING_BYTES;
 function hold(lines) {
@@ -658,7 +1054,7 @@ function sendAck() {
 function fromMozaic(line) {
   const m = message(line);
   let text = line;
-  if (m && forSandbox(m))
+  if (m && forSandbox(m, (given) => reach.rewrite(given)))
     text = JSON.stringify(m);
   if (m && isRequest(m))
     log.write(`from Mozaic: ${summary(m, text.length)}`);
@@ -702,9 +1098,9 @@ function fromMozaic(line) {
   held.push(text);
   heldBytes += Buffer.byteLength(text);
 }
-function fromHolderAcp(seq, line) {
+function accepted(seq) {
   if (seq === undefined || seq < received)
-    return;
+    return false;
   if (seq > received) {
     log.write(`holder frames ${received} to ${seq - 1} never came`);
     failPrompts();
@@ -712,6 +1108,9 @@ function fromHolderAcp(seq, line) {
   received = seq + 1;
   if (received - acked >= ACK_EVERY)
     sendAck();
+  return true;
+}
+function fromHolderAcp(line) {
   const m = message(line);
   if (m && isReply(m)) {
     const id = idKey(m.id);
@@ -733,6 +1132,8 @@ function fromHolderAcp(seq, line) {
     return;
   }
   const text = m && session.fromAdapter(m) ? JSON.stringify(m) : line;
+  if (session.sessionId)
+    reach.sessionKnown();
   if (m && (isRequest(m) || isReply(m)))
     log.write(`to Mozaic: ${summary(m, text.length)}`);
   toMozaic(text);
@@ -757,7 +1158,7 @@ function noteHolderLost() {
 }
 function call(method, params) {
   callCount += 1;
-  const id = `${OWN}${callCount}`;
+  const id = `${OWN2}${callCount}`;
   const key = idKey(id);
   return new Promise((done, fail) => {
     const limit = setTimeout(() => {
@@ -791,7 +1192,7 @@ function stillQueued() {
     const before = (frame.n ?? 0) < since;
     if (before && !(m && isRequest(m) && waiting.has(idKey(m.id))))
       continue;
-    if (m && isRequest(m) && typeof m.id === "string" && m.id.startsWith(OWN))
+    if (m && isRequest(m) && typeof m.id === "string" && m.id.startsWith(OWN2))
       continue;
     if (m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)))
       continue;
@@ -809,6 +1210,7 @@ function rehomed(token) {
     failPrompts(cutTurn(box), "losing the holder");
   lostHolder = false;
   session.retire();
+  reach.stop();
   answeredHere.clear();
   dropCalls();
   hold([...stillQueued(), ...held]);
@@ -869,7 +1271,7 @@ function unpark() {
 }
 async function resume(initialized) {
   const how = canResume(initialized);
-  const resuming = how ? session.resumeCall(how) : null;
+  const resuming = how ? session.resumeCall(how, reach.shims) : null;
   if (!how || !resuming)
     throw new Error("its agent can't resume a conversation");
   loading = how === "load";
@@ -942,7 +1344,13 @@ function fromHolder(frame) {
   if (!linked)
     return;
   if (frame.ch === "acp") {
-    fromHolderAcp(frame.seq, frame.line);
+    if (accepted(frame.seq))
+      fromHolderAcp(frame.line);
+    return;
+  }
+  if (frame.ch === "mcp-open" || frame.ch === "mcp" || frame.ch === "mcp-close") {
+    if (accepted(frame.seq))
+      fromTool(frame);
     return;
   }
   if (frame.ch === "gap") {
@@ -966,6 +1374,14 @@ function fromHolder(frame) {
     sendAck();
     end(frame.code ?? 1);
   }
+}
+function fromTool(frame) {
+  if (frame.ch === "mcp-open")
+    reach.open(frame.id, frame.server);
+  if (frame.ch === "mcp")
+    reach.line(frame.id, frame.line);
+  if (frame.ch === "mcp-close")
+    reach.closed(frame.id);
 }
 function replace(why) {
   const old = child2;
@@ -1056,7 +1472,7 @@ async function connect() {
     return;
   if (!side)
     return failed(`can't tell where ${box} is`);
-  const attach = spawn2(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
+  const attach = spawn3(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
     env: outside(),
     stdio: ["pipe", "pipe", "pipe"]
   });
@@ -1135,6 +1551,7 @@ function end(code) {
   clearTimeout(retry);
   liveness?.stop();
   dropCalls();
+  reach.stop();
   const last = child2;
   log.write(`exiting ${code}`);
   setTimeout(() => {
@@ -1149,6 +1566,9 @@ eachLine(process.stdin, MAX_LINE, {
 });
 process.on("SIGTERM", () => end(0));
 process.on("SIGINT", () => end(0));
-process.on("exit", () => child2?.kill("SIGTERM"));
+process.on("exit", () => {
+  child2?.kill("SIGTERM");
+  reach.stop();
+});
 log.write(`starting for ${box}, link ${hash}, generation ${gen}`);
 connect();

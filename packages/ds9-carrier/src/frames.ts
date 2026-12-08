@@ -4,6 +4,7 @@ export const MAX_LINE = 8 * 1024 * 1024
 type Numbered = { n?: number; seq?: number }
 
 export type CarrierHello = { v: 2; ch: "hello"; role: "carrier"; key: string; gen: string; from: number }
+export type McpHello = { v: 2; ch: "hello"; role: "mcp"; key: string; server: string }
 export type HolderHello = {
   v: 2
   ch: "hello"
@@ -16,6 +17,7 @@ export type HolderHello = {
 
 export type Frame =
   | CarrierHello
+  | McpHello
   | HolderHello
   | ({ v: 2; ch: "acp"; line: string } & Numbered)
   | { v: 2; ch: "ping"; t: number }
@@ -46,6 +48,7 @@ const shapes: Record<string, Fields> = {
 }
 
 const carrierHello: Fields = { key: "string", gen: "string", from: "number" }
+const mcpHello: Fields = { key: "string", server: "string" }
 const holderHello: Fields = { holder: "string", gen: "string", got: "number", first: "number" }
 
 const fits = (value: unknown, kind: Fields[string]): boolean => {
@@ -62,7 +65,9 @@ const numbered = (frame: Record<string, unknown>): boolean =>
 
 const shapeOf = (frame: Record<string, unknown>): Fields | undefined => {
   if (frame.ch !== "hello") return typeof frame.ch === "string" ? shapes[frame.ch] : undefined
-  return frame.role === "carrier" ? carrierHello : frame.role === undefined ? holderHello : undefined
+  if (frame.role === "carrier") return carrierHello
+  if (frame.role === "mcp") return mcpHello
+  return frame.role === undefined ? holderHello : undefined
 }
 
 export function parsed(line: string, note: (why: string) => void = () => {}): Frame | null {

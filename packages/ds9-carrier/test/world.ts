@@ -7,7 +7,7 @@ import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url))
-const fakes = join(repo, "fixtures", "ds9")
+export const fakes = join(repo, "fixtures", "ds9")
 const carrierBundle = join(repo, "packages", "ds9-carrier", "bundle", "carrier.mjs")
 export const BOX = "box1"
 
@@ -56,6 +56,11 @@ export class World {
       )
       chmodSync(wrapper, 0o755)
     }
+  }
+
+  macLog(name: string): string {
+    const file = join(this.root, `${name}.mcp.log`)
+    return existsSync(file) ? readFileSync(file, "utf8") : ""
   }
 
   saveSide(side: string): void {

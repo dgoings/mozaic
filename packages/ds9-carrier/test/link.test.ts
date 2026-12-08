@@ -15,7 +15,9 @@ describe.concurrent("the link through the fakes", () => {
         await carrier.pid()
         const started = await carrier.request("session/new", {
           cwd: "/Users/someone/project",
-          mcpServers: [{ name: "mozaic", command: "/Applications/Mozaic.app/mozaic", args: ["mcp"], env: [] }],
+          mcpServers: [
+            { name: "mozaic-act", command: "/Applications/Mozaic.app/mozaic", args: ["mcp", "acts"], env: [] },
+          ],
         })
         expect(started.result?._meta).toEqual({ cwd: "/home/agent/workspace", mcpServers: [] })
         const turn = carrier.request("session/prompt", {

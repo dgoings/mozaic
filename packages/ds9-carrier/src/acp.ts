@@ -36,12 +36,12 @@ export function summary(m: Message | null, bytes: number): string {
 export const errorReply = (id: unknown, text: string): string =>
   JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: text } })
 
-export function forSandbox(m: Message): boolean {
+export function forSandbox(m: Message, servers: (given: unknown) => unknown[] = () => []): boolean {
   if (typeof m.method !== "string" || !starts.has(m.method)) return false
   const params = m.params
   if (typeof params !== "object" || params === null) return false
   const fields = params as Record<string, unknown>
-  fields.mcpServers = []
+  fields.mcpServers = servers(fields.mcpServers)
   const cwd = fields.cwd
   if (typeof cwd !== "string" || !(cwd === SANDBOX_HOME || cwd.startsWith(`${SANDBOX_HOME}/`)))
     fields.cwd = SANDBOX_WORKSPACE

@@ -45,6 +45,7 @@ var shapes = {
   "mcp-close": { id: "string" }
 };
 var carrierHello = { key: "string", gen: "string", from: "number" };
+var mcpHello = { key: "string", server: "string" };
 var holderHello = { holder: "string", gen: "string", got: "number", first: "number" };
 var fits = (value, kind) => {
   if (kind === "string")
@@ -58,7 +59,11 @@ var numbered = (frame) => ["n", "seq"].every((name) => frame[name] === undefined
 var shapeOf = (frame) => {
   if (frame.ch !== "hello")
     return typeof frame.ch === "string" ? shapes[frame.ch] : undefined;
-  return frame.role === "carrier" ? carrierHello : frame.role === undefined ? holderHello : undefined;
+  if (frame.role === "carrier")
+    return carrierHello;
+  if (frame.role === "mcp")
+    return mcpHello;
+  return frame.role === undefined ? holderHello : undefined;
 };
 function parsed(line, note = () => {}) {
   if (line.length > MAX_LINE) {
@@ -325,6 +330,7 @@ var CARRIER_SILENT_AFTER = 45000;
 var HELLO_WITHIN = 1e4;
 var KILL_AFTER = 3000;
 var WRITE_CAP = 16 * 1024 * 1024;
+var MAX_SHIMS = 16;
 var { values, positionals } = parseArgs({
   options: { idle: { type: "string", default: "30" } },
   allowPositionals: true
@@ -352,6 +358,8 @@ var idle;
 var adapter = null;
 var exitSeq = null;
 var finishing = false;
+var shims = new Map;
+var shimCount = 0;
 function send(socket, text) {
   if (socket.destroyed)
     return;
@@ -415,11 +423,46 @@ function stopAdapter() {
     child.kill("SIGTERM");
   });
 }
+function openShim(socket, server) {
+  if (shims.size >= MAX_SHIMS) {
+    log.write(`refused a tool channel: ${shims.size} are open`);
+    socket.destroy();
+    return null;
+  }
+  shimCount += 1;
+  const id = `${instance.slice(0, 8)}-${shimCount}`;
+  shims.set(id, socket);
+  log.write(`a tool channel ${id} opened for ${server.slice(0, 40)}`);
+  push({ ch: "mcp-open", id, server });
+  socket.on("close", () => {
+    if (!shims.delete(id))
+      return;
+    log.write(`the tool channel ${id} closed`);
+    push({ ch: "mcp-close", id });
+  });
+  return id;
+}
+function fromShim(id, line) {
+  if (!shims.has(id))
+    return;
+  if (Buffer.byteLength(encoded({ ch: "mcp", seq: ring.next, id, line })) > MAX_LINE) {
+    log.write(`dropped a tool line of ${line.length} bytes, over the 8 MB limit`);
+    return;
+  }
+  push({ ch: "mcp", id, line });
+}
+function closeShims() {
+  const open = [...shims.values()];
+  shims.clear();
+  for (const socket of open)
+    socket.destroy();
+}
 async function finish(why) {
   if (finishing)
     return;
   finishing = true;
   log.write(`ending: ${why}`);
+  closeShims();
   liveness?.stop();
   clearTimeout(idle);
   server.close();
@@ -439,6 +482,7 @@ async function attach(socket, hello) {
   clearTimeout(idle);
   if (gen !== null && hello.gen !== gen) {
     log.write("a new carrier generation; restarting the adapter");
+    closeShims();
     await stopAdapter();
     ring.clear();
     got = 0;
@@ -470,17 +514,13 @@ async function attach(socket, hello) {
 }
 function fromCarrier(socket, frame) {
   liveness?.heard();
-  if (frame.ch === "acp") {
+  if (frame.ch === "acp" || frame.ch === "mcp" || frame.ch === "mcp-close") {
     if (frame.n === undefined || frame.n < got)
       return;
     if (frame.n > got)
       log.write(`carrier frames ${got} to ${frame.n - 1} never came`);
     got = frame.n + 1;
-    const m = message(frame.line);
-    if (m && typeof m.method === "string")
-      log.write(`to the adapter: ${summary(m, frame.line.length)}`);
-    adapter?.stdin?.write(`${frame.line}
-`);
+    toLocal(frame);
     return;
   }
   if (frame.ch === "ping") {
@@ -498,18 +538,50 @@ function fromCarrier(socket, frame) {
     finish("the carrier asked");
   }
 }
+function toLocal(frame) {
+  if (frame.ch === "acp") {
+    const m = message(frame.line);
+    if (m && typeof m.method === "string")
+      log.write(`to the adapter: ${summary(m, frame.line.length)}`);
+    adapter?.stdin?.write(`${frame.line}
+`);
+    return;
+  }
+  if (frame.ch !== "mcp" && frame.ch !== "mcp-close")
+    return;
+  const shim = shims.get(frame.id);
+  if (!shim)
+    return;
+  if (frame.ch === "mcp") {
+    send(shim, frame.line);
+    return;
+  }
+  shims.delete(frame.id);
+  log.write(`the carrier closed the tool channel ${frame.id}`);
+  shim.end();
+}
 function serve(socket) {
   socket.on("error", () => {});
   let attached = false;
+  let shim = null;
   const unheard = setTimeout(() => socket.destroy(), HELLO_WITHIN);
   eachLine(socket, MAX_LINE, {
     line: (line) => {
+      if (shim !== null)
+        return fromShim(shim, line);
       const frame = parsed(line, (why) => log.write(why));
       if (!frame)
         return;
       if (!attached) {
         clearTimeout(unheard);
-        if (frame.ch !== "hello" || frame.role !== "carrier" || frame.key !== key)
+        if (frame.ch !== "hello" || frame.role === undefined || frame.key !== key)
+          return void socket.destroy();
+        if (frame.role === "mcp") {
+          attached = true;
+          shim = openShim(socket, frame.server);
+          return;
+        }
+        if (frame.role !== "carrier")
           return void socket.destroy();
         attached = true;
         attach(socket, frame);

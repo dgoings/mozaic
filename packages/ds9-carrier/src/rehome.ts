@@ -113,9 +113,9 @@ export class Session {
     this.#starts.clear()
   }
 
-  resumeCall(how: "resume" | "load"): Call | null {
+  resumeCall(how: "resume" | "load", mcpServers: unknown[] = []): Call | null {
     if (!this.sessionId) return null
-    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers: [] } }
+    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers } }
   }
 
   replays(): Call[] {

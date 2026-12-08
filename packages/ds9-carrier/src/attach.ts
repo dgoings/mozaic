@@ -1,5 +1,6 @@
 import { connect } from "node:net"
 import { homedir } from "node:os"
+import { encoded } from "./frames.ts"
 import { KEY, NO_HOLDER, sessionsIn, socketName } from "./places.ts"
 
 const fail = (why: string): never => {
@@ -7,8 +8,12 @@ const fail = (why: string): never => {
   process.exit(NO_HOLDER)
 }
 
-const key = process.argv[2] ?? ""
+const [first = "", ...rest] = process.argv.slice(2)
+const tool = first === "mcp"
+const key = tool ? (rest[0] ?? "") : first
+const server = tool ? (rest[1] ?? "") : ""
 if (!KEY.test(key)) fail("needs a session key")
+if (tool && !server) fail("needs a server name")
 try {
   process.chdir(sessionsIn(homedir()))
 } catch {
@@ -19,6 +24,7 @@ let joined = false
 const socket = connect(socketName(key))
 socket.on("connect", () => {
   joined = true
+  if (tool) socket.write(`${encoded({ ch: "hello", role: "mcp", key, server })}\n`)
   process.stdin.pipe(socket)
   socket.pipe(process.stdout)
 })
