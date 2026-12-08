@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaic-fold/src/lib.rs:31"],"kind":"codebase","title":"Fold state is strictly per stream"}}

@@ -1,0 +1,1 @@
+Streams<F> keeps one state per stream and query reads only the asked stream's state, so a fact meant for a stream's query must be logged on that stream.
