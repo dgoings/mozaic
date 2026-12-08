@@ -19,3 +19,5 @@ pub const MOST_PATH: usize = 64;
 pub const MOST_FOLDER: usize = 512;
 pub const MOST_TURN_REPLY: usize = 4_096;
 pub const MOST_ALL_STARTS: usize = 20;
+pub const MOST_UNATTENDED_PROMPTS: usize = 6;
+pub const PROMPT_WINDOW_MS: i64 = 60 * 60_000;

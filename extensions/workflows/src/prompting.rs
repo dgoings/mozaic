@@ -13,6 +13,7 @@ use crate::limits::MOST_TURN_REPLY;
 const WORKSPACE: &str = "Workflows";
 const STARTING_TRIES: u32 = 40;
 const STARTING_MS: u32 = 250;
+const TIMED_OUT: &str = "the agent hadn't finished after";
 
 #[derive(Default)]
 struct Waiting {
@@ -183,6 +184,10 @@ async fn terminal_for<S: Surroundings>(
     ))
 }
 
+pub fn timed_out(reason: &str) -> bool {
+    reason.starts_with(TIMED_OUT)
+}
+
 pub fn last_reply(said: &Said) -> String {
     said.texts
         .iter()
@@ -217,10 +222,7 @@ pub async fn prompt<S: Surroundings>(
     match select(finished, waited).await {
         Either::Left(_) => {}
         Either::Right(_) => {
-            return Err(format!(
-                "the agent hadn't finished after {} minutes",
-                asked.timeout_ms / 60_000
-            ));
+            return Err(format!("{TIMED_OUT} {} minutes", asked.timeout_ms / 60_000));
         }
     }
     Ok(surroundings
@@ -421,6 +423,7 @@ mod tests {
         fake.timeout.set(true);
         let refused = block_on(prompt(&fake, asked(None, None), |_| {})).unwrap_err();
         assert!(refused.contains("hadn't finished after 30 minutes"));
+        assert!(timed_out(&refused));
         assert!(WAITING.with_borrow(HashMap::is_empty));
     }
 

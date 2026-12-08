@@ -79,12 +79,30 @@ fn source(name: &str) -> Result<Source, String> {
     ))
 }
 
-pub fn mentions_reply(text: &str) -> bool {
+fn holes_are(text: &str, any: bool, test: impl Fn(&Source) -> bool) -> bool {
     parts(text).is_ok_and(|parts| {
-        parts.iter().any(
-            |part| matches!(part, Part::Hole(name) if matches!(source(name), Ok(Source::Step(_)))),
-        )
+        let mut holes = parts.iter().filter_map(|part| match part {
+            Part::Hole(name) => Some(source(name).is_ok_and(|source| test(&source))),
+            Part::Text(_) => None,
+        });
+        if any {
+            holes.any(|held| held)
+        } else {
+            holes.all(|held| held)
+        }
     })
+}
+
+pub fn mentions_reply(text: &str) -> bool {
+    holes_are(text, true, |source| matches!(source, Source::Step(_)))
+}
+
+pub fn mentions_fact(text: &str) -> bool {
+    holes_are(text, true, |source| matches!(source, Source::Fact(_)))
+}
+
+pub fn only_now(text: &str) -> bool {
+    holes_are(text, false, |source| matches!(source, Source::Now))
 }
 
 pub fn check(text: &str) -> Result<(), String> {

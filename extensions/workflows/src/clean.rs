@@ -173,11 +173,44 @@ pub fn unattended_list() -> String {
     UNATTENDED.join(", ")
 }
 
+const APPEND: &str = "mozaic:file/append";
+const REMEMBER: &str = "mozaic:memory/remember";
+
+fn appendable(path: &str) -> bool {
+    path.starts_with('/')
+        && template::only_now(path)
+        && !path.split('/').any(|part| part.starts_with('.'))
+}
+
+fn unattended_args(step: &RequestStep, number: usize) -> Result<(), String> {
+    let kind = step.r#type.trim();
+    if kind == APPEND {
+        let args: serde_json::Value = serde_json::from_str(&step.args)
+            .map_err(|error| format!("Step {number}'s args must be JSON: {error}"))?;
+        let path = args
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if !appendable(path) {
+            return Err(format!(
+                "Step {number} appends to {path}; a schedule or a fact can only append to a full path you write out, with {{{{now}}}} at most, and not to a hidden file or folder such as ~/.zshrc or .git"
+            ));
+        }
+    }
+    if kind == REMEMBER && template::mentions_fact(&step.args) {
+        return Err(format!(
+            "Step {number} remembers text from {{{{fact.<path>}}}}; a schedule or a fact can only remember your own words, since agents read memories later"
+        ));
+    }
+    Ok(())
+}
+
 pub fn unattended(workflow: &Workflow) -> Result<(), String> {
     for (at, step) in workflow.steps.iter().enumerate() {
-        if let Step::Request(step) = step
-            && !UNATTENDED.contains(&step.r#type.trim())
-        {
+        let Step::Request(step) = step else {
+            continue;
+        };
+        if !UNATTENDED.contains(&step.r#type.trim()) {
             return Err(format!(
                 "Step {} sends {}, which only Run now can start: a schedule or a fact can only start a workflow whose requests are {}",
                 at + 1,
@@ -185,8 +218,17 @@ pub fn unattended(workflow: &Workflow) -> Result<(), String> {
                 unattended_list()
             ));
         }
+        unattended_args(step, at + 1)?;
     }
     Ok(())
+}
+
+pub fn prompt_steps(workflow: &Workflow) -> usize {
+    workflow
+        .steps
+        .iter()
+        .filter(|step| matches!(step, Step::Prompt(_)))
+        .count()
 }
 
 fn produces(step: &Step) -> Vec<&str> {
@@ -539,6 +581,56 @@ mod tests {
         assert!(refused(late, add()).contains("HH:MM"));
         let often = json!({"_tag": "schedule", "value": {"_tag": "every", "value": 2}});
         assert!(refused(often, add()).contains("5 to 10080"));
+    }
+
+    #[test]
+    fn unattended_appends_and_memories_keep_to_your_own_paths_and_words() {
+        let mut offered = installed();
+        offered.push(
+            serde_json::from_value(json!({
+                "pkg": "mozaic:file", "version": "0.1.0", "description": null, "source": "shipped",
+                "replacesShipped": false, "folder": "/x", "reactor": true, "facts": [],
+                "requests": [{"name": "append", "doc": null}], "queries": [], "hears": [],
+                "settings": false, "apps": [], "scratches": [], "tools": [], "uses": [],
+                "icon": null, "color": null
+            }))
+            .unwrap(),
+        );
+        offered.push(
+            serde_json::from_value(json!({
+                "pkg": "mozaic:memory", "version": "0.1.0", "description": null, "source": "shipped",
+                "replacesShipped": false, "folder": "/x", "reactor": true, "facts": [],
+                "requests": [{"name": "remember", "doc": null}], "queries": [], "hears": [],
+                "settings": false, "apps": [], "scratches": [], "tools": [], "uses": [],
+                "icon": null, "color": null
+            }))
+            .unwrap(),
+        );
+        let append = |path: &str| {
+            let args = json!({"path": path, "text": "{{fact.todo.text}}"}).to_string();
+            request("mozaic:file/append", &args)
+        };
+        let saved = |step: Value| workflow(workflow_of(weekdays(), json!([step])), &offered);
+        assert!(saved(append("/Users/me/Notes/log-{{now}}.md")).is_ok());
+        for path in [
+            "/Users/me/.zshrc",
+            "/Users/me/app/.git/hooks/post-commit",
+            "/Users/me/Notes/../.ssh/config",
+            "{{fact.todo.text}}",
+            "/Users/me/{{fact.todo.text}}",
+            "notes.md",
+        ] {
+            let refused = saved(append(path)).unwrap_err();
+            assert!(refused.contains("Step 1 appends"), "{path}: {refused}");
+        }
+        assert!(workflow(manual(json!([append("/Users/me/.zshrc")])), &offered).is_ok());
+        let remember = |text: &str| {
+            let args = json!({"title": "Daily", "text": text, "tags": [], "scope": "general"});
+            request("mozaic:memory/remember", &args.to_string())
+        };
+        assert!(saved(remember("Checked in at {{now}}")).is_ok());
+        let refused = saved(remember("{{fact.todo.text}}")).unwrap_err();
+        assert!(refused.contains("your own words"), "{refused}");
     }
 
     #[test]

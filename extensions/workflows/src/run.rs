@@ -5,7 +5,7 @@ use mozaic_agent::{
     AgentWanted, AgentWantedReply, ChooseProvider, ChooseProviderReply, LatestSaid, Prompt,
     PromptReply, Prompted, Said,
 };
-use mozaic_attention::{Raise, Severity as Level};
+use mozaic_attention::{Action, Raise, Severity as Level};
 use mozaic_wit_json::WitResult;
 use mozaic_workspace::{
     AllPanels, ListPanels, ListPanelsReply, OpenTemplate, OpenTemplateReply, Template,
@@ -15,10 +15,10 @@ use serde_json::Value;
 use crate::cap::{Cap, Verdict};
 use crate::clean::{self, cut};
 use crate::guard::{Admit, Guard};
-use crate::limits::MOST_REPLY;
+use crate::limits::{MOST_REPLY, MOST_UNATTENDED_PROMPTS};
 use crate::mozaic_workflows::{
     Outcome, PACKAGE, RunFinished, RunPrompted, Settings, Severity, Step, StepFinished, Terminal,
-    Workflow, WorkflowTerminal,
+    Workflow, WorkflowPaused, WorkflowTerminal,
 };
 use crate::prompting::{self, Asked, Surroundings};
 use crate::template::{self, Context, Heard};
@@ -35,6 +35,7 @@ pub struct Queued {
     pub fact: Option<Value>,
     pub event: Option<(String, i64)>,
     pub trigger: Option<String>,
+    pub unattended: bool,
 }
 
 thread_local! {
@@ -48,6 +49,16 @@ pub fn admit(id: &str, now: i64, queued: Queued) -> Admit<Queued> {
 
 pub fn cap(now: i64, triggered: bool) -> Verdict {
     CAP.with_borrow_mut(|cap| cap.admit(now, triggered))
+}
+
+pub fn prompts_allowed(id: &str, now: i64, count: usize) -> bool {
+    count == 0
+        || GUARDS.with_borrow_mut(|guards| {
+            guards
+                .entry(id.to_owned())
+                .or_default()
+                .prompted(now, count)
+        })
 }
 
 pub fn take_waiting(id: &str) -> Vec<Queued> {
@@ -90,6 +101,50 @@ pub fn finish(run: &str, outcome: Outcome) {
         },
         run,
     );
+}
+
+pub fn paused_key(id: &str) -> String {
+    format!("paused-{id}")
+}
+
+pub fn pause(workflow: &Workflow, why: &str, caused_by: &str) {
+    record(
+        &WorkflowPaused {
+            id: workflow.id.clone(),
+            why: why.to_owned(),
+        },
+        caused_by,
+    );
+    for waiting in take_waiting(&workflow.id) {
+        finish(
+            &waiting.run,
+            Outcome::Skipped {
+                value: "paused".to_owned(),
+            },
+        );
+    }
+    let raise = Raise {
+        key: paused_key(&workflow.id),
+        severity: Level::Warn,
+        title: format!("{} was paused: {why}", workflow.name),
+        panel: None,
+        workspace: None,
+        actions: vec![Action {
+            label: "Resume".to_owned(),
+            strm: PACKAGE.to_owned(),
+            request: format!("{PACKAGE}/switch"),
+            payload: serde_json::json!({"id": workflow.id, "on": true}).to_string(),
+        }],
+    };
+    mozaic_reactor::spawn(async move {
+        drop(mozaic_reactor::request(ATTENTION, &raise).await);
+    });
+}
+
+pub fn too_many_prompts() -> String {
+    format!(
+        "its agent steps would run more than {MOST_UNATTENDED_PROMPTS} times in an hour without you starting them"
+    )
 }
 
 fn level(severity: &Severity) -> Level {
@@ -270,6 +325,7 @@ async fn run_one(queued: Queued) {
         fact,
         event,
         trigger,
+        unattended,
     } = queued;
     if trigger.is_some()
         && let Err(reason) = clean::unattended(&workflow)
@@ -315,6 +371,13 @@ async fn run_one(queued: Queued) {
         if let Err(reason) = result {
             let why = format!("step {number} failed: {}", cut(&reason, WHY_FAILED));
             finish(&run, Outcome::Failed { value: why.clone() });
+            if unattended && matches!(step, Step::Prompt(_)) && prompting::timed_out(&reason) {
+                pause(
+                    &workflow,
+                    "its agent didn't finish a turn while nobody was watching",
+                    &run,
+                );
+            }
             if trigger.is_some() {
                 failed_signal(&workflow, &why, panel);
             }

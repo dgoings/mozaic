@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use mozaic_agent::TurnFinished;
-use mozaic_attention::{Action, Clear, Raise, Severity, SignalRaised};
+use mozaic_attention::{Clear, Raise, Severity, SignalRaised};
 use mozaic_catalog::{Extension, Installed};
 use mozaic_git::BranchChanged;
 use mozaic_reactor::Restarted;
@@ -19,8 +19,8 @@ use crate::limits::{MOST_ALL_STARTS, MOST_STARTS, MOST_WORKFLOWS};
 use crate::mozaic_workflows::{
     Held, Import, ImportReply, Listed, OpenRuns, Outcome, PACKAGE, Reactor, Remove, RemoveReply,
     Restore, RestoreReply, RunNow, RunNowReply, RunStarted, Save, SaveReply, Switch, SwitchReply,
-    Triggers, TriggersReply, Version, Workflow, WorkflowPaused, WorkflowRemoved, WorkflowSaved,
-    WorkflowSwitched, Workflows,
+    Triggers, TriggersReply, Version, Workflow, WorkflowRemoved, WorkflowSaved, WorkflowSwitched,
+    Workflows,
 };
 use crate::routes::Routes;
 use crate::run::{self, Queued};
@@ -31,6 +31,7 @@ use crate::triggers::{
 use crate::{backup, clean, prompting, scheduling, triggers};
 
 const ATTENTION: &str = mozaic_attention::PACKAGE;
+const SCHEDULE: &str = "schedule";
 
 #[derive(Default)]
 pub struct Keeper {
@@ -222,7 +223,7 @@ fn switching(id: &str, on: bool, caused_by: &str) -> Result<Option<(Workflow, Wo
     if on {
         run::resume(id);
         let clear = Clear {
-            key: paused_key(id),
+            key: run::paused_key(id),
         };
         mozaic_reactor::spawn(async move {
             drop(mozaic_reactor::request(ATTENTION, &clear).await);
@@ -233,45 +234,6 @@ fn switching(id: &str, on: bool, caused_by: &str) -> Result<Option<(Workflow, Wo
         ..held.workflow.clone()
     };
     Ok(Some((held.workflow, after)))
-}
-
-fn paused_key(id: &str) -> String {
-    format!("paused-{id}")
-}
-
-fn pause(workflow: &Workflow, caused_by: &str) {
-    let why = format!("it started more than {MOST_STARTS} times in a minute");
-    run::record(
-        &WorkflowPaused {
-            id: workflow.id.clone(),
-            why: why.clone(),
-        },
-        caused_by,
-    );
-    for waiting in run::take_waiting(&workflow.id) {
-        run::finish(
-            &waiting.run,
-            Outcome::Skipped {
-                value: "paused".to_owned(),
-            },
-        );
-    }
-    let raise = Raise {
-        key: paused_key(&workflow.id),
-        severity: Severity::Warn,
-        title: format!("{} was paused: {why}", workflow.name),
-        panel: None,
-        workspace: None,
-        actions: vec![Action {
-            label: "Resume".to_owned(),
-            strm: PACKAGE.to_owned(),
-            request: format!("{PACKAGE}/switch"),
-            payload: serde_json::json!({"id": workflow.id, "on": true}).to_string(),
-        }],
-    };
-    mozaic_reactor::spawn(async move {
-        drop(mozaic_reactor::request(ATTENTION, &raise).await);
-    });
 }
 
 fn capped() {
@@ -311,12 +273,22 @@ fn running(id: &str, run: String, starter: Starter) -> Result<String, String> {
             "more than {MOST_ALL_STARTS} workflows started in a minute, so starts by schedules, facts and other workflows wait"
         ));
     }
+    let by_others = starter.unattended && starter.trigger.as_deref() != Some(SCHEDULE);
+    if by_others && !run::prompts_allowed(id, now, clean::prompt_steps(&workflow)) {
+        let why = run::too_many_prompts();
+        run::pause(&workflow, &why, &run);
+        return Err(format!(
+            "{} was paused because {why}; switch it on to run it again",
+            workflow.name
+        ));
+    }
     let queued = Queued {
         run: run.clone(),
         workflow: workflow.clone(),
         fact: starter.fact,
         event: starter.event,
         trigger: starter.trigger.clone(),
+        unattended: starter.unattended,
     };
     let started = || {
         run::record(
@@ -353,7 +325,8 @@ fn running(id: &str, run: String, starter: Starter) -> Result<String, String> {
             ))
         }
         Admit::Paused => {
-            pause(&workflow, &run);
+            let why = format!("it started more than {MOST_STARTS} times in a minute");
+            run::pause(&workflow, &why, &run);
             Err(format!(
                 "{} was paused because it started more than {MOST_STARTS} times in a minute; switch it on to run it again",
                 workflow.name
@@ -489,7 +462,7 @@ impl Reactor for Keeper {
         self.last_due.insert(id.clone(), due);
         let fact = serde_json::to_value(&event.payload).map_err(|error| error.to_string())?;
         let starter = Starter {
-            trigger: Some("schedule".to_owned()),
+            trigger: Some(SCHEDULE.to_owned()),
             fact: Some(fact),
             event: Some((event.stream.clone(), i64::try_from(event.ts).unwrap_or(0))),
             unattended: true,

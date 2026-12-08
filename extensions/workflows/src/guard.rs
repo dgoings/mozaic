@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 
-use crate::limits::{MOST_STARTS, MOST_WAITING, START_WINDOW_MS};
+use crate::limits::{
+    MOST_STARTS, MOST_UNATTENDED_PROMPTS, MOST_WAITING, PROMPT_WINDOW_MS, START_WINDOW_MS,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admit<T> {
@@ -15,6 +17,7 @@ pub struct Guard<T> {
     paused: bool,
     waiting: VecDeque<T>,
     starts: VecDeque<i64>,
+    prompts: VecDeque<i64>,
 }
 
 impl<T> Default for Guard<T> {
@@ -24,6 +27,7 @@ impl<T> Default for Guard<T> {
             paused: false,
             waiting: VecDeque::new(),
             starts: VecDeque::new(),
+            prompts: VecDeque::new(),
         }
     }
 }
@@ -66,9 +70,25 @@ impl<T> Guard<T> {
         self.waiting.drain(..).collect()
     }
 
+    pub fn prompted(&mut self, now: i64, count: usize) -> bool {
+        while self
+            .prompts
+            .front()
+            .is_some_and(|at| now - at >= PROMPT_WINDOW_MS)
+        {
+            self.prompts.pop_front();
+        }
+        if self.prompts.len() + count > MOST_UNATTENDED_PROMPTS {
+            return false;
+        }
+        self.prompts.extend(std::iter::repeat_n(now, count));
+        true
+    }
+
     pub fn resume(&mut self) {
         self.paused = false;
         self.starts.clear();
+        self.prompts.clear();
     }
 }
 
@@ -106,6 +126,21 @@ mod tests {
         assert_eq!(guard.admit(200_000, 11), Admit::Paused);
         guard.resume();
         assert_eq!(guard.admit(200_001, 12), Admit::Start(12));
+    }
+
+    #[test]
+    fn agent_steps_nobody_started_stop_after_six_an_hour_until_resumed() {
+        let mut guard: Guard<u32> = Guard::default();
+        for minute in 0..6 {
+            assert!(guard.prompted(minute * 60_000, 1));
+        }
+        assert!(!guard.prompted(30 * 60_000, 1));
+        assert!(!guard.prompted(50 * 60_000, 2));
+        assert!(guard.prompted(61 * 60_000, 2));
+        guard.resume();
+        assert!(guard.prompted(62 * 60_000, 5));
+        assert!(!guard.prompted(62 * 60_000, 2));
+        assert!(guard.prompts.len() <= MOST_UNATTENDED_PROMPTS);
     }
 
     #[test]
