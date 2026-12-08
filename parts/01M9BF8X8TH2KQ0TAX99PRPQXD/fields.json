@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"All up to the 2,000-file index","rejected-because":"every answer is logged on the terminal's stream"}],"chosen":"At most 200, newest first, without text","code":["extensions/memory/src/index.rs"],"decided-by":"implementer","status":"decided","title":"How memories bounds its answer"}}
