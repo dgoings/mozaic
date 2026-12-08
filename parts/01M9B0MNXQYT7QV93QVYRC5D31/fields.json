@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"chosen":"The CI tier runs on the fork's macOS runner for every pull request. The full suite runs once per pushed stack on the laptop through scripts/heavy. Linux-safe heavy runs and spikes go to a DS9 cloud sandbox.","status":"decided","title":"Where do tests run?"}}

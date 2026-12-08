@@ -1,0 +1,1 @@
+Mozaic runs from `~/source/mozaic-fork` and loads extensions from its `target/extensions`. Building or testing there reloads every extension and restarts every Claude in his running app.

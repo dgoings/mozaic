@@ -1,0 +1,10 @@
+The work is finished when:
+
+1. The app builds and runs on Dylan's Mac with no failing tests.
+2. Running several workspaces with various agent threads does not use up the computer.
+3. He can choose between several agent providers.
+4. He can run Mozaic work in a local sandbox when he chooses, an extension can do so by itself, and any sandbox can move to the cloud and keep working.
+5. Every custom Deckard interface is a Mozaic extension, and the Deckard design system is a Mozaic theme.
+6. Split (snapping panels to sizes and splitting them in a full-screen tab) works smoothly, and the full Canvas view is still one switch away.
+
+Packaging a signed, notarized app is the last story and needs Dylan.

@@ -1,0 +1,1 @@
+A merge commit keeps each branch's commits, so the next branch in the stack needs no rebase and its `Reviewed: <sha>` line stays true. Pushing a stack at once runs the pre-push tier (the full suite) once for several stories. Squash merges were rejected: they change every later branch's base and put the reviews out of date.

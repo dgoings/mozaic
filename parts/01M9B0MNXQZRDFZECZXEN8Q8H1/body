@@ -1,0 +1,7 @@
+This is an early alpha with one user. Reviews and tests look for three things and let the rest go:
+
+- **Data loss**: work in a sandbox, a conversation, tasks, memories, workflow definitions, the canvas's arrangement.
+- **Private data leaks**: API keys, terminal output and files reaching a sandbox, memory text in the event log, anything pushed to a public place.
+- **Runaway resource use** by the running app: processes that never stop, timers that never rest, logs and buffers that grow without bound.
+
+Multi-user cases and unlikely or hostile input are out of scope.

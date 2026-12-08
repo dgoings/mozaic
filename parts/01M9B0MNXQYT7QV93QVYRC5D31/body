@@ -1,0 +1,1 @@
+Every suite run is timed and recorded as a `test-run` part in the feature's outcomes relic, with the load average. The daemon is macOS-only, so the tiers that start it cannot move to a Linux sandbox. `scripts/heavy` caps a run at three jobs, 40 minutes and two heavy commands machine-wide.

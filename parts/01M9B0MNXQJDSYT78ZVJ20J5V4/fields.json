@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"chosen":"One stack per feature on the fork, each story a branch on the one before it, pushed several at a time and merged bottom-up with merge commits once CI passes.","status":"decided","title":"How are pull requests stacked and merged?"}}

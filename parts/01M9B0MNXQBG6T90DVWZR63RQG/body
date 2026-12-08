@@ -1,0 +1,11 @@
+Deckard v1 is built on Mozaic as extensions and window changes, in Dylan's fork (`dgoings/mozaic`), as stacked pull requests that could later be opened against `autumn-air/mozaic`.
+
+It has five features, each with its own spec, plan and outcomes relic:
+
+- **Foundations** (this relic): a green check tier, where heavy test runs go, the final whole-app check, and packaging.
+- **Agent sessions**: a provider for each terminal, Codex, API keys, and limits on how many agent processes stay alive.
+- **DS9 sandboxes**: an agent session that runs in a sandbox on the laptop or in the cloud, and moves between them.
+- **Window**: Split tiling, canvas snapping, and the Deckard design system as a theme.
+- **Components**: Deckard's interfaces (Workbook board, Todo, Memory, Agenda, Schedules, Workflows, Control) as extensions.
+
+The design this comes from is the relic "Deckard on Mozaic: design and decisions". Open questions in that design were each researched by two Opus council members and ruled on; the rulings are the decisions in each feature's spec, and the alternatives are in each feature's outcomes relic.
