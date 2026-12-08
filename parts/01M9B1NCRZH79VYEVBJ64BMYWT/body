@@ -1,0 +1,1 @@
+The agent logs `session-ended` when its provider process exits and resumes only sessions still open after a reactor restart. The spike's note that "the next prompt would resume" is wrong by this code. Hence the carrier never exits for a lost holder.

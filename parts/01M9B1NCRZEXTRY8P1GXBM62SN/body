@@ -1,0 +1,389 @@
+# DS9 sandboxes in Mozaic: proposal A
+
+Council member A. Research only. Nothing built, run, created or moved.
+
+## What I verified by reading, and what I assume
+
+Verified (file:line):
+
+- The host spawns each reactor program in its own process group and ends it with `killpg(SIGKILL)` (`crates/mozaic-host/src/processes.rs:100`, `:119`). It clears the environment and passes only the launch's env (`processes.rs:112-113`). The `terminal` of a launch only tags the pid for port listing; it sets no variable (`processes.rs:124-128`).
+- `wit/reactor.wit:60-62` offers `spawn`, `write`, `kill` and nothing else, so no reactor can close a child's stdin.
+- A reactor's WASI root is `/` read-write (`crates/mozaic-host/src/reactors.rs:864`), so a reactor can write helper files anywhere. An extension already ships a script inside its wasm with `include_str!` (`extensions/containers/src/place.rs:8`).
+- `mozaic build` copies only `mozaic.toml`, `wit/`, `ABOUT.md` and `screenshots/` into a built extension (`crates/mozaicd/src/bin/mozaic/build.rs:496-545`). A built extension cannot carry a `carrier/` folder, which is why the spike fell back to `MOZAIC_SDK` (`origin/deckard-spike:extensions/ds9/src/reactor.rs:19-26`).
+- The agent starts the provider's program with the provider's env and the terminal's folder (`extensions/agent/src/session.rs:386-400`), routes it into a container when `inside-containers` is on (`session.rs:402-440`), gives every session the two servers `mozaic` and `mozaic-act` (`session.rs:478-501`), and calls `process.kill()` after the conversation ends, with nothing written first (`session.rs:333-334`). The start deadline is 30 s (`session.rs:63`, `:467-476`).
+- After a restart, the agent resumes only a session that the log still shows open: `close_previous` filters `ended.is_none()` (`session.rs:176-183`), then `session/resume` (`session.rs:846-865`); `session/load` is never sent. **So if a carrier exits, the agent logs `session-ended` (`session.rs:353-366`) and the next prompt starts a new session with no context.** The spike write-up said the next prompt "would resume"; by this code it would not. This is the reason the carrier below never exits on a lost holder.
+- `session-failed` is recorded for any provider (`session.rs:302-314`, `:344-352`); only `extensions/claude/src/reactor.rs:76-98` reacts, and only for `claude`. The agent's fold keeps the reason (`extensions/agent/src/folds.rs:354-357`) but the terminal shows nothing.
+- Shell moves renew a session by comparing the terminal's folder (`extensions/agent/src/turn.rs:697-699`, `reactor.rs:268-277`).
+- The `provider` record and `provider-ready` fact (`extensions/agent/wit/agent.wit:95-110`, `:411-413`); `providers()` keeps the latest offer per provider id (`agent.wit:792-793`).
+- Every Mozaic read tool is marked `readOnlyHint` in `tools/list` (`crates/mozaicd/src/bin/mozaic/mcp.rs:305-307`), and every tool not fixed to a stream takes a `terminal` argument naming any panel or workspace (`mcp.rs:313-318`, `:360-366`). The read tools today: agent `current-session`, `last-turns`, `prompts`; attention `signals`; canvas `layout`, `docked`; catalog `installed`, `about`; claude `current-status`; containers `placement`; devtools `building`, `last-build`, `yours`; git `branches`, `current-repo`; sketch `format`, `recent`; terminal `ports`, `current-session`, `cwd`, `busy`, `commands`, `command-output`; web `url`, `name`; workspace `workspaces`, `links`, `opened`, `list-panels`; plus `mozaic_settings`, `mozaic_commands` (from each `extensions/*/mozaic.toml` `[[tool]]` and `mcp.rs:58-82`).
+- DS9: `ds9 exec --detach` spawns its holder `detached: true` (`~/source/ds9/src/proc.ts:97-104`), so a local holder's `sbx exec` survives the carrier's group being killed. `ds9 move` stops every run, carries home and Claude's session records, keeps the agent, re-applies network rules, takes the far side's secrets, and reports `interrupted` runs (`docs/usage.md:1068-1278`). `ds9 rm` refuses when the workspace has files outside a checkout, i.e. any `--upload` sandbox (`usage.md:858-896`). A laptop sandbox stops ~30 s after its last `sbx exec` ends, so a laptop sleep stops it (`usage.md:2093-2100`). Cloud kits' startup commands do not run; a cloud template build takes 75-95 s once (`usage.md:1904-1950`). A kit can build an image layer from a Dockerfile with checksum checks (`~/source/ds9/kits/t3/t3.dockerfile`).
+- The spike code: `origin/deckard-spike:extensions/ds9/carrier/{carrier,holder,attach}.mjs`, `install.sh`, `src/reactor.rs`, `wit/ds9.wit`.
+
+Assumed (not verified):
+
+- A separate council gives each session its own provider and a request to set a stream's provider. I call it `agent.use-provider(provider)` on the terminal's stream. Everything below works whether a sandbox is a provider id or a provider option; I pick provider id per sandbox (Q2) because it needs only per-session choice.
+- `claude-agent-acp` 0.115.0 answers `session/resume` for a session whose transcript is on disk in a fresh adapter process (the agent's restart path already relies on this locally).
+- Claude's sign-in reaches a Claude sandbox after a move to the cloud through `docker-sbx:anthropic`. DS9's docs say this was checked for Codex, "not checked" for Claude (`usage.md:1146-1152`).
+- `sbx exec` does not forward the carrier's environment into the sandbox.
+- Node 22.6 or newer is on Dylan's login-shell `PATH` (the claude extension already requires `node`, `extensions/claude/src/reactor.rs:294-297`).
+
+---
+
+## Q1. The carrier and holder as real code
+
+### Recommendation
+
+**Language and layout.** TypeScript that uses only erasable syntax, run by Node with `--experimental-strip-types` (Node 22.6+ on the Mac; a pinned Node 24 in the sandbox, which strips types by default). No build step, and the repo's existing `tsc`, Biome and vitest cover it.
+
+```
+extensions/ds9/
+  mozaic.toml  wit/ds9.wit  ABOUT.md  Cargo.toml  build.rs
+  src/        lib.rs folds.rs reactor.rs link.rs provider.rs boxes.rs moves.rs view.rs
+  link/src/   carrier.ts holder.ts attach.ts frames.ts ring.ts liveness.ts
+              policy.ts rehome.ts sandbox.ts runtime.ts detach.ts log.ts
+  link/runtime/ install.sh package.json package-lock.json node.sha256
+  link/test/  frames.test.ts ring.test.ts liveness.test.ts policy.test.ts
+              link.test.ts rehome.test.ts fakes/{sbx.ts,ds9.ts,adapter.ts}
+```
+
+Root config: add `extensions/*/link/test/**/*.test.ts` to `vitest.config.ts` `include`, and `extensions/*/link/src`, `extensions/*/link/test` to `tsconfig.json` `include`. Both are window-tier files, not daemon.
+
+**How the extension ships and finds them.** `src/link.rs` embeds every `link/src/*.ts` and `link/runtime/*` with `include_str!`, hashes them together, and on the reactor's first `provider-wanted` writes them to `~/.mozaic/ds9/link/<hash>/` (write to `<hash>.tmp`, rename; skip if it exists). The provider's program is `node --experimental-strip-types ~/.mozaic/ds9/link/<hash>/carrier.ts ...`. This removes the `MOZAIC_SDK` dependency and the `carrier` setting (keep the setting key only if the spike ever ships; it did not, so it is not needed). A customized copy of the extension carries its own `link/` folder, so `mozaic ext customize` keeps working. The carrier copies `holder.ts`, `attach.ts`, `frames.ts`, `ring.ts`, `log.ts` into the sandbox at `/home/agent/.mozaic/ds9/link/<hash>/` (one `sbx exec -i ... sh -s` with a heredoc, as the spike does, skipped when `<hash>/ok` exists). Carrier and holder therefore always speak the same frame version.
+
+**Carrier arguments.** `carrier.ts --box <name> --key <key> --reads <list> --acts <0|1> --idle <minutes> --state ~/.mozaic/ds9/boxes`. Side (laptop or cloud) is not an argument: the carrier reads `~/.mozaic/ds9/boxes/<box>.json` (written by the ds9 reactor: `{side, state, movingTo}`) at every attach, and falls back to `ds9 ls --json`. That is what lets a session follow its sandbox through a move. `sbx` and `ds9` program paths come from `MOZAIC_DS9_SBX`/`MOZAIC_DS9_DS9`, defaulting to `sbx` and `ds9`, so tests swap them.
+
+**Frames (`frames.ts`).** One JSON object per line with `v: 2`. Every parse goes through `parsed(line): Frame | null`; a bad line is logged and dropped, never thrown (fixes the holder's unguarded `JSON.parse`, `holder.mjs:92`, `:98`). Lines over 8 MB are refused with an error frame. Channels:
+
+| Frame | Direction | Purpose |
+|---|---|---|
+| `hello {role:"carrier", key, gen, from}` | carrier to holder | attach; `gen` is a random id per carrier process |
+| `hello {gen, got, first}` | holder to carrier | `got` = carrier frames received, `first` = oldest seq still kept |
+| `acp {n|seq, line}` | both | the ACP stream |
+| `mcp-open {id, server}`, `mcp {n|seq, id, line}`, `mcp-close {id}` | both | a shim's MCP channel |
+| `ping {t}` / `pong {t, got, seq}` | both | liveness and acks |
+| `ack {seq}` | carrier to holder | lets the holder drop delivered frames |
+| `gap {first}` | holder to carrier | frames the carrier asked for were dropped |
+| `stop` / `stopped` | carrier to holder / back | clean end |
+| `exit {code}` | holder to carrier | the adapter died |
+
+**Bounded buffers (`ring.ts`).** One class used on both sides: frames are kept until acknowledged, capped at 16 MB and 50,000 frames, oldest dropped first with `first` advanced. The carrier acks every second or every 200 frames; the holder acks in every `pong`. On reattach the holder replays from `max(from, first)`; if `from < first` it sends `gap`. On `gap` the carrier answers any outstanding `session/prompt` with a JSON-RPC error ("Some of Claude's output was lost while the link to <box> was down. Its work in the sandbox is kept.") and carries on with the same adapter. If the carrier's own unacked buffer is full while the link is down, it answers new `session/prompt` requests at once with an error rather than growing.
+
+**Liveness (`liveness.ts`).** The carrier pings every 10 s. If nothing has arrived for 30 s, or a timer fires more than 20 s late (the Mac slept), it kills its `sbx exec` child and attaches again at once. The holder drops a carrier socket silent for 45 s and starts its idle timer. Reconnect backoff 0.5 s doubling to 10 s, reset by a `hello`.
+
+**Stable session names and reattach after a Mozaic restart.** The holder's key is `sha256(stream id)[0..16]`, from the agent's new `terminal-env` (Q5), so the same terminal always reaches the same holder (`/home/agent/.mozaic/ds9/sessions/<key>.sock`). The spike's per-process name (`carrier.mjs:19`) is gone. When a `hello` arrives with a different `gen` than the holder last saw, the holder treats it as a new Mozaic: it stops its adapter (TERM, then KILL after 3 s), clears both rings, starts a fresh adapter and answers `hello {got:0, first:0}`. The agent then sends `initialize` and `session/resume` exactly as it does after any restart. This guarantees one adapter per terminal, so two Claude processes never write the same transcript. Same `gen` means a dropped link: replay, adapter untouched (the spike's behavior). Without `terminal-env` (an older agent), the carrier falls back to a random key and the old holder idles out.
+
+**Rehome (`rehome.ts`): a lost holder never ends the session.** When attach fails because the socket is gone, the sandbox is stopped, or the sandbox is now on the other side, the carrier does not exit (that would end the session for good, see "verified" above). It:
+
+1. Reads the state file; if `state` is `moving`, waits (no timeout, polling the file every 2 s and `fs.watch`), keeping Mozaic's messages in its ring.
+2. If the sandbox is stopped, runs `ds9 start <box> --<side>`.
+3. Prepares the link files and runtime (Q6) if missing, starts a holder with `ds9 exec <box> --<side> --detach --json -- node holder.ts <key> ...`.
+4. Sends the new adapter the agent's original `initialize` params (cached) and `session/resume {sessionId, cwd, mcpServers: shims}`; their answers are consumed by the carrier, not forwarded. If the adapter lacks `resume`, it sends `session/load` and drops every `session/update` until the load answers.
+5. Answers any outstanding `session/prompt` from the agent with an error naming why ("<box> stopped while Claude was working", "<box> moved to the cloud"), fails any pending carrier approval, and drops responses whose ids belong to the old adapter.
+6. Flushes Mozaic's queued messages to the new adapter.
+
+If rehome fails three times (5, 30, 120 s apart), the carrier exits 75 with the reason on stderr; the agent then records the session ended and the failed-start notice (Q5) shows the reason.
+
+**Clean stop with no host change.** The agent's new `stop-line` (Q5) writes `{"jsonrpc":"2.0","method":"_mozaic/stop"}` before it kills a session it ends on purpose. The carrier, on that line, sends `stop`, waits up to 1.5 s for `stopped`, and exits 0. The holder stops the adapter and removes its socket. A Mozaic restart or reload writes no stop line (the host SIGKILLs), so the holder survives and is reattached, which is the wanted difference. If Mozaic quits or the stop line is lost, the holder ends itself after `--idle` minutes with no carrier (setting `holder-idle-minutes`, default 30). MCP servers on the Mac are the carrier's children in its group and die with it.
+
+**Logs.** Carrier: `~/.mozaic/ds9/logs/<key>.log`; holder: `/home/agent/.mozaic/ds9/logs/<key>.log`. Both rotate at 5 MB to one `.1`. Nothing in `/tmp`. Lines never include message bodies, only methods, ids, sizes and link events, so the log holds no prompt text or tool output.
+
+**Tests without a real sandbox.** `link/test/fakes/sbx.ts` implements `sbx [--cloud] exec -i <box> <cmd...>` by running the command locally with `HOME=<tmp>/<box>/<side>/home`; a control file per box lets a test drop the link, hang it silently (liveness), stop the box (remove its home's sockets and kill its processes), or move it (copy home to the other side, kill processes). `fakes/ds9.ts` implements `exec --detach` (spawn detached), `ls --json`, `start`, `move`. `fakes/adapter.ts` is a scripted ACP agent (initialize, session/new, resume, a prompt that streams updates for N seconds and calls an MCP tool). Tests (vitest):
+
+- frames: bad JSON, oversize lines, unknown channels are dropped without throwing.
+- ring: acks trim, caps drop oldest, `gap` when asked below `first`.
+- liveness: a silent link is replaced within 30 s (fake timers); a late timer triggers an immediate reattach.
+- link: a turn survives two link drops; a new `gen` restarts the adapter and a same `gen` does not; `_mozaic/stop` ends holder and adapter; idle timeout ends the holder.
+- rehome: box stopped mid-turn gives an interrupted turn and a resumed session on the next prompt with the same session id; a move gives the same on the other side; three failures exit 75.
+- policy: see Q4.
+
+Plus Rust tests in `extensions/ds9/tests/` with `mozaic-fold-test` for the folds and the provider record the reactor emits.
+
+### Alternatives considered
+
+- **Rust carrier and holder.** One language with the rest of Mozaic, but the holder must run in a Linux arm64 (and possibly x64) sandbox, which means cross-compiling and shipping two Linux binaries from a Mac build that today only makes wasm and macOS. Node is in the sandbox anyway for the adapter. Rejected.
+- **Plain `.mjs` as in the spike.** No type checking, and the repo has no rule to lint it. TypeScript with strip-types costs nothing at run time. Rejected.
+- **Keep the adapter alive across a Mozaic restart and adopt the running turn.** Best for a long cloud turn during a reload, but the new agent connection restarts JSON-RPC ids, would send `initialize` and `session/resume` to a live adapter, and plans its own carry-on prompt while the old turn still runs. Too fragile for v1; listed as a follow-up.
+- **Holder named by ACP session id, reaping duplicates.** Needs no agent change, but the name is unknown until after `initialize`, so it needs a reaping protocol to prevent two adapters on one transcript. The one-variable agent change is simpler.
+
+### Risks
+
+- **Data loss:** two adapters writing one Claude transcript. Prevented by the per-terminal key and the `gen` rule.
+- **Resource use on the Mac:** per sandbox session, one Node carrier (~45 MB), one `sbx` client, and `mozaic mcp` servers only while the sandbox has opened them. Far below a local session's ~750 MB. Rings cap at 16 MB each.
+- **Resource use in the cloud:** an orphaned holder keeps a cloud run alive, so the sweep keeps renewing the sandbox up to 24 h. Capped by `holder-idle-minutes`.
+- Node older than 22.6 on the Mac: the provider says Unavailable with "DS9 needs Node 22.6 or newer on your PATH" instead of failing at start.
+
+### Unsettled visible choices
+
+- Holder idle time: (a) 30 min, recommended; (b) 10 min; (c) until the cloud time limit.
+
+---
+
+## Q2. Lifecycle and UX
+
+### Recommendation
+
+**A provider per sandbox.** The ds9 reactor offers one provider per known Claude sandbox: id `ds9/<box>`, name `Claude in <box>`, `agent-version` `in <box> (cloud)` or `in <box>`. It offers them on `provider-wanted` and whenever its sandbox list changes, and says `provider-changed` Unavailable ("<box> was removed") for one that disappeared. Codex sandboxes are listed in the panel but not offered (no Codex ACP path yet).
+
+**Choosing per session.** Three ways, all ending in `agent.use-provider("ds9/<box>")` on the terminal's stream (assumed from the other council):
+
+1. The per-session provider picker the other council adds lists `Claude in <box>` rows.
+2. ⌘P command `ds9/ask-in-sandbox`, "Ask Claude in a sandbox…", `choices` = sandboxes plus "New sandbox from this folder…", `front = "mozaic:terminal"`.
+3. The Sandboxes panel's row menu: "Use in this terminal", "Open a terminal for it".
+
+**Making a sandbox for a project.** "New sandbox from this folder…" (the front terminal's folder) opens a `form`: name (default `ds9-<folder>-<5>` as DS9 makes it), where (laptop or cloud), network (open or restricted, prefilled from the folder's `.ds9/sandbox.json` when it has one). How the files get in is decided, and shown in the form as one line:
+
+- **Repo** when the folder is a GitHub checkout whose branch is pushed and has no uncommitted changes: `ds9 create --agent claude --repo <owner/name> --ref <branch>`. Getting work out: the agent commits in the sandbox; "Bring back" runs `ds9 exec <box> -- git push origin HEAD:ds9/<box>` (needs the GitHub secret in the cloud), then `git fetch` on the Mac, and the git extension shows the branch. `ds9 rm` and `ds9 move` back up by pushing too.
+- **Upload** otherwise (uncommitted work, no remote): `ds9 create --agent claude --upload <folder>`, then one `ds9 exec` that makes a baseline: `git init -q && git add -A && git commit -qm "ds9: as uploaded"` in the workspace (when it has no `.git`), tagged `ds9-baseline`. Getting work out: "Bring back changes" runs `ds9 exec <box> -- sh -c 'git add -A && git diff --binary --cached ds9-baseline'`, saves the patch to `~/.mozaic/ds9/patches/<box>-<time>.patch`, records `work-brought-back`, and opens it in a diff panel with an "Apply to <folder>" action that runs `git apply --3way` (or `patch -p1` outside git) on the Mac only when clicked. Nothing on the Mac is ever overwritten automatically.
+
+All long `ds9` calls (`create`, `move`, `rm`) run through `detach.ts`: a tiny Node program that starts `ds9 ... --json` in its own session (`setsid` via `detached: true`), writes `stdout`, `stderr` and `exit` to `~/.mozaic/ds9/jobs/<id>/`, and exits. The reactor watches that folder. A Mozaic reload or restart therefore never SIGKILLs `ds9` halfway through a move or create, and on restart the reactor finds unfinished jobs from its fold (`job-started` without `job-ended`) and reads their files.
+
+**The Sandboxes panel.** A `[[section]]` `id = "sandboxes"`, `title = "Sandboxes"`, `icon = "server"`, `rail = "left"`, `opens = "sidebar"`, `query = "sandbox-view"`, `badge = "moving-count"`. Its blocks:
+
+- `header`, then `primary` "New sandbox from <folder>…" and `action` "Refresh".
+- One `listing` row per sandbox: name; `laptop` or `cloud`; state (`running`, `stopped`, `moving to the cloud…`, `missing`) as the item's tone; network; sessions using it, with a working dot when one is mid-turn; for cloud, "stops at 18:40" (amber under 1 h); the source (`repo octo/x @ main` or `uploaded from ~/src/x`).
+- Row menu: Use in this terminal · Open a terminal for it · Move to the cloud / Move to the laptop · Bring back changes · Stop · Start · Tools it may use… · Remove….
+- During a move: a `steps` block for that row (Backing up, Moving, Arriving, Reattaching sessions) driven by job progress and the carrier's reattach.
+
+The list comes from `ds9 ls --json`, run (detached) on open of a create, move or remove, on Refresh, and every `refresh-minutes` (default 5) while any sandbox is known. `sandboxes-listed` is recorded only when the list changed, so the never-trimmed log grows only with real changes.
+
+**Remove.** Default `ds9 rm <box> --<side>` (with backup). For an upload sandbox, DS9 refuses; the panel then says "Bring back changes first. Its changes since <last bring-back> are only in the sandbox." with "Bring back changes" and "Remove without backup" (confirm). Sessions using it are ended first (with the stop line).
+
+**For other extensions.** `mozaic:ds9/requests`:
+
+```wit
+create: func(spec: sandbox-spec) -> result<string, string>;          // the box's name, once made
+run: func(box: string, prompt: string, workspace: option<string>) -> result<string, string>; // the terminal stream it runs in
+use-here: func(box: string) -> result<_, string>;                    // on a terminal's stream
+move: func(box: string, to: side, now: bool) -> result<_, string>;
+bring-back: func(box: string) -> result<string, string>;             // the patch's path or the branch
+remove: func(box: string, without-backup: bool) -> result<_, string>;
+start: func(box: string) -> result<_, string>;
+stop: func(box: string) -> result<_, string>;
+refresh: func() -> result<_, string>;
+```
+
+`run` opens a terminal panel in the given (or front) workspace via the workspace extension's `add-panel`, sets its provider to `ds9/<box>`, and sends agent's `prompt`. The caller follows the answer with agent's `last-turns`, or by listing agent's `turn-finished` in its own `reacts`. The work is visible and steerable in a real panel, and reach-back works, because it is an ordinary session. Queries: `sandboxes() -> list<sandbox>`, `sandbox(box) -> option<sandbox>`. Facts: `sandbox-made`, `sandboxes-listed`, `tools-set`, `job-started`, `job-ended`, `move-started`, `move-finished`, `move-failed`, `work-brought-back`, `sandbox-removed`. Settings: `create-on` (`laptop`), `cloud-ttl` (`8h`), `reads-without-asking` (Q4 list), `offer-acts` (`false`), `holder-idle-minutes` (30), `refresh-minutes` (5).
+
+### Alternatives considered
+
+- **One `ds9` provider with the sandbox as a session option.** Fits if the other council's options land, but a provider per sandbox works with a plain per-session choice, shows each sandbox in every picker, and needs no new option channel. If options land, `ds9` can also accept `box` as an option; nothing here conflicts.
+- **Headless `ds9 agent <box> "<prompt>"` for automatic work.** Cheapest on the laptop and DS9-native, but it is not an ACP session: no panel, no reach-back, no approval cards, and its output is a separate log. Rejected for `run`; worth a later `run-headless` request.
+- **Always upload and copy the folder back over the Mac's.** Overwrites Dylan's own edits. Rejected for the patch.
+- **Always repo.** Forces committing and pushing WIP before every sandbox. Rejected as the only path.
+
+### Risks
+
+- **Data loss:** an upload sandbox's work lives only in the sandbox. Mitigated by the baseline, Bring back, and Remove refusing until brought back. A cloud sandbox stops (not deletes) at its limit; the panel warns under 1 h and sends an attention signal.
+- **Data loss:** `ds9` killed mid-create or mid-move by a reload. Mitigated by `detach.ts`.
+- **Leak:** an upload carries every file in the folder, `.env` included, into a sandbox that may have an open network. The form shows "Uploads everything in <folder>, including files git ignores" and lists `.env*` files it finds at the top level.
+- **Resource use:** `ds9 ls` every 5 min spawns a Node CLI for about a second.
+
+### Unsettled visible choices
+
+- Where Sandboxes lives: (a) a left-rail sidebar section, recommended; (b) a docked panel; (c) a dialog.
+- Provider names in pickers: (a) `Claude in ds9-x`, recommended; (b) `ds9-x (cloud)`; (c) `Sandbox · ds9-x`.
+- Bring back for an upload: (a) a patch in a diff panel with Apply, recommended; (b) write the sandbox's files to a sibling folder; (c) apply at once.
+- New sandbox default side: (a) laptop, recommended; (b) cloud; (c) ask every time.
+
+---
+
+## Q3. Move to the cloud and keep working
+
+### Recommendation
+
+**The flow (`move(box, to, now)`):**
+
+1. Check: the box is known, on the other side, not already moving. Find sessions using `ds9/<box>` from the fold of agent's `session-started`/`session-ended` (in ds9's `reacts`). If one is mid-turn and `now` is false, the panel asks: "Claude is working in <box>. Moving stops its turn; its files and conversation move with it." with Move now / Cancel.
+2. Record `move-started {box, from, to}`; write `~/.mozaic/ds9/boxes/<box>.json` `{side: from, state: "moving", movingTo: to}`. Carriers seeing it stop reconnecting and wait (rehome step 1); prompts Dylan sends meanwhile stay queued in the carrier's ring. Every provider `ds9/<box>` says `provider-changed` Preparing "moving to the cloud".
+3. Run `ds9 move <box> --to <to> --json [--ttl <cloud-ttl>]` through `detach.ts`. It backs up, packs Claude's sessions, moves, restores rules, and stops every process, the holder included.
+4. On exit 0: record `move-finished {box, to, backed-up, interrupted, warnings}`; write the state file `{side: to, state: "running"}`; re-offer `ds9/<box>` Ready. Each waiting carrier rehomes (Q1): starts a holder with `ds9 exec --<to> --detach` (the runtime and link files travelled in home), sends the cached `initialize`, then **`session/resume`** with the same session id and `/home/agent/workspace`, and answers the cut-off prompt, if any, with "<box> moved to the cloud". The terminal shows that turn interrupted; Dylan's next prompt, or one queued during the move, goes to the same conversation in the cloud.
+5. Then a sign-in check: the carrier's first prompt after a move is real work, so instead the reactor runs `ds9 exec <box> --cloud -- claude -p "Reply with ok" --max-turns 1` once (a few tokens) and records a warning on the row if it fails ("Claude isn't signed in in the cloud: sbx --cloud secret set anthropic"). DS9's own warnings (no GitHub secret, network rules restarted) show on the row too.
+
+**`session/resume`, not `session/load`.** The Mozaic panel already holds the whole history in the log; `session/load` replays every turn as `session/update`, which would duplicate turns and grow with history (against the "bounded work" rule). Resume continues from the transcript DS9 carried. `session/load` is used only when an adapter does not offer resume, and then the carrier drops the replay.
+
+**Panel during and after.** During: the row reads "Moving to the cloud…" with steps (Backing up, Moving, Arriving, Reattaching) and its sessions show the provider as Preparing. After: the row shows `cloud`, the time limit, "Backed up: /home/agent/workspace (branch …)", and any warning. Sessions show nothing new except the one interrupted turn.
+
+**Credentials.** None pass through Mozaic. The cloud sandbox takes the Docker cloud account's `docker-sbx:anthropic` and GitHub secrets; the Mac's MCP servers stay on the Mac and the sandbox still holds no socket, port or token. The sign-in check above covers the unverified Claude case.
+
+**Failure modes:**
+
+| Failure | What happens |
+|---|---|
+| Refused before anything changed (cloud not set up, a copy on the far side, bad ttl) | `move-failed` with DS9's words; state file back to `{side: from, running}`; carriers rehome on the source. |
+| Backup failed (no GitHub secret when moving back) | Row offers "Move without backup (files travel with it)". |
+| `sbx move` failed, "Nothing was moved" | As refused. |
+| "The move may have happened. Check: ds9 ls" | State `unknown`; reactor runs `ds9 ls --json`; carriers wait until a running copy is found, then rehome to it. Row says what DS9 said and lists both copies. |
+| Failure after the move (both copies kept, new one stopped) | Carriers rehome on the source (started with `ds9 start` if needed). Row shows "Left behind: …" and DS9's retry line. |
+| Mozaic restarts mid-move | `ds9 move` keeps running (detached); on restart the fold has `move-started` without an end, and the reactor reads the job's files. |
+| Laptop sleeps mid-move to the cloud | `ds9 move` on the Mac is suspended; `sbx move` has a 30-minute limit. Treated as the "may have happened" row. |
+| Arrived but Claude not signed in | Row warning from the check; the session's next turn fails with the adapter's auth error, shown in the terminal. |
+
+**Moving back to the laptop.** The same flow with `--to local`. Two differences shown on the row: a backup from the cloud needs the GitHub secret (otherwise offer "without backup"), and DS9 refuses while a stopped older copy it can't identify is on the laptop (`usage.md:1253-1260`), shown with DS9's own line. On the laptop the holder is held by DS9's detached `sbx exec`; a laptop sleep later stops the sandbox, and the carrier rehomes after waking.
+
+### Alternatives considered
+
+- **End the sessions before the move and start new ones after.** Simple, but the agent's next session would be new, without the conversation. Rejected.
+- **Let the carrier exit and have the agent resume after a stopped process.** Needs a new agent behavior (resume an ended session) and leaves Mozaic showing "session ended" during every sleep. Rehoming inside the carrier needs no agent change. Rejected.
+- **Wait for the turn to end automatically before moving.** Kinder, but a long turn can hold a move for an hour without saying so. Offered as an unsettled choice.
+
+### Risks
+
+- **Data loss:** a half-finished move. DS9 keeps both copies on any failure after `sbx move`; Mozaic never runs `ds9 rm` as part of a move and always shows "Left behind".
+- **Data loss:** the turn in flight at a move is stopped; its file changes travel, its unsent reply is lost. Stated in the confirm.
+- **Leak:** none added; secrets stay in Docker's account.
+- **Cost:** a cloud sandbox runs until its limit; a held holder makes the sweep renew it. The row shows the stop time.
+
+### Unsettled visible choices
+
+- Moving while Claude works: (a) confirm, then stop the turn, recommended; (b) wait for the turn to end, then move; (c) refuse.
+- What the terminal shows after a move: (a) only the interrupted turn and the provider name, recommended; (b) also a line "Moved to the cloud" in the terminal.
+
+---
+
+## Q4. Reach-back policy
+
+### Recommendation
+
+The policy lives in the carrier on the Mac (`policy.ts`), the only place every call passes and the only place the sandbox cannot reach.
+
+**Offered without asking (`reads-without-asking`, default):** `catalog_installed`, `catalog_about`, `mozaic_commands`, `workspace_workspaces`, `workspace_list_panels`, `canvas_layout`, `canvas_docked`, `terminal_cwd`, `terminal_busy`, `terminal_ports`, `git_current_repo`, `git_branches`, `devtools_building`, `devtools_last_build`. These say what is open and where, not what anyone typed or saw.
+
+**Offered, asking each time:** every other read: `terminal_command_output`, `terminal_commands`, `terminal_current_session`, `agent_last_turns`, `agent_prompts`, `agent_current_session`, `mozaic_settings`, `web_url`, `web_name`, `attention_signals`, `sketch_recent`, `sketch_format`, `claude_current_status`, `containers_placement`, `devtools_yours`, `workspace_links`, `workspace_opened`, and any read an extension adds later (unknown names ask).
+
+**Rules that apply to every call:**
+
+1. A call to a tool not in the session's `tools/list` (as the carrier filtered it) is refused without asking.
+2. A call to an allowed read whose `terminal` argument names anything other than the session's own terminal asks. Other sessions and other terminals are never read silently.
+3. Acts (`mozaic-act`) are offered only when the sandbox's `acts` is on (setting `offer-acts`, default off, overridable per sandbox from "Tools it may use…"), and ask every call.
+4. A call that needs asking before the session id is known is held (not passed) until the adapter's `session/new` or `session/resume` answer gives it; held over 60 s, it is refused. The session id is read from those responses (`result.sessionId`), not only from requests as the spike did (`carrier.mjs:108`, `:135`).
+5. The carrier replaces the reads server's instructions (`MOZAIC_MCP_INSTRUCTIONS`) for a sandbox with ones that do not tell the agent to read terminal output unasked.
+
+**The approval card** (an ordinary ACP `session/request_permission`, so it is the agent's normal card and Inbox entry). Title: `<box> (cloud) wants to <first sentence of the tool's description, lowercased>`, e.g. "ds9-mozaic (cloud) wants to read the output of a command in a terminal". The carrier keeps each tool's description from the `tools/list` it relays. The tool call's `rawInput` carries the arguments, so the card lists them as the agent already draws inputs; when `terminal` names another panel, the carrier adds its title from `workspace_list_panels`. A second line: "Its network is open, so what it reads can leave this Mac." (or "restricted to N hosts"). Options:
+
+- Reads: Allow once · Allow `<tool>` for this session (`allow_always`) · Reject.
+- Acts: Allow once · Reject.
+
+**Remembering.** "For this session" is kept in the carrier's memory only, and forgotten when the carrier ends (a Mozaic restart or a move asks again). Per-sandbox standing choices are the panel's "Tools it may use…" form, recorded as `tools-set {box, reads, acts}` and passed to the carrier as arguments. Nothing is remembered from a card beyond the session.
+
+**Leak analysis.** What can reach an open-network sandbox, and the gate:
+
+| Path | Content | Gate |
+|---|---|---|
+| Prompts, attachments and excerpts Dylan sends | What he chose to send | His own act |
+| Agent's notes (commands Claude started finishing) | Commands the sandbox itself ran on the Mac | Only after an approved `terminal_run` |
+| Allowed reads | Panel titles, folders, branch names, ports, extension docs | Default list; folders and branch names are the accepted residue |
+| Terminal output and command lines (may hold tokens), other sessions' turns and prompts, settings, browser URLs, notifications, sketches | Private | Asks every call (or once per session after "for this session") |
+| Reads aimed at another terminal | Private | Always asks, even for allowed tools |
+| Act results (`terminal_run` output) | Private | Each act asks |
+| The carrier's environment, the daemon socket, MCP server env | Secrets, socket path | Never sent: shims carry only MCP lines; `sbx exec` gets no env (assumed) |
+| Carrier and holder logs | Methods and sizes only | No bodies logged |
+
+### Alternatives considered
+
+- **All reads, as the spike.** Leaks terminal output and other sessions on a single tool call. Rejected.
+- **No reads unless the network is restricted.** Safest, but most Claude sandboxes are open and the safe reads are what make "what's open in Mozaic" answerable. Rejected as the default; a sandbox can be set to it from "Tools it may use…".
+- **"Always allow this tool for this sandbox" on the card.** One click turns a private read into a standing leak path that outlives the session. Kept in the panel form where it is deliberate.
+
+### Risks
+
+- **Leak:** panel titles can contain a running command's text (a terminal's title). Accepted residue; `workspace_list_panels` can be moved to the asking list if it shows anything private.
+- **Leak by approval fatigue:** "for this session" mitigates; acts never remember.
+- **New extensions' reads** default to asking, so the safe list never widens silently.
+
+### Unsettled visible choices
+
+- Default reads: (a) the short safe list above, recommended; (b) all reads; (c) none unless restricted.
+- Card title: (a) a plain sentence from the tool's description, recommended; (b) the tool name and JSON arguments, as the spike did.
+- Remembering: (a) reads "for this session", acts never, recommended; (b) ask every time for everything; (c) "always for this sandbox" on the card.
+
+---
+
+## Q5. Agent-extension changes versus what stays in the carrier
+
+### Recommendation
+
+Four additive changes in `extensions/agent`, one `mozaic ext bump` of agent (0.13.0 to 0.14.0) with upcasters that fill the new `provider` fields with `none` for old `provider-ready` facts:
+
+1. **`provider.folder: option<string>`** — "The folder sessions run in on the provider's own machine, sent in place of the terminal's." When set: `session/new` and `session/resume` get it as `cwd` (`session.rs:836-851`, `:877-881`), `session-started.cwd` records it, `renews` is false (the Mac shell moving does not concern the sandbox, `turn.rs:697`), tool-call paths are shortened against it, and the session is never routed into a container (`session.rs:402`). ds9 sets `/home/agent/workspace`. The carrier keeps rewriting `cwd` only when it is absent (older agent).
+2. **`provider.stop-line: option<string>`** — "A line written to the provider's input before the agent stops a session on purpose." In `run` (`session.rs:333-334`), when `shared.ending` is set (a deliberate end, `reactor.rs:279-286`), write the line, wait up to 2 s for the process to exit, then kill. Restarts are untouched.
+3. **`provider.terminal-env: option<string>`** — "A variable set to the terminal's stream id when the provider's program starts." Added in `launch` (`session.rs:389-398`). ds9 sets `MOZAIC_TERMINAL`. Not set by default, so other providers' environments do not change.
+4. **A failed start shows for any provider.** The agent's terminal items draw a `session-failed` as a notice: "<name> couldn't start: <reason>" with Retry (re-emits `provider-wanted` and restarts the stream's session) and the queued prompt marked "waiting". `claude`'s fallback is unchanged. The ds9 reactor also lists `session-failed` and turns a failure for `ds9/*` into `provider-changed` Unavailable with the reason and an attention signal.
+
+**Stays in the carrier:** the link, replay, liveness and rings; the stable key and `gen` rule; rehome through stops, sleeps and moves; MCP shims and the reach-back policy and cards; the runtime install; filtering `tools/list`; answering cut-off prompts. **Stays in the ds9 reactor:** offering providers, the sandbox list, jobs, the state files, the panel and requests.
+
+**MCP server policy stays in the carrier, not in the agent.** It is the security boundary and must see every call; an agent-level "which servers this session gets" would duplicate it and still need the carrier to rewrite commands to shims. No change to `mozaic_servers` (`session.rs:478-501`).
+
+**Nothing in the daemon, the host or `wit/reactor.wit` changes.** The clean stop that seemed to need "close stdin" is the stop line.
+
+### Alternatives considered
+
+- **Close the child's stdin in the host.** The natural signal, but a host change needing an issue. The stop line does the same inside the agent.
+- **A provider field listing MCP servers and gating.** Duplicates the carrier's job. Rejected for v1.
+- **Keep the carrier's `cwd` rewrite only.** Works for ACP but records the Mac folder as the session's folder, renews sessions when the Mac shell moves, and shortens paths wrongly.
+
+### Risks
+
+- The other council also changes `provider`; both must land in one bump or two sequential ones. Coordinate field names.
+- Tool-call file links still point at sandbox paths; opening one on the Mac shows the Mac's file of that name if it exists. The agent should not offer "open" for paths under a provider `folder` (part of change 1).
+
+### Unsettled visible choices
+
+- The failed-start notice: (a) a line in the terminal with Retry, recommended; (b) a card like an ask; (c) Inbox only.
+
+---
+
+## Q6. The kit
+
+### Recommendation
+
+**v1: one pinned, verified install, run by the carrier, into home.** `link/runtime/` holds:
+
+- `node.sha256`: Node 24 LTS version and the SHA-256 of `node-v<ver>-linux-arm64.tar.xz` and `-linux-x64.tar.xz`, taken from nodejs.org's `SHASUMS256.txt` when the version is bumped.
+- `package.json` and `package-lock.json` pinning `@agentclientprotocol/claude-agent-acp` (0.115.0 today, which bundles a Claude Code new enough for MCP, 2.1.333) with integrity hashes.
+- `install.sh`: download Node, check the hash with `sha256sum -c` (fail on mismatch), unpack; `npm ci --ignore-scripts --no-audit --no-fund` from the lockfile; all into `/home/agent/.mozaic/ds9/runtime/<hash>.tmp`, then `mv` to `<hash>` and touch `ok`. `<hash>` covers the three files and the architecture, so a changed pin is a new folder and an old one is never half-replaced. A `mkdir` lock keeps two carriers from installing at once.
+
+**When it runs.** Right after Mozaic makes a sandbox, as the last step of the create job, so a first session never hits the 30 s start deadline. Again by the carrier on attach or rehome when `<hash>/ok` is missing (a sandbox made outside Mozaic, an older pin, an amd64 cloud sandbox). The carrier says `provider-changed` Preparing "installing Node and the adapter in <box>" through the ds9 reactor while it runs; if it would exceed the start deadline it reports the failure with "try again in a minute" rather than hanging.
+
+**Laptop and cloud alike.** It runs through `sbx [--cloud] exec -i`, so the same script runs in both, and kits' startup commands not running in the cloud does not matter. Home travels on `ds9 move` (`usage.md:1098`), so the runtime moves with the sandbox; both sides are arm64, so it is reused. The holder and link files are copied separately per link hash (Q1), so a Mozaic update never needs a new runtime.
+
+**Restricted sandboxes** need `nodejs.org:443` and `registry.npmjs.org:443` for the install. Mozaic's create adds them to `--allow` for a restricted sandbox and says so in the form. Old sandboxes lacking them get a clear error naming `ds9 net allow`.
+
+**Later: a DS9 kit as a speed-up.** A `mozaic` kit (Dockerfile running the same `install.sh` into `/opt/mozaic/runtime/<hash>`), written by the reactor from `include_str!` and passed as `--kit` on create, so a sandbox arrives ready and needs no install network. The carrier checks `/opt` before home. It costs a 75-95 s cloud template build per pin change and a kit folder outside the extension, so it waits until first-use time is a real problem.
+
+### Alternatives considered
+
+- **The spike's unverified download.** A tampered or truncated tarball would run with access to the sandbox's sign-in proxy. Rejected.
+- **Kit only.** Sandboxes made outside Mozaic (or before a pin bump) would have no runtime, and every adapter bump means a new cloud template. Rejected as the only path.
+- **Push the runtime from the Mac over `sbx exec -i`.** Needs no sandbox network, but uploads ~100 MB per sandbox over the laptop's uplink and needs a Linux `node_modules` built on a Mac. Kept as the fix if restricted sandboxes become common.
+
+### Risks
+
+- **Leak/supply chain:** npm packages run with the sandbox's network. `--ignore-scripts` and lockfile integrity hashes limit it to the pinned code.
+- **Resource use:** ~150 MB per sandbox home; nothing on the Mac.
+- A Claude Code bundled with the adapter may lag the kit's own; pinned and bumped together.
+
+### Unsettled visible choices
+
+- None visible beyond the Preparing line's wording: (a) "Installing Node and the adapter in <box>", recommended; (b) "Getting <box> ready".
+
+---
+
+## Story breakdown (all questions, dependency order)
+
+Each is one pull request. Checks follow CLAUDE.md's tiers; the ds9 extension's are `cargo test -p ds9-extension`, `scripts/build-wasm`, and for `link/` `bun run typecheck`, `bun run check`, `bun run test`.
+
+1. **Agent: a failed start shows for any provider** (Q5.4). Done when a fixture provider that exits at once shows "<name> couldn't start: <reason>" with Retry in the terminal and the queued prompt waits. Checks: `cargo test -p agent-extension`, replay tests, window checks, `scripts/window` look.
+2. **Agent: `folder`, `stop-line`, `terminal-env` on a provider** (Q5.1-3), with the bump and upcasters. Done when a fixture provider with all three gets its folder as `cwd`, its env variable, its stop line before a deliberate end (not on a restart), and a moved shell does not renew it. Checks: as above plus the golden-types test.
+3. **ds9 link: carrier and holder as tested code** (Q1). Frames, rings, liveness, `gen`, stable key, stop line, idle, logs, fakes, and rehome for a stopped or vanished box. Done when the link and rehome tests pass against the fakes. Checks: `bun run typecheck`, `bun run check`, `bun run test`.
+4. **ds9 link: reach-back policy and cards** (Q4). Done when policy tests show allowed reads pass, private reads and other-terminal reads ask, acts ask only when offered, calls before the session id are held, and `tools/list` is filtered. Checks: as 3.
+5. **ds9 extension: providers per sandbox, the runtime, the Sandboxes panel** (Q2, Q6). `include_str!` link files, pinned verified install, `ds9 ls` fold, list with Start, Stop, Use in this terminal, Open a terminal, Remove with backup rules, Tools it may use…. Done when a sandbox Dylan already has shows in the panel and a terminal can run Claude in it with Mozaic's tools. Checks: ds9 tier, window checks, `scripts/window` look, one manual session in a real local sandbox.
+6. **ds9: make a sandbox from a folder, bring work back, requests for other extensions** (Q2). Repo or upload with baseline, `detach.ts` jobs, Bring back as a patch with Apply, `create`/`run`/`use-here`/`bring-back`/`remove` and the ⌘P command. Done when "New sandbox from this folder…" makes one, Claude edits a file there, and Bring back shows the diff that applies cleanly on the Mac. Checks: ds9 tier, window checks, manual run.
+7. **ds9: move to the cloud and back** (Q3). `move` request, state files, steps on the row, rehome with `session/resume`, sign-in check, the failure table. Done when a session in a laptop sandbox moves to the cloud, its next prompt continues the same conversation, and it moves back the same way. Checks: rehome tests with the fake move, ds9 tier, one real move each way.
+8. **The real sleep test and follow-ups** — run spike 1's lid-closed test against story 3's carrier for a laptop and a cloud sandbox, and record results in the extension guide's ds9 page; decide on the kit speed-up from the measured first-use time. Done when both results are written down and any bug found has a test.
+
+## Follow-ups not in v1
+
+- Adopting a running turn across a Mozaic restart instead of cutting it.
+- `run-headless` through `ds9 agent` for work that needs no panel.
+- Pushing the runtime from the Mac for restricted sandboxes.
+- Opening sandbox files from tool-call links (`ds9 exec cat` into a read-only file panel).

@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:334","extensions/agent/src/session.rs:353-366","extensions/agent/src/session.rs:846-874"],"kind":"codebase","title":"A provider process that exits loses the conversation"}}

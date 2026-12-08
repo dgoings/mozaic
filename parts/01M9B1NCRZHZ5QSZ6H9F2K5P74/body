@@ -1,0 +1,1 @@
+In a test window HOME is a temporary folder; the spike's carrier read the home folder from the user record. The carrier always runs `sbx` with HOME from `os.userInfo().homedir` and a minimal environment.

@@ -1,0 +1,1 @@
+Expect a resume after a real sleep, not a live turn (`usage.md:2093-2100`). The carrier's rehome starts the sandbox again and resumes. The real sleep test is S-L3.

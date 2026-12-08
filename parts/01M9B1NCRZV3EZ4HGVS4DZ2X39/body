@@ -1,0 +1,1 @@
+Spike 1: the cloud kit has Claude Code 2.1.306, the local one 2.1.337, and the adapter refuses MCP servers below 2.1.328. The runtime uses the Claude Code bundled with the pinned adapter (2.1.333 at 0.115.0) on both sides.

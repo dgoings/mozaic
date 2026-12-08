@@ -1,0 +1,1 @@
+ds9-A proposed a provider per sandbox with the shell on the Mac; ds9-B proposed placing the terminal like containers does. Both agreed on a provider per sandbox. The orchestrator took ds9-A's narrower shape because v1's leak can be handled at the carrier, and the placement work is self-contained enough to add later.

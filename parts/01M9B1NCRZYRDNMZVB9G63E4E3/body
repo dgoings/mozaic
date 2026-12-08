@@ -1,0 +1,1 @@
+A loose `carrier/` folder in an extension is not in the built package, which is why the spike needed `MOZAIC_SDK`. Helper code must be embedded in the wasm and written out by the reactor.

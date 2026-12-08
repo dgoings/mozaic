@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/bin/mozaic/mcp.rs:230-234"],"kind":"risk","title":"Mozaic's reads server also serves every extension's last 50 records"}}

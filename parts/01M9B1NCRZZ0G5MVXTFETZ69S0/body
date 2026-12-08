@@ -1,0 +1,1 @@
+`ds9 rm` refuses when the workspace has files outside a checkout, which every `--upload` sandbox has (`~/source/ds9/docs/usage.md:858-896`). With the ruling never passing `--force`, Mozaic can bring an upload's work back but never remove the sandbox; it tells Dylan the command.

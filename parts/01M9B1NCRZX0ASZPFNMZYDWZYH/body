@@ -1,0 +1,1 @@
+Under AG-2 the ds9 reactor offers `ds9/<box>` only to streams that chose it, so the agent's provider picker shows a sandbox once it has been used. Dylan picks a new one from the Sandboxes row or the ⌘P command, which call `choose-provider` directly (spec q-unknown-id).
