@@ -1,0 +1,1 @@
+Workbook's JSON has no short id field; the CLI accepts id prefixes.
