@@ -1,0 +1,1 @@
+Bundled fonts need `build.ts` to copy `renderer/fonts/` beside the built `styles.css`, and `@font-face` URLs relative to it. Neither proposal noticed the build step.

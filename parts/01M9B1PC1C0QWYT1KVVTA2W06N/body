@@ -1,0 +1,1 @@
+Member A proposed a `panes` tiling case with a bump, arguing two facts describing one choice could disagree. Member B proposed a separate `split` record with a `shown` flag and no bump. The ruling took B's: an upcaster on `tabs-changed` risks every workspace's tabs, and an additive record cannot.

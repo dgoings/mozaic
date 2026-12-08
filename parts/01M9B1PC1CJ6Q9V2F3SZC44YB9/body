@@ -1,0 +1,1 @@
+Member A proposed `theme-fonts` with shipped font files and a `theme-shape` radius scale. Member B proposed `faces`, a single corner cap and fonts bundled in the window. The ruling took B's: smaller contract, default look unchanged by construction, no CSP question.

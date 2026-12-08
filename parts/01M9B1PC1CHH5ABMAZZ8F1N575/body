@@ -1,0 +1,314 @@
+# Window: split-and-snap panes, canvas snapping, the Deckard theme, block gaps (council member A)
+
+Repo read: `/Users/dylan.goings/source/mozaic-fork` on `main`. Everything cited as `path:line` was read. Things marked **Assumed** were not verified.
+
+## Facts this proposal rests on (verified)
+
+- Tabs and tiling are stored by the canvas extension: `enum tiling {one, side-by-side, grid, main-stack}` and `record tabs {open, active, tiling}` (`extensions/canvas/wit/canvas.wit:19-35`), recorded by `set-tabs` (`canvas.wit:125`, `extensions/canvas/src/reactor.rs:100-130`) as `tabs-changed`. Package is `mozaic:canvas@0.7.0` (`canvas.wit:2`); the 0.6.0 to 0.7.0 bump already has a `tabs_changed_0_6_0` upcaster mapping the tiling enum case by case (`extensions/canvas/src/folds.rs:131-145`), so a bump with an enum-mapping upcaster is an established pattern.
+- `mozaic:ui` duplicates the layout types: `interface layout` with `tiling`, `tabs`, `arrangement`, and the `[[layout]]` record naming requests, where newer entries (`docked`, `dock`) are `option<...>` (`wit/ui.wit:1762-1846`). Canvas names them in `extensions/canvas/mozaic.toml:52-63`. The window calls them by name through `laid()` (`app/src/renderer/panels.ts:89-94`), so no extension name leaks into the window.
+- The window: `WorkspaceView` draws Overview (canvas or list) when `tabs.active === null`, otherwise `Tiles` (`app/src/renderer/WorkspaceView.tsx:378-413`). `Tiles` is a CSS grid from the pure `tiled()` (`app/src/renderer/tabs.ts:55-89`), with a per-pane header, "Show alone" (`only()`, `tabs.ts:40`) and a focus-on-pointerdown (`WorkspaceView.tsx:593-660`). The tiling menu shows only with more than one tab (`WorkspaceView.tsx:462`, `527-584`). Gap and main share come from canvas settings `tile-gap`, `main-share` (`canvas.wit:220-223`, `app/src/renderer/atoms.ts:646-649`).
+- Shortcuts: `move-<way>` is ⌥⌘arrow, `resize-<way>` is ⇧⌥⌘arrow, in the Window menu, and every key is user-rebindable (`app/src/main/shortcuts.ts:35-53`).
+- Canvas drag and resize: `moved`/`resized` (`app/src/renderer/canvas.ts:237-247`) applied in `reshape` (`app/src/renderer/Canvas.tsx:778-790`); minimum 160 by 100 (`canvas.ts:8`). No snapping. ⌥ is not used during a drag (only `ctrlKey`/`metaKey`, `Canvas.tsx:349,424`).
+- Themes: `interface theme` = palette (22 entries incl. `shadow`), 68 optional roles, terminal, swatches (`wit/ui.wit:1203-1339`). `applyTheme` sets CSS variables, `data-theme`, `data-appearance` (`app/src/renderer/themes.ts:32-44`). An offered theme arrives with its `pkg` (`app/src/generated/mozaic_window.ts:91-94`).
+- Fonts are system fonts: `--font-mono` "JetBrains Mono"… and `--font-ui` -apple-system (`app/src/renderer/styles/base.css:96,106`). CSP is `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:` (`app/src/renderer/index.html:5`), so `font-src` falls back to `'self'`.
+- Radii: 161 `border-radius` declarations in `styles/`, mostly 8px (41), 6px (32), 999px (19), 7px (13), 50% (8); no radius variables exist.
+- The stylesheet is every `.css` under `styles/`, recursively, `base.css` first (`app/scripts/stylesheet.ts:7-13`), so a new `styles/chrome/` folder is picked up with no build change.
+- Contrast tests read only `extensions/canvas/mozaic.toml` (`app/test/textContrast.test.ts:48`, `app/test/syntaxContrast.test.ts:40`), and the syntax test asserts the theme ids are exactly the four Catppuccin ones and that every syntax role is set (`syntaxContrast.test.ts:47-58`).
+- Catalog already serves extension files to the window through the content store: `image: func(path) -> result<content-ref, string>` (`extensions/catalog/wit/*.wit:215`, D381).
+- Block kit: `list-entry` has `actions`, `stacked` (on `listing`), `mark: option<run-state>`, `badges`, `edge` (`wit/ui.wit:203-237`, `334-345`); `toggle` (`:558-566`); `pick-list` (`:584-592`); `form-field.segmented` exists but the standalone `choice` block has no segmented option (`:422-434`, `:614-625`); `timeline-event`, `card`, `checklist`, `bar`, `progress` exist.
+- The Deckard brief's pane model: tab = one arrangement of panes; split side by side or above; drag the border; panes fill the tab; one focused pane; empty pane with "+" and close; zoom; minimized strip; auto-minimize when it can't fit (`ds9/docs/superpowers/specs/2026-11-27-assistant-shell-design-brief.md:148-211`). The relic: tmux-style panes "not now, tiling is rethought after committing", and per-component minimum size "may be a small window change later" (`design-relic.md:140,148-150`); themes are colors only (`design-relic.md:227`).
+
+---
+
+## 1. Tiling: split panes with snapping
+
+### Recommendation
+
+**Where it lives: a fifth case of the tabs `tiling`, named `panes`** (menu name "Split"), stored by the canvas extension beside the tabs, drawn by the window's existing `Tiles`. Overview (the canvas) stays the first tab, so switching back to the full canvas is one click or ⇧⌘[ and the split comes back unchanged when you return. Nothing else about workspaces changes; the four existing tilings keep working and stay the default.
+
+**Mapping the Deckard words onto Mozaic.** A Deckard *tab* (an arrangement of panes) is a Mozaic *workspace* in Split; a Deckard *tile* is a panel; the Deckard *minimized strip* is Mozaic's tab strip: open tabs whose panel is in a pane draw as shown, the rest draw as not shown but keep running (every Mozaic panel keeps running anyway). This gives Dylan Daily and Work "tabs" as workspaces (⌘1 to ⌘9 already switch them) without a second level of tabs.
+
+**Stored data (flat, no recursion).** Panes are a list of rectangles that exactly tile the tab area, in thousandths of its width and height. A split tree is never stored; every layout the window can make is a guillotine partition, and the window derives dividers from shared edges.
+
+In `extensions/canvas/wit/canvas.wit`, bumped to `0.8.0` with `mozaic ext bump`:
+
+```wit
+enum tiling { one, side-by-side, grid, main-stack, panes }
+
+/// One rectangle of a split tab, in thousandths of the tab's width and height, holding a panel or empty.
+record pane {
+  panel: option<string>,
+  x: u32, y: u32, w: u32, h: u32,
+}
+
+// types.arrangement gains:
+panes: option<list<pane>>,
+
+// facts
+/// The split tab's panes changed: where each sits and what it holds.
+record panes-arranged { panes: list<pane> }
+
+// requests
+/// Split the tab into these panes, asked on the workspace's id: each at least 50 thousandths wide and tall, none overlapping, together covering the tab, a panel in one pane at most, 16 panes at most.
+arrange-panes: func(panes: list<pane>) -> result<_, string>;
+```
+
+- `tabs-changed` changes shape only because `tiling` gains a case, so the upcaster is `tabs_changed_0_7_0`, mapping each old case to the same new one (exactly the shape of `folds.rs:131-145`). `panes-arranged` is a new fact, no upcaster. The `layout` query is a query, so `panes` is added without one (`docs/extensions/reference.md:157`).
+- Fold: `Canvas` gains `panes: Option<Vec<Pane>>`; `layout()` returns it. Reactor `arrange_panes` validates in O(n²) with n ≤ 16 (bounded per message): bounds within 0..=1000, minimum 50, no pairwise overlap, area sum = 1,000,000, no panel twice. It does not check that panels are open tabs; the window keeps that consistent and draws an unknown or departed panel as an empty pane, so a stale panel id can never lose a layout.
+- `extensions/canvas/mozaic.toml` `[[layout]]` gains `panes = "arrange-panes"`.
+
+In `wit/ui.wit` `interface layout`: `tiling` gains `panes`; a `pane` record as above; `arrangement.panes: option<list<pane>>`; `layout.panes: option<request-name>` ("A request taking `panes`, each a `pane`. Tabs can't be split without it."). Regenerate `app/src/generated` and goldens.
+
+**Snap sizes.** While a divider is dragged it snaps, within 12 screen pixels, to: 1/4, 1/3, 1/2, 2/3, 3/4 of the whole tab along that axis; every other divider position on the same axis (so edges line up across rows); and the midpoint of the two panes it separates. Hold ⌥ to drag freely. A pane never goes below 160 by 100 pixels (the canvas's `SMALLEST`, `canvas.ts:8`) or 50 thousandths. Double-click a divider to even out the two sides. The fractions are constants in v1; a `pane-snaps` setting can come later.
+
+**Window pieces** (all in `app/`, no daemon, host, or `reactor.wit` change):
+
+- `app/src/renderer/panes.ts` (pure, vitest-tested, beside `tabs.ts`): `paned(panes, tabs)` returns the same `Tiled` shape `tiled()` returns (grid columns from the sorted distinct x edges as `minmax(0, <span>fr)`, rows likewise, each pane spanning its lines), with `Cell.panel` widened to `string | null` for empty panes; `split(panes, at, axis)` halves pane `at` (snapped to whole thousandths); `closed(panes, at)` gives the space to the neighbours that exactly cover one of its sides (always exists in a guillotine partition); `dividers(panes)` returns collinear edge segments with the panes on each side; `dragged(panes, divider, to, bounds)` and `snapped(position, marks, radius)`; `seeded(tabs, share)` converts the current tiling's cells into panes, so choosing Split from Side by side, 2 × 2 or Main + stack keeps what you see.
+- `Tiles` (`WorkspaceView.tsx:593`): when `tabs.tiling === "panes"` it lays out from `paned()`; a `PaneDividers` overlay (absolute, in the gap, `col-resize`/`row-resize` cursor) shows faint snap ticks along the track on hover and the snapped fraction ("1/2") next to the pointer while dragging; layout updates live in local state and `arrange-panes` is sent once on pointer-up.
+- **Visible split controls.** Every pane header, and the tab strip's tools when one tab fills the area (`WorkspaceView.tsx:461`), gain "Split right" and "Split down" icon buttons and the existing "Show alone" becomes the zoom button. The Tile tabs menu gains "Split" and shows from one open tab, not two.
+- **Empty pane.** A centered "+" button with the text "Add a panel" and a small × "Close pane" at its top right. "+" opens the same picker as New Panel… (`NewPanelButton`/`newPanel.entries`) with, above it, "In this workspace": this workspace's panels that are not in a pane, open tabs first. Picking puts the panel in that pane (opening its tab).
+- **Tab strip semantics in Split.** A tab whose panel is in a pane draws as selected; others draw unselected. Clicking an unshown tab puts its panel into the focused pane (the panel it replaces stays an open tab). Closing a tab empties its pane. A panel opened from elsewhere (Files, an agent's "open beside") goes into the first empty pane, else replaces the focused pane's panel.
+- **Focus and keys.** One pane is focused (accent border as today). New menu commands in `shortcuts.ts` Window menu: Split Right (⌘D), Split Down (⇧⌘D), Zoom Pane (⇧⌘↩). In Split, ⌥⌘arrow (`move-<way>`) focuses the pane that way and ⇧⌥⌘arrow (`resize-<way>`) moves the focused pane's edge that way to the next snap mark (one fact per press); on the canvas they keep their current meaning. ⌘W closes the focused tab (pane becomes empty), and ⌘W on an empty pane closes the pane. Ctrl+Tab still cycles panels.
+- **Zoom.** Zoom sets tiling to `one` with that panel active; the stored panes are untouched, and while panes are stored a "Back to split" button (and ⇧⌘↩ again) returns to `panes`. Overview never touches the panes either.
+- `inFront` (`tabs.ts:48-51`) uses `paned()` in Split so attention and "in front" logic see the shown panels.
+
+**Deckard pane model, v1 versus later.**
+
+| Brief piece | v1 | Why |
+|---|---|---|
+| Split side by side / above, drag border, panes fill the tab, focused pane, keyboard focus | Yes | The ask. |
+| Empty pane with "+" and close | Yes | Needed to split before choosing what goes in. |
+| Zoom | Yes, as Show alone plus Back to split | Already half exists (`only()`). |
+| Minimized strip | Yes, as the tab strip (unshown open tabs) | No new surface; the brief's own rule "restore needs an empty pane" holds. A right-edge strip waits. |
+| Fit-everything (auto-minimize least recent when too small) | Later | Needs per-panel minimum sizes and shape ranges, which the relic dropped (`design-relic.md:140`). v1 only stops dividers at 160 by 100. |
+| Tile fitted inside a pane with blank space (shape ranges) | Later | Same reason. |
+| Drag a pane header onto another pane to swap or move | Later | Nice, not needed for "works smoothly". |
+
+**Reconciling with D9 and D115.** D9 says core knows only "a region hosts panels" and layout comes from providers (`docs/decisions/0004-layout-is-a-plugin.md:9`); panes live entirely in the canvas layout provider's facts and are offered to the window through an optional `[[layout]]` request, so a provider without `panes` simply has no Split, and panels learn nothing about panes. It stores no tiling tree, only rectangles. D115 chose the canvas as the default over a plain split grid; that stays: the canvas remains Overview and the default, and Split is a fifth tiling you opt into from a tab, the same "tiling as an action" D9's default describes. The relic's "tiling is rethought after committing" is this rethink, now asked for by finish criterion 6.
+
+### Alternatives considered and rejected
+
+1. **A new workspace `view` (`canvas | lst | panes`)** in place of Overview. Rejected: Overview would stop being the canvas, so "switch back to the full canvas" becomes a view switch that loses the split from view, and the tabs' four tilings would then sit beside a second tiling system. A tiling case keeps one model: Overview is always the canvas, tabs are always the full-screen area.
+2. **Store a split tree as a flat list of nodes with parent indices** (`{parent, axis, share}`). Workable in WIT, but every change re-validates a tree, upcasters get harder, and the window would draw with nested flexboxes. Rectangles validate in a few lines and render with the CSS grid `Tiles` already uses.
+3. **Avoid the bump by keeping `tiling` unchanged and adding a `split: bool` beside it** in a new fact. Rejected: two facts would describe one choice and could disagree ("side by side" and split at once), and the window's `Tiling` type would lie. The bump costs one upcaster with a proven pattern.
+4. **Several split layouts per workspace (Deckard tabs inside a workspace).** Waits; workspaces already give separate arrangements and ⌘1 to ⌘9.
+
+### Risks
+
+- **Data loss:** a wrong upcaster could drop every workspace's tabs. Mitigate with a `folded!` test that folds a 0.7.0 `tabs-changed` for each tiling case and one 0.6.0 fact through both upcasters. Panes are never deleted by switching tiling, zooming or closing panels; a departed panel only empties its pane.
+- **Deploy skew:** a window older than canvas 0.8.0 would fail to decode `"tiling": "panes"`. Ship the window and canvas change in the same pull request (`scripts/deploy` builds both), and have `members()` fall back to `one` when it sees an unknown tiling.
+- **Resources:** live dragging only touches React state; one tiny fact per drag or key press. Validation is bounded at 16 panes. Each pane holds a live panel (a terminal, an agent view), so many panes cost what many open tabs already cost; no new process.
+- **Shortcut clash:** ⌘D and ⇧⌘D may already mean something inside a terminal or editor panel (**Assumed** not; check in story T4). They are rebindable.
+
+### Unsettled visible choices
+
+1. Name in the menu: **"Split"** (pick) / "Panes" / "Custom".
+2. Where a panel opened from elsewhere goes in Split: **first empty pane, else replace the focused pane's panel** (pick) / split the focused pane along its long side / open as an unshown tab with a mark.
+3. Split controls: **icon buttons in each pane header plus menu commands** (pick) / only in the pane's ⋯ menu / hover-only.
+4. Snap marks: **fractions of the whole tab plus other dividers plus the midpoint** (pick) / fractions only / a 12-column grid.
+5. Divider width: **the existing `tile-gap` (10px) as the hit area** (pick) / a fixed 4px divider as Deckard's `space-4` with a wider invisible hit area.
+
+### Story breakdown
+
+- **T1. Canvas stores split panes.** Bump canvas to 0.8.0, `tiling.panes`, `pane`, `panes-arranged`, `arrange-panes` with validation, `arrangement.panes`, `[[layout]] panes`; `mozaic:ui` layout additions and regenerated types; `members()` treats an unknown tiling as `one`. Done when: fold and reactor tests show old facts upcast and bad layouts refused, and the window still behaves exactly as today. Checks: `cargo test -p canvas-extension`, `scripts/build-wasm`, `UPDATE_GOLDEN=1 cargo test -p mozaicd --test daemon the_app_has_the_generated_types_for_each_protocol`, `bun run typecheck`, `bun run check`, `bun run test`.
+- **T2. Split a tab and fill its panes.** `panes.ts` (`paned`, `split`, `closed`, `seeded`) with vitest; `Tiles` draws panes and empty panes with "+" and close; Split in the tiling menu; Split right/down buttons; tab strip semantics; zoom and Back to split. Done when: in `scripts/window`, a terminal tab is split right and down, an empty pane gets a panel from "+", Overview shows the canvas and the split returns intact. Checks: window tier plus a `scripts/window` steps file.
+- **T3. Drag dividers with snapping.** `dividers`, `dragged`, `snapped` with vitest; `PaneDividers` overlay, snap ticks and label, ⌥ for free, double-click to even out, one request on pointer-up. Done when: dragging snaps at 1/3, 1/2, 2/3 and lines up with a neighbouring divider; looked at in `scripts/window`. Checks: window tier.
+- **T4. Keys for panes.** Split Right, Split Down, Zoom Pane menu commands; ⌥⌘arrows focus and ⇧⌥⌘arrows step edges in Split; ⌘W on an empty pane closes it. Done when: a split can be made, navigated, resized and zoomed with the keyboard alone. Checks: window tier (`app/test` for shortcuts).
+
+---
+
+## 2. Snapping on the free canvas
+
+### Recommendation
+
+**Smallest useful version: edge snapping to other panels, off by default, behind a setting.** Canvas settings gain `canvas-snap: bool` ("Line panels up with their neighbours as you move and resize them"), default `false` in `extensions/canvas/mozaic.toml [settings]`, so today's free canvas is unchanged.
+
+When on, while you drag a header or a resize handle, each moving edge of the panel (left, right, top, bottom; for resize only the right and bottom) snaps to the nearest edge of any other panel on this workspace's canvas within 8 screen pixels (divided by zoom to get world units), considering: the same edge (align lefts, tops), the opposite edge (sit flush), and the opposite edge plus `tile-gap` (sit beside with the tiled gap). A thin accent guide line is drawn along the snapped edge across both panels while it holds. Hold ⌥ to move freely. Keyboard nudges (`nudged`, `stretched`, `canvas.ts:271-273`) do not snap.
+
+Implementation: a pure `snappedRect(rect, change, others, zoom, gap)` in `canvas.ts` returning `{rect, guides}`, applied inside `reshape` (`Canvas.tsx:778-790`) after `moved`/`resized`, using the `others` rects the canvas already has from `arranged()`. Only rects in or near the viewport are considered, so the per-move work is bounded (a workspace has tens of panels at most).
+
+### Alternatives considered and rejected
+
+1. **Snap to halves and thirds of the viewport.** Rejected for the canvas: the canvas pans and zooms, so the viewport fractions move under the panels and the stored positions mean nothing later. That belongs to Split, where the area is fixed.
+2. **A world grid (every 20 or 40 units).** Rejected as the first step: it changes every placement, including ones you did not mean to align, and at low zoom it is invisible. Could be a second value if the setting becomes an enum (`off | edges | grid`), which is why the field is named for the behavior, not `snap-to-edges`.
+3. **On by default.** Rejected: changes today's behavior (CLAUDE.md "changes are additive").
+
+### Risks
+
+- Resource: per pointer move O(n) comparisons, n small; no facts until pointer-up (unchanged).
+- Feel: 8 px may be sticky at high zoom; the radius is in screen pixels to keep it constant.
+
+### Unsettled visible choices
+
+1. Default: **off** (pick, required by the rules) / on.
+2. Bypass key: **⌥ while dragging** (pick) / ⌘ (taken by group selection on empty canvas) / none.
+3. Guides: **thin accent line across both panels** (pick) / none / a dashed line across the whole canvas.
+
+### Story breakdown
+
+- **C1. Snap panels to neighbours on the canvas.** `canvas-snap` setting, `snappedRect` with vitest, guide lines, ⌥ bypass. Done when: with the setting on, a dragged panel aligns and sits flush or a gap away from its neighbour; with it off nothing changes. Checks: `cargo test -p canvas-extension` (settings default), `scripts/build-wasm`, window tier, a look in `scripts/window`.
+
+---
+
+## 3. The Deckard theme
+
+### Recommendation
+
+Deliver the look as **three layers**, each usable by any theme, so nothing in the window is Deckard-specific except a named chrome style:
+
+1. **Colors**: an ordinary `[[theme]]` (no WIT change).
+2. **Type and shape tokens**: two new optional records on `mozaic:ui` `theme`, plus one optional name for chrome.
+3. **Chrome**: a window stylesheet `app/src/renderer/styles/chrome/machined.css`, every rule scoped under `:root[data-chrome="machined"]`, selected by the theme's `chrome = "machined"`.
+
+**New optional fields on `theme.theme`** (`wit/ui.wit:1329-1338`):
+
+```wit
+/// The typefaces a theme uses, as CSS font-family lists; each falls back to the window's own.
+record theme-fonts {
+  /// Text in panels and menus.
+  text: option<string>,
+  /// Code, terminals, times, and counts.
+  mono: option<string>,
+  /// The frame: tab names, panel names, and the titlebar.
+  frame: option<string>,
+  /// Readouts in the frame, such as the working line.
+  readout: option<string>,
+  /// Font files the theme's extension ships in its `fonts/` folder, loaded before the theme applies.
+  files: option<list<font-file>>,
+}
+record font-file { family: string, path: string, weight: option<string>, style: option<string> }
+
+/// Sizes a theme can change.
+record theme-shape {
+  /// Corners of small things: keys, chips, tick boxes.
+  radius-small: option<string>,
+  /// Corners of buttons, inputs, menus, and panels.
+  radius: option<string>,
+  /// Corners of dialogs and cards.
+  radius-large: option<string>,
+  /// Corners of pills and badges.
+  radius-pill: option<string>,
+}
+
+// theme gains:
+fonts: option<theme-fonts>,
+shape: option<theme-shape>,
+/// A frame style the window draws, such as `machined`; one the window doesn't know is ignored.
+chrome: option<string>,
+```
+
+Window changes:
+
+- `base.css` gets `--font-frame`, `--font-readout` (defaults: `var(--font-ui)` and `var(--font-mono)`), and `--radius-small` (4px), `--radius` (8px), `--radius-large` (12px), `--radius-pill` (999px); a mechanical pass replaces the literal radii with `var(--radius-*)` mapped to today's nearest scale step only where the value equals that step (8px → `--radius`, 999px → `--radius-pill`, 4px → `--radius-small`, 12px → `--radius-large`); 6px and 7px get `calc(var(--radius) - 2px)` / `- 1px`; `50%` (lamps) and `0` stay. Existing themes must look pixel-identical (screenshot check).
+- `applyTheme` (`themes.ts:32-44`) sets or removes `--font-*`, `--radius-*`, and `root.dataset.chrome`, the same set-or-remove pattern it uses for roles.
+- Sizes (tab bar 36px, tile frame 26px) are **not** theme tokens in v1; `machined.css` sets them on its own selectors, since only the chrome style changes them.
+
+**The Deckard theme** lives in **its own extension, `extensions/deckard-theme`** (package `mozaic:deckard-theme`), made from `templates/theme`: one `[[theme]]` `id = "deckard"`, `appearance = "dark"`, `chrome = "machined"`. Its own extension keeps canvas untouched, lets Dylan's fork carry it whether or not upstream takes it, and matches "an extension offers one as a `[[theme]]` table" (`extensions/canvas/mozaic.toml:334`). Mapping from `tokens.json`:
+
+| Mozaic | Deckard token | Value |
+|---|---|---|
+| bg | chassis | #0c0d0e |
+| surface | ground-1 | #101214 |
+| surface-sunken | well | #0a0b0c |
+| line | line-1 | #1f2326 |
+| fg | ink-1 | #dfe3e6 |
+| muted | ink-2 | #a0a8af |
+| faint | ink-3 | #868e96 |
+| accent | accent | #f5a623 |
+| accent-soft | accent-off | #3d3017 |
+| bad, red | mark-needs-you | #ff6a4d |
+| cyan | mark-new | #6fd0ff |
+| warn, orange | accent | #f5a623 |
+| ok, green; yellow, teal, blue, purple, pink | not in the system; muted instrument hues | #7fc98a; #e8c26a, #6cc4b0, #7aa7e0, #b9a2e8, #e09ac0 |
+| shadow | none in the brief | `0 1px 0 #08090a, 0 6px 18px rgb(0 0 0 / 0.5)` |
+
+Roles: `titlebar-bg` steel-3 #25292d, `titlebar-fg` ink-1; `rail-bg` steel-3, `rail-icon` ink-2, `rail-icon-active` accent, `rail-badge-bg` #ff6a4d, `rail-badge-fg` chassis; `sidebar-bg` ground-1; `canvas-bg` chassis, `canvas-grid` line-1; `panel-bg` ground-1, `panel-border` line-1, `panel-focus-border` accent, `panel-header-bg` face-1 #1c1f22, `panel-header-fg` #e8ecef; `group-frame` line-2; `menu-bg` ground-3 #181b1e, `menu-border` line-2 #3d444a; `input-bg` well, `input-border` line-2, `input-focus-border` accent, `placeholder` ink-3; `button-bg` ground-3, `button-hover-bg` ground-2 #14171a; `link` accent-ink #f8bd58; `selection` accent-off; `focus-ring` accent; `block-bg` ground-2; `chip-bg` ground-3, `chip-fg` ink-2; every syntax role set from the muted hues (the syntax test needs all of them, ≥ 4.5:1 on the terminal background). Terminal background ground-1, ANSI from the hues above. Swatches `orange, cyan, green, purple, blue, yellow, teal, pink`. Fonts: `frame` "Chakra Petch", "Arial Narrow", sans-serif; `text` "IBM Plex Sans", -apple-system, sans-serif; `mono` "IBM Plex Mono", ui-monospace, Menlo, monospace; `readout` "Doto", "IBM Plex Mono", monospace. Shape: all radii 2px except `radius-small` 1px (brief: nothing rounder than 2px except lamps).
+
+I checked the text-contrast rules of `textContrast.test.ts` against this palette with a one-off calculation (same formula): muted 7.2 to 8.2:1, accent 8.6 to 9.7:1, ok/warn/bad mixed 8.8 to 12.3:1, badges 7.6 to 8.9:1, the @ sign 8.1:1, the update pill 7.8 to 10.1:1. All clear 4.5:1.
+
+**How the contrast tests cover it:** both tests change `themesIn(readFileSync(canvas))` to read every `extensions/*/mozaic.toml` that has a `[[theme]]`; the syntax test's "cover Frappé, Latte, Macchiato, and Mocha" keeps reading canvas alone so it stays true. Additive: the four themes are still checked the same way.
+
+**The chrome (`machined.css`)**, all under `:root[data-chrome="machined"]`: titlebar, tab strip and rails as steel (gradient steel-1 → steel-3, top bevel steel-hi, hard edge steel-edge); tab names in `--font-frame` upper case with letter spacing; the active tab with an accent strip; canvas panel headers (`.tp > header`) and pane headers (`.pane > header`) as faceplates (face-1 → face-2, face-lip hairline) with names in `--font-frame`; ridged grips on pane dividers and panel headers; `PanelDot` drawn as a lamp (round, inner glow when working; square for needs-you); the focused pane as an accent edge. **Content inside panels is not touched** beyond fonts and radii, honoring "the metal stays on the frame". Colors come from the palette and from a few chrome-only custom properties the theme sets through roles where they exist; steel values the roles can't express are literals in `machined.css` (it is the machined style; another chrome would bring its own).
+
+**Fonts.** All four families are SIL Open Font License 1.1 (IBM Plex, Chakra Petch, Doto; **Assumed** from their Google Fonts listings, to be confirmed in story H4 by reading each `OFL.txt`), which allows bundling with the license text. v1 has two steps: first the theme names the families with good fallbacks, so it works at once with fonts installed on the Mac and degrades to system fonts otherwise; then the extension ships `fonts/*.woff2` plus `OFL.txt`, `mozaic build` copies `fonts/` (as it copies `screenshots/`), catalog gains `font: func(path) -> result<content-ref, string>` reading only `<extension>/fonts/*.woff2` up to 2 MB (the `image` precedent), and the window loads each `font-file` with `new FontFace(family, bytes)` before applying the theme. Loading from an `ArrayBuffer` makes no fetch, so the CSP needs no change (**Assumed**; if Chromium applies `font-src` to it, add `font-src 'self' blob:` to `index.html`, which is window code).
+
+**v1 includes:** palette, roles, terminal, syntax; fonts by name and shipped files; radii tokens; `machined` chrome for titlebar, rails, tab strip, panel and pane headers, dividers, lamps, focus. **Waits:** dot-matrix readouts for the working line in pane headers (needs the panel-state line drawn in headers), the VU meter, the nameplate, metal keys for header buttons, light appearance, size tokens.
+
+### Alternatives considered and rejected
+
+1. **CSS shipped by the theme's extension and injected by the window** (CSP allows inline styles). Rejected: it styles the window's private class names from outside, breaks silently on any window refactor that Biome, typecheck and tests can't see, and gives every extension unlimited power over the window's look and layout. A named chrome style in `app/` is reviewed and tested with the markup it targets.
+2. **Chrome as many optional theme fields** (`titlebar-gradient`, `bevel-hi`, `grip`, `lamp-glow`…). Rejected: dozens of fields that only one style uses, and gradients, bevels and grips are structure, not values; the window would still need the CSS that uses them.
+3. **Bundling the fonts in the window** (`app/src/renderer/fonts`). Simplest, but it puts one personal theme's fonts in every Mozaic install. Kept as the fallback if the catalog route proves awkward.
+4. **Putting the theme in canvas** beside the four. Rejected: canvas is upstream's; Deckard is Dylan's.
+
+### Risks
+
+- **Visual regressions** from the radius pass: mechanical, but 161 declarations. Mitigate by mapping only exact scale values and comparing before/after screenshots of each theme in `scripts/window`.
+- **Private data / resources:** none new; fonts are a few hundred KB loaded once; catalog reads only `fonts/*.woff2` inside the extension's folder.
+- **Contrast of chrome text** on steel (tab names on #32373c) isn't covered by the tests; check by hand (ink-1 on steel-1 is about 7:1 by the same formula, **Assumed** from a mental estimate, verify in H3).
+
+### Unsettled visible choices
+
+1. Where the theme lives: **its own extension `deckard-theme`** (pick) / in a single `deckard` extension with the Deckard panels / in canvas.
+2. Chrome scope in v1: **frame only (titlebar, rails, tab strip, headers, dividers, lamps)** (pick) / frame plus readouts / frame plus buttons and inputs as metal keys.
+3. Upper-case frame labels: **yes, as the system says** (pick) / keep Mozaic's casing.
+4. `ok` green, which Deckard doesn't define: **#7fc98a muted green** (pick) / reuse `mark-new` cyan / reuse accent.
+
+### Story breakdown
+
+- **H1. Themes can set fonts, corners and a chrome style.** `theme-fonts` (without `files`), `theme-shape`, `chrome` in `mozaic:ui`; `--font-frame`, `--font-readout`, radius variables and the mechanical radius pass in `styles/`; `applyTheme` sets and clears them. Done when: the four themes look unchanged and a fixture theme changes fonts and corners. Checks: wit tier (golden, regenerate types), window tier, `scripts/window` screenshots.
+- **H2. The Deckard theme.** `extensions/deckard-theme` from `templates/theme` with palette, roles, terminal, syntax, swatches, fonts by name, shape, `chrome = "machined"`, an `ABOUT.md`; contrast tests read every extension's themes. Done when: ⌘P → Themes offers Deckard and both contrast tests pass for it. Checks: `bun run test`, `scripts/build-wasm`, `cargo test -p deckard-theme-extension` if the template has tests.
+- **H3. Machined chrome.** `styles/chrome/machined.css` for titlebar, rails, tab strip, panel and pane headers, dividers with grips, lamps, focus edge. Done when: Deckard looks machined in `scripts/window` and other themes are untouched. Checks: window tier, a look in `scripts/window`.
+- **H4. Themes ship their own fonts.** `font-file` list, `mozaic build` copies `fonts/`, catalog `font` request, window `FontFace` loading; Deckard ships the four families' woff2 and OFL texts. Done when: Deckard shows Chakra Petch and Plex on a Mac without them installed. Checks: `cargo test -p mozaicd --bin mozaic`, `cargo test -p catalog-extension`, `scripts/build-wasm`, window tier.
+
+---
+
+## 4. Block gaps for Deckard panels
+
+### Recommendation
+
+Compose almost everything from existing blocks; add **three optional fields**, no new blocks:
+
+| Need | Built from | Gap |
+|---|---|---|
+| Suggestion row with accept and dismiss | `listing` of `list-entry` with two `actions` and `stacked` (the Inbox's pattern, `ui.wit:343-344`) | none |
+| Status lamp | `list-entry.mark: run-state` and the panel dot; the lamp look is chrome CSS | none |
+| Switch | `toggle` block (`ui.wit:558-566`); drawn as a switch by `machined.css` | none |
+| Multiple-choice prompt | `form` with a `choice` field (segmented for ≤ 4) | none |
+| Agenda timeline rows | `listing` (grouped by `group` for morning/afternoon, `badges` for linked tasks and Slack threads, `detail` for the second line) | **`list-entry.lead: option<string>`**: short text in a monospace gutter before the label, such as `09:30–09:45` |
+| Ranked tick rows (Todo) | `listing` rows | **`lead`** for the rank, and **`list-entry.tick: option<tick>`** with `record tick { done: bool, sent: sent }`: a tick box before the label that sends `sent` with `done` flipped |
+| Segmented choice outside a form | `choice` block | **`choice.segmented: option<bool>`**, matching `form-field.segmented` (`ui.wit:624`) |
+
+`pick-list` with `many` was considered for Todo, but it sends the whole set of values on each tick and has no rank, second line, badges or row actions; a `tick` on a row keeps the request per task, which is what a task extension wants. `timeline-event` was considered for the agenda, but it is a conversation event (person, text, when) with no row actions or badges.
+
+All three are `option<...>` fields in `wit/ui.wit` edited in place; regenerate types and goldens; the 19 hand-built `ListEntry {` and 13 `Choice {` literals in extensions and templates get `lead: None, tick: None` / `segmented: None`. Styles in `styles/kit/` (the listing's file) and `styles/kit/choice` if split out.
+
+### Alternatives considered and rejected
+
+1. **New blocks `agenda` and `todo`.** Rejected: they bake one app's shape into the shared kit; a gutter and a tick on rows serve agenda, Todo, run lists and changelogs alike.
+2. **Compose with no WIT change** (time in `detail`, a "Done" action button for ticks). Works today but looks nothing like the design and loses the scannable time column; the two fields are small.
+3. **VU meter or dot-matrix readout as blocks.** Rejected for content: the brief keeps them on the frame only ("Never inside tile content", `tokens.json` readout usage).
+
+### Risks
+
+- Every hand-built record must still compile (CLAUDE.md); a missed literal breaks the build, caught by `scripts/build-wasm`.
+- A tick that fails to send must revert, not stay ticked (draw from the extension's answer, as `toggle` does).
+
+### Unsettled visible choices
+
+1. Lead gutter width: **fits the widest lead in the listing, monospace** (pick) / fixed 6ch / fixed 11ch for time ranges.
+2. Ticked rows: **label struck through and muted** (pick) / muted only / moved to the end.
+3. Segmented look: **same as the form's segments** (pick) / pill toggle group.
+
+### Story breakdown
+
+- **B1. Rows can lead with a time or rank and carry a tick box.** `list-entry.lead`, `list-entry.tick`, drawing, literals updated. Done when: a fixture listing shows an agenda with times and a ranked todo that ticks through its request. Checks: wit tier, window tier, `scripts/build-wasm`.
+- **B2. A choice can draw as segments.** `choice.segmented`. Done when: a fixture app's choice draws as segments and remembers the pick. Checks: wit tier, window tier.
+
+---
+
+## Overall order
+
+T1 → T2 → T3 → T4 (finish criterion 6), C1 independent after nothing, H1 → H2 → H3 → H4 (criterion 5), B1, B2 independent. T1 and H1 both regenerate `mozaic:ui` types; land them one after the other, not in parallel.
+
+Nothing here changes the daemon, the host or `wit/reactor.wit`.

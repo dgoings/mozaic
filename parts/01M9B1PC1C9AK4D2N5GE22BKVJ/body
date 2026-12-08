@@ -1,0 +1,1 @@
+Both members proposed edge snapping off by default; A used a bool, B an enum. The ruling took B's enum.

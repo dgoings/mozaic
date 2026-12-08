@@ -1,0 +1,1 @@
+The `split` kit block (list and detail side by side) owns `styles/kit/split.css` and the `.kit-split` class. Split tiling's styles go in `styles/kit/split-tiles.css` with their own class names.

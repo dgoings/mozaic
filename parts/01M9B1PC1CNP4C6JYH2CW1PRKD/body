@@ -1,0 +1,1 @@
+WN-2 gives them focus and divider meanings in Split. `panelArranged` parses them; the Split meaning must apply only while a split is shown, so canvas and tiling users see no change.

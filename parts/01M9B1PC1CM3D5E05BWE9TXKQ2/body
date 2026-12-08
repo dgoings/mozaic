@@ -1,0 +1,1 @@
+Reading every extension's themes would break "cover Frappé, Latte, Macchiato, and Mocha". That one check keeps reading canvas's themes; the per-theme contrast checks read all.

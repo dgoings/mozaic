@@ -1,0 +1,1 @@
+The root `Cargo.toml` has `members = [..., "extensions/*", ...]` and `exclude = ["spike", "templates/theme"]`. Every folder under `extensions/` has a `Cargo.toml` today. `extensions/deckard-theme` will have none, so it must be added to `exclude` or every cargo command fails. `scripts/build-wasm` already builds a folder without one.

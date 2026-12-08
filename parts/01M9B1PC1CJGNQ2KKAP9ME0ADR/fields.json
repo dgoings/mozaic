@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["Cargo.toml:3-4","scripts/build-wasm:169"],"kind":"codebase","title":"A theme-only extension must be excluded from the Cargo workspace"}}
