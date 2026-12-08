@@ -4,6 +4,7 @@ use mozaic_ui::TreeNode;
 use mozaic_wit_json::WitResult;
 
 #[test]
+#[ignore = "loads the built file extension, which the real tier builds"]
 fn files_marks_dotfiles_and_opens_a_link_out_of_the_folder_where_it_points() {
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("notes");
