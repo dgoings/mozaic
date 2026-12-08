@@ -1,0 +1,1 @@
+existing() also skips a self-stopping entry so cancel, answers and set-option during the up-to-2 s close are refused rather than sent into a channel nobody reads.
