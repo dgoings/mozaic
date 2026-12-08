@@ -1,0 +1,1 @@
+Measured with ps on the adapter's process tree in the scratch driver: after session/new about 280 MB (node adapter 97 MB, codex app-server 132 MB, plus the MCP servers the user's own ~/.codex config starts); after one turn about 650 MB (codex 408 MB), after a resume about 330 MB. Codex's own MCP servers (from the user's config) are part of every session's cost.
