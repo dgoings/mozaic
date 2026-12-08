@@ -1,0 +1,1 @@
+The done count comes from status list's `tasks`, so dropping done tasks loses nothing drawn. The status map holds only not-done tasks.
