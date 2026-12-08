@@ -1,0 +1,1 @@
+Yes. claude-agent-acp 0.94.0 answers initialize with sessionCapabilities.close {} and loadSession true, and registers session/close to closeSession. codex-acp 2.13.0 advertises close, resume and load. So AG-8's stop is close-then-kill for both Claude and Codex.
