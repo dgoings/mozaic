@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p codex-extension -p ds9-extension -p claude-extension -p containers-extension -- --include-ignored","load":"5.41","result":"failed","seconds":8.8,"title":"provider extensions (first run)","where":"laptop"}}
