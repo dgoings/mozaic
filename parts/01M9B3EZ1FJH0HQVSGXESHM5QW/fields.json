@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p workbook-board-extension","load":"23.32","result":"passed","seconds":2.35,"title":"final unit tests","where":"laptop"}}
