@@ -1,0 +1,1 @@
+The story's Rig test asks for a signal naming the command, but block-finished has exit code, duration, lines and pages only. The test's signal names the exit code and the terminal stream. The triggers doc says so.
