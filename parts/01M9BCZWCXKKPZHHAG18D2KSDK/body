@@ -1,0 +1,1 @@
+Add also refuses at 2000 open todos so a runaway agent cannot grow the list without bound.
