@@ -1,0 +1,1 @@
+A6b's stop tests now wait up to 2 s for an unanswered close and still pass.
