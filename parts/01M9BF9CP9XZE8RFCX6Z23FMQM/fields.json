@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"target/debug/mozaic lint extensions/memory","load":"2.36","result":"passed","seconds":0.2,"title":"mozaic lint","where":"laptop"}}
