@@ -1,0 +1,1 @@
+A Rig test looks for reactor.wasm under the built folder named by MOZAIC_BUILT. A new worktree has an empty built folder, which is the state CI is in, so a worktree before its first build of the extensions reproduces CI exactly.
