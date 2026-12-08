@@ -384,8 +384,10 @@ name = "canvas-extension"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "mozaic-canvas",
  "mozaic-fold",
  "mozaic-reactor",
+ "mozaic-test",
  "mozaic-ui",
  "mozaic-wit-json",
  "mozaic-witgen",

@@ -61,6 +61,7 @@ collapse-panel = "collapse-panel"
 sections = "arrange-sections"
 docked = "docked"
 dock = "dock-panels"
+split = "set-split"
 
 [[place]]
 id = "suggestions"
