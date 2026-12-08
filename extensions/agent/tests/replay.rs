@@ -4,19 +4,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mozaic_agent::{
     AgentWanted, AgentWantedReply, AnswerAsk, AnswerAskReply, AnswerChanged, AnswerQuestion,
     AnswerQuestionReply, Ask, AskOption, Attachment, Cancel, CancelCarryOn, CancelReply,
-    CarryOnNow, CarryOnPlanned, CarryOnSent, ChangeAnswer, ChangeAnswerReply, ClaudeState, Claudes,
-    ClaudesReply, CommandFinished, CommandStarted, ConfigSet, ConfigValue, ContentRef,
-    CopyAsContext, CopyAsContextReply, CurrentSession, Excerpt, Items, LastTurns, LatestSaid,
-    LimitRead, LimitReset, LimitStatus, LimitWarning, LimitWindow, OptionsChanged,
-    PermissionAnswered, PermissionAsked, Plan, PlanStatus, PlanUpdated, Prompt, PromptQueued,
-    PromptReply, Prompted, Provider, ProviderReady, QuestionAnswer, QuestionAnswered,
+    CarryOnNow, CarryOnPlanned, CarryOnSent, ChangeAnswer, ChangeAnswerReply, ChooseProvider,
+    ChooseProviderReply, ClaudeState, Claudes, ClaudesReply, CommandFinished, CommandStarted,
+    ConfigSet, ConfigValue, ContentRef, CopyAsContext, CopyAsContextReply, CurrentSession, Excerpt,
+    Items, LastTurns, LatestSaid, LimitRead, LimitReset, LimitStatus, LimitWarning, LimitWindow,
+    OptionsChanged, PermissionAnswered, PermissionAsked, Plan, PlanStatus, PlanUpdated, Prompt,
+    PromptQueued, PromptReply, Prompted, Provider, ProviderReady, QuestionAnswer, QuestionAnswered,
     QuestionAsked, QuestionReply, RecentPrompts, RecentPromptsReply, ResumeWanted, RunSteps,
-    Running, Selection, SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted,
-    SessionStarted, SetOption, SetOptionReply, Steered, SubagentBegan, SubagentChanged,
-    SubagentCost, SubagentPart, SubagentProgressed, SubagentStarted, SubagentState, SubagentText,
-    SubagentTextReply, Subagents, TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled,
-    ToolUpdated, TurnFinished, TurnInterrupted, TurnOpened, TurnStarted, UsageLimit, UsageLimits,
-    UsageStatus,
+    Running, Selection, SessionBar, SessionEnded, SessionFailed, SessionLost, SessionMeta,
+    SessionRestarted, SessionStarted, SetOption, SetOptionReply, Steered, SubagentBegan,
+    SubagentChanged, SubagentCost, SubagentPart, SubagentProgressed, SubagentStarted,
+    SubagentState, SubagentText, SubagentTextReply, Subagents, TextAdded, TextStreamed,
+    ThoughtHeard, ToolCall, ToolCalled, ToolLines, ToolUpdated, TurnFinished, TurnInterrupted,
+    TurnOpened, TurnStarted, UsageLimit, UsageLimits, UsageStatus, Variable,
 };
 use mozaic_attention::{Dismiss, DismissReply, Severity, SignalCleared, Signals};
 use mozaic_terminal::{BlockFinished, BlockStarted, SessionReason};
@@ -3014,4 +3014,156 @@ fn claudes_takes_no_arguments() {
         },
     );
     assert!(matches!(reply, ClaudesReply::Err { .. }), "{reply:?}");
+}
+
+const CODEX_SESSION: &str = "019b0000-0000-7000-8000-000000000001";
+
+fn codex_offered(rig: Rig) -> Rig {
+    rig.log(
+        PROVIDERS,
+        &ProviderReady {
+            provider: Provider {
+                provider: "codex".into(),
+                name: "Codex".into(),
+                program: "node".into(),
+                args: vec![
+                    "/cache/adapters/2.13.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+                        .into(),
+                ],
+                env: vec![Variable {
+                    name: "NO_BROWSER".into(),
+                    value: "1".into(),
+                }],
+                agent_version: "0.172.0".into(),
+                adapter_version: Some("2.13.0".into()),
+                adapter: None,
+                meta: None,
+                sign_in: None,
+                start_mode: None,
+                fallback: false,
+                folder: None,
+                place: None,
+            },
+        },
+    );
+    rig
+}
+
+fn codex_chosen() -> Rig {
+    let rig = codex_offered(started());
+    let reply = rig.request(
+        STREAM,
+        &ChooseProvider {
+            provider: "codex".into(),
+        },
+    );
+    assert_eq!(reply, ChooseProviderReply::Ok { value: () });
+    rig
+}
+
+fn play_codex(rig: &Rig, transcript: Transcript) -> Player {
+    let codex = rig.spawned();
+    assert_eq!(codex.program, "node");
+    codex.play(transcript)
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_codex_turn_plays_back_into_tool_lines_titled_from_title_with_no_limit_or_cost() {
+    let rig = codex_chosen();
+    prompt(&rig, "Add a line to notes.txt and list the files here");
+    let mut player = play_codex(&rig, transcript("codex-turn"));
+    let finished = rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    player.finished().unwrap();
+    assert_eq!(finished.stop_reason, "end_turn");
+    assert_eq!(
+        rig.query(STREAM, &ToolLines { count: 2 }),
+        ["✓ Editing files", "✓ ls"]
+    );
+    let change = &edit_tool(&rig).changes[0];
+    assert_eq!(
+        (change.path.as_str(), change.added, change.removed),
+        ("/work/notes.txt", 1, 0)
+    );
+    let text: String = rig
+        .facts::<TextAdded>(STREAM)
+        .into_iter()
+        .map(|added| added.text)
+        .collect();
+    assert_eq!(
+        text,
+        "ready. notes.txt now has two lines. The files here are notes.txt and todo.txt."
+    );
+    let session = rig
+        .query(STREAM, &CurrentSession {})
+        .expect("the session started");
+    assert_eq!(session.provider, "codex");
+    assert_eq!(
+        serde_json::to_value(session.usage).unwrap(),
+        json!({"used": "23005", "size": "258400", "cost": null})
+    );
+    assert!(
+        !rig.query(STREAM, &SessionBar {})
+            .iter()
+            .any(|item| item.key == "cost")
+    );
+    assert!(rig.query(ACCOUNT, &UsageLimits {}).is_empty());
+    assert!(rig.facts::<LimitRead>(ACCOUNT).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_codex_conversation_cut_off_by_a_restart_resumes_with_session_resume() {
+    let rig = codex_offered(started_with(CARRY_ON_AFTER_ONE_SECOND));
+    rig.log(
+        STREAM,
+        &SessionStarted {
+            provider: "codex".into(),
+            session_id: CODEX_SESSION.into(),
+            cwd: "/work".into(),
+            agent_version: "0.172.0".into(),
+            adapter_version: Some("2.13.0".into()),
+            mode: Some("agent".into()),
+            modes: vec!["read-only".into(), "agent".into()],
+            steering: true,
+            options: Vec::new(),
+            place: None,
+        },
+    );
+    rig.log(
+        STREAM,
+        &TurnStarted {
+            turn: 1,
+            prompt: "Add a line to notes.txt and list the files here".into(),
+            cwd: "/work".into(),
+            context_note: None,
+            attachment: None,
+            excerpts: Vec::new(),
+        },
+    );
+    restarted(&rig);
+    let recorded = transcript("codex-turn");
+    let created = recorded
+        .lines
+        .iter()
+        .find_map(|line| match line {
+            Line::Agent(message) if message["id"] == "uuid-2" => Some(message["result"].clone()),
+            _ => None,
+        })
+        .expect("the recording starts a session");
+    let mut setup = recorded.through(2);
+    let mut answer = created;
+    answer.as_object_mut().unwrap().remove("sessionId");
+    setup.lines.extend([
+        Line::Client(json!({"jsonrpc": "2.0", "id": "r1", "method": "session/resume"})),
+        Line::Agent(json!({"jsonrpc": "2.0", "id": "r1", "result": answer})),
+    ]);
+    let mut player = play_codex(&rig, setup);
+    rig.wait_for::<CarryOnPlanned>(STREAM, |_| true);
+    player.finished().unwrap();
+    assert_eq!(
+        player.sent("session/resume")[0]["params"]["sessionId"],
+        CODEX_SESSION
+    );
+    assert!(player.sent("session/new").is_empty());
 }
