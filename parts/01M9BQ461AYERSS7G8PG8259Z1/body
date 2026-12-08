@@ -1,0 +1,1 @@
+armed() answers option<schedules-armed> using the fact's own record, so the reactor compares what it is about to record with what is held and records only a change.
