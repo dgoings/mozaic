@@ -18,6 +18,11 @@ const CODEX_BOX: &str = "ds9-web-p2m7a";
 const CLAUDE: &str = "claude-agent-acp";
 const LISTING: &str = r#"{"boxes":[{"name":"ds9-api-k3x9q","where":"local","id":"ds9-api-k3x9q","status":"running","network":"open","agent":"claude"},{"name":"ds9-web-p2m7a","where":"cloud","id":"ds9-web-p2m7a","status":"running","network":"-","agent":"codex"}],"warnings":[]}"#;
 
+fn launched(spawned: &Spawned) -> (String, Vec<String>) {
+    assert_eq!(spawned.program, "/bin/sh");
+    (spawned.args[4].clone(), spawned.args[5..].to_vec())
+}
+
 fn fake(name: &str) -> String {
     mozaic_test::repo()
         .join("fixtures/ds9")
@@ -134,17 +139,15 @@ fn a_sandbox_is_offered_only_to_the_terminal_that_chose_it_and_runs_its_claude_t
     probe.send_line("/opt/homebrew/bin/node");
     probe.exit(Some(0));
     let carrier = rig.spawned();
-    assert_eq!(carrier.program, "node");
-    assert!(carrier.args[0].ends_with("/carrier.mjs"));
-    assert!(Path::new(&carrier.args[0]).starts_with(cache(&rig)));
-    assert!(Path::new(&carrier.args[0]).is_file());
-    assert_eq!(flag(&carrier.args, "--box"), BOX);
-    assert_eq!(flag(&carrier.args, "--sbx"), fake("sbx.mjs"));
-    assert_eq!(flag(&carrier.args, "--ds9"), fake("ds9.mjs"));
-    assert_eq!(
-        Path::new(flag(&carrier.args, "--state")),
-        data(&rig).as_path()
-    );
+    let (program, args) = launched(&carrier);
+    assert_eq!(program, "node");
+    assert!(args[0].ends_with("/carrier.mjs"));
+    assert!(Path::new(&args[0]).starts_with(cache(&rig)));
+    assert!(Path::new(&args[0]).is_file());
+    assert_eq!(flag(&args, "--box"), BOX);
+    assert_eq!(flag(&args, "--sbx"), fake("sbx.mjs"));
+    assert_eq!(flag(&args, "--ds9"), fake("ds9.mjs"));
+    assert_eq!(Path::new(flag(&args, "--state")), data(&rig).as_path());
     assert!(
         carrier
             .env
@@ -177,7 +180,7 @@ fn a_sandbox_is_offered_only_to_the_terminal_that_chose_it_and_runs_its_claude_t
 
     prompt(&rig, ON_THE_MAC);
     let mac = rig.spawned();
-    assert_eq!(mac.program, CLAUDE);
+    assert_eq!(launched(&mac).0, CLAUDE);
     let _mac = answered(&rig, ON_THE_MAC, mac);
     assert_eq!(rig.query(ON_THE_MAC, &StreamProvider {}), "claude");
     assert_eq!(ds9_offers(&rig).len(), 1);
@@ -202,7 +205,7 @@ fn a_terminal_on_automatic_runs_claude_with_no_ds9_process_file_or_offer() {
     let rig = started();
     prompt(&rig, ON_THE_MAC);
     let mac = rig.spawned();
-    assert_eq!(mac.program, CLAUDE);
+    assert_eq!(launched(&mac).0, CLAUDE);
     let _mac = answered(&rig, ON_THE_MAC, mac);
     assert!(ds9_offers(&rig).is_empty());
     assert!(
