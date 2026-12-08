@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p workbook-board-extension --run-ignored all","load":"7.65","result":"passed","seconds":1.89,"title":"nextest with ignored","where":"laptop"}}
