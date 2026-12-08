@@ -1,0 +1,1 @@
+A listing button's request is sent exactly as given, unlike palette entries, which the window prefixes with the package. A bare 'use-sandbox' failed with 'has no running reactor'. The Rig tests didn't catch it because they call the request directly; the fold test now checks the full name.
