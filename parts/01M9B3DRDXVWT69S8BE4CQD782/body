@@ -1,0 +1,1 @@
+same_encoding compares exactly, so an extension whose arrangement lacks `split`, such as a customized copy of canvas made before this change, no longer passes the [[layout]] check with the new daemon. Only canvas ships a [[layout]]. Making optional fields tolerated would be a daemon change and needs an issue.
