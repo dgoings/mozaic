@@ -1,0 +1,1 @@
+A file whose folder exists is watched for creation by the host's folder watch, so it shows when it appears; if the folder is missing it appears within a minute.
