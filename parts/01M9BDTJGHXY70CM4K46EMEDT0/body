@@ -1,0 +1,1 @@
+Replies are matched to pending ids per channel, capped at 1024, and shaped by the method that was asked.
