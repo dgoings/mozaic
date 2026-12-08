@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo clippy -p agent-extension -p provider-extension --target wasm32-wasip2 --no-default-features --features reactor -- -D warnings","load":"7.86","result":"failed","seconds":12,"title":"wasm clippy on the agent reactor","where":"laptop"}}
