@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"title":"Codex ignores OPENAI_BASE_URL; a made-up key was sent once to api.openai.com and got 401"}}

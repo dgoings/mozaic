@@ -1,0 +1,1 @@
+Codex ignores OPENAI_BASE_URL; a made-up key was sent once to api.openai.com and got 401
