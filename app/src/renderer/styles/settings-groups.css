@@ -14,13 +14,13 @@
 
 .settings-pane .settings-fold {
   margin-top: 18px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 
 .settings-pane .settings-fold > summary {
   padding: 9px 12px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   color: var(--muted);
   font-size: var(--text-small);
   font-weight: 600;
@@ -43,7 +43,7 @@
 }
 
 .settings-pane .settings-fold > .settings-section:last-child {
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 min(8px, var(--corner-max)) min(8px, var(--corner-max));
 }
 
 .settings-pane .setting.nested {

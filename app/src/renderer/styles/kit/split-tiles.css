@@ -76,7 +76,7 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  border-radius: 2px;
+  border-radius: min(2px, var(--corner-max));
   background: transparent;
 }
 
@@ -99,7 +99,7 @@
   z-index: 4;
   padding: 2px 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--surface);
   color: var(--fg);
   font-size: 12px;

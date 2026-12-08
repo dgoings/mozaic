@@ -104,6 +104,9 @@
   --bad-text: color-mix(in srgb, var(--bad) 50%, var(--fg));
   --rule: color-mix(in srgb, var(--line) 60%, transparent);
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  --font-frame: var(--font-ui);
+  --font-readout: var(--font-mono);
+  --corner-max: 9999px;
   --term-font: var(--font-mono);
   --term-font-size: 13px;
   color-scheme: dark;
@@ -154,7 +157,7 @@ kbd {
   padding: 1px 5px;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: var(--surface-sunken);
   color: var(--muted);
   font: 11px var(--font-mono);
@@ -215,7 +218,7 @@ kbd {
 
 .chapter {
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
@@ -290,7 +293,7 @@ kbd {
 .problem pre {
   margin: 6px 0 0;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface-sunken);
   color: var(--muted);
   font: 12px / 1.4 var(--font-mono);
@@ -301,7 +304,7 @@ kbd {
 .problem button {
   padding: 2px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--surface);
   color: var(--fg);
   font: inherit;
@@ -315,7 +318,7 @@ kbd {
 
 .block {
   background: var(--block-bg);
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   box-shadow: var(--shadow);
   overflow: clip;
   border-bottom: 0;
@@ -335,7 +338,7 @@ kbd {
 
 .dens-compact .block,
 .dens-raw .block {
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   box-shadow: none;
 }
 
@@ -394,7 +397,7 @@ kbd {
   flex: none;
   padding: 2px;
   border: 0;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -477,7 +480,7 @@ kbd {
 .chip {
   flex: none;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--group-strong);
   color: var(--chip-fg);
   font: 600 11.5px var(--font-mono);
@@ -599,7 +602,7 @@ kbd {
   gap: 6px;
   padding: 5px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--group-strong);
   color: var(--button-fg);
   font: 500 13px var(--font-ui);
@@ -666,7 +669,7 @@ kbd {
   padding: 1px 5px;
   overflow: hidden;
   border: 0;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: none;
   color: inherit;
   font: inherit;
@@ -700,7 +703,7 @@ button.segment[aria-expanded="true"] {
 
 .composer {
   padding: 8px var(--composer-inset) 10px;
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -772,7 +775,7 @@ button.segment[aria-expanded="true"] {
 .diff-body {
   max-height: 60vh;
   overflow: auto;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--surface-sunken);
   font: 12px / 1.55 var(--font-mono);
 }
@@ -864,14 +867,14 @@ button.segment[aria-expanded="true"] {
 .context-bar::-webkit-meter-bar {
   height: 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
 .context-bar::-webkit-meter-optimum-value,
 .context-bar::-webkit-meter-suboptimum-value,
 .context-bar::-webkit-meter-even-less-good-value {
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: currentcolor;
 }
 
@@ -887,7 +890,7 @@ button.segment[aria-expanded="true"] {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--menu-border);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--menu-bg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   color: var(--menu-fg);
@@ -914,7 +917,7 @@ button.segment[aria-expanded="true"] {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: none;
   color: var(--fg);
   font: 13px var(--font-ui);
@@ -1005,13 +1008,13 @@ button.segment[aria-expanded="true"] {
 
 .block.signed > .block-header {
   background: var(--group);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
 }
 
 .at {
   flex: none;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: color-mix(in srgb, var(--agent) 12%, var(--surface));
   color: color-mix(in srgb, var(--agent) 72%, var(--fg));
   font: 600 11px var(--font-ui);
@@ -1088,7 +1091,7 @@ button.segment[aria-expanded="true"] {
 
 .markdown code {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: var(--surface-sunken);
   font: 12.5px var(--font-mono);
   font-size: var(--text-small);
@@ -1097,7 +1100,7 @@ button.segment[aria-expanded="true"] {
 .markdown pre {
   padding: 10px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--term-bg);
   overflow-x: auto;
 }
@@ -1154,7 +1157,7 @@ button.segment[aria-expanded="true"] {
   display: inline-block;
   padding: 2px 6px;
   border: 1px dashed var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   color: var(--muted);
   font-size: 12px;
 }
@@ -1177,7 +1180,7 @@ button.segment[aria-expanded="true"] {
   min-width: 0;
   padding: 5px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 500 12.5px var(--font-ui);
@@ -1229,7 +1232,7 @@ button.segment[aria-expanded="true"] {
 
 .tool {
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   overflow: clip;
 }
 
@@ -1247,7 +1250,7 @@ button.segment[aria-expanded="true"] {
   overflow: hidden;
   padding: 1px 7px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--group-strong);
   color: var(--muted);
   font: 11.5px var(--font-mono);
@@ -1383,7 +1386,7 @@ button.segment[aria-expanded="true"] {
 .tool-ask.attached {
   border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
   border-top: none;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 min(8px, var(--corner-max)) min(8px, var(--corner-max));
 }
 
 .tool-ask-options {
@@ -1455,7 +1458,7 @@ button.segment[aria-expanded="true"] {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: transparent;
   color: var(--rail-icon);
   cursor: pointer;
@@ -1500,7 +1503,7 @@ button.segment[aria-expanded="true"] {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1564,7 +1567,7 @@ button.segment[aria-expanded="true"] {
 .row-items .segment {
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: min(9px, var(--corner-max));
   background: color-mix(in srgb, var(--muted) 20%, transparent);
   color: var(--muted);
   font: 600 11px / 18px var(--font-ui);
@@ -1610,7 +1613,7 @@ button.segment[aria-expanded="true"] {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--c, var(--accent));
   color: var(--surface);
   font-size: var(--text-small);
@@ -1625,7 +1628,7 @@ button.segment[aria-expanded="true"] {
 .flow.described .glyph {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   font: 700 11.5px var(--font-mono);
   font-size: var(--text-small);
 }
@@ -1694,7 +1697,7 @@ button.segment[aria-expanded="true"] {
   gap: 6px;
   padding: 2px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--group-strong);
   color: var(--muted);
   font: 12px var(--font-ui);
@@ -1736,7 +1739,7 @@ button.segment[aria-expanded="true"] {
   width: 100%;
   padding: 7px 8px;
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   outline: none;
   background: var(--surface);
   color: var(--fg);
@@ -1781,7 +1784,7 @@ button.segment[aria-expanded="true"] {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--panel-border);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--panel-bg);
   box-shadow: var(--shadow);
   cursor: default;
@@ -1799,6 +1802,7 @@ button.segment[aria-expanded="true"] {
   gap: 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
+  font-family: var(--font-frame);
   font-size: 12.5px;
   font-weight: 600;
   cursor: grab;
@@ -1822,7 +1826,7 @@ button.segment[aria-expanded="true"] {
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font-size: 15px;
@@ -1891,7 +1895,7 @@ button.segment[aria-expanded="true"] {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 12px var(--font-ui);
@@ -1953,7 +1957,7 @@ button.segment[aria-expanded="true"] {
   gap: 8px;
   padding: 4px 5px 4px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 12.5px;
@@ -1975,7 +1979,7 @@ button.segment[aria-expanded="true"] {
 .gframe {
   position: absolute;
   border: 1.5px dashed color-mix(in srgb, var(--gc, var(--group-frame)) 60%, transparent);
-  border-radius: 14px;
+  border-radius: min(14px, var(--corner-max));
   background: color-mix(in srgb, var(--gc, var(--group-frame)) 7%, transparent);
   pointer-events: none;
 }
@@ -2009,7 +2013,7 @@ button.segment[aria-expanded="true"] {
   flex: none;
   padding: 0 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font-size: 11px;
@@ -2030,7 +2034,7 @@ button.segment[aria-expanded="true"] {
   width: 150px;
   padding: 1px 6px;
   border: 1px solid var(--accent);
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: var(--surface);
   color: var(--fg);
   font: inherit;
@@ -2062,7 +2066,7 @@ button.segment[aria-expanded="true"] {
   gap: 4px;
   padding: 6px 8px 8px 12px;
   border-left: 3px solid var(--gc, var(--line));
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: color-mix(in srgb, var(--gc, var(--surface-sunken)) 6%, transparent);
 }
 
@@ -2098,7 +2102,7 @@ button.segment[aria-expanded="true"] {
   gap: 10px;
   padding: 8px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface-sunken);
   color: inherit;
   font: inherit;
@@ -2128,7 +2132,7 @@ button.segment[aria-expanded="true"] {
 .type-tag {
   flex: none;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: var(--group-strong);
   color: var(--muted);
   font-size: var(--text-small);
@@ -2145,7 +2149,7 @@ button.segment[aria-expanded="true"] {
 .select-box {
   position: absolute;
   border: 1.5px dashed var(--accent);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   pointer-events: none;
 }
@@ -2164,7 +2168,7 @@ button.segment[aria-expanded="true"] {
   height: 16px;
   padding: 0;
   border: 2px solid transparent;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--gc);
   cursor: pointer;
 }
@@ -2218,7 +2222,7 @@ button.segment[aria-expanded="true"] {
   gap: 6px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: min(9px, var(--corner-max));
   background: var(--surface);
   box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
 }
@@ -2260,7 +2264,7 @@ button.segment[aria-expanded="true"] {
   padding: 0 4px 0 2px;
   border: 1px solid transparent;
   border-bottom: 0;
-  border-radius: 7px 7px 0 0;
+  border-radius: min(7px, var(--corner-max)) min(7px, var(--corner-max)) 0 0;
 }
 
 .tab[data-selected] {
@@ -2279,7 +2283,7 @@ button.segment[aria-expanded="true"] {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font: 12.5px var(--font-ui);
+  font: 12.5px var(--font-frame);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -2297,7 +2301,7 @@ button.segment[aria-expanded="true"] {
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font-size: 14px;
@@ -2343,7 +2347,7 @@ button.segment[aria-expanded="true"] {
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
 }
 
@@ -2365,6 +2369,7 @@ button.segment[aria-expanded="true"] {
   gap: 8px;
   padding: 4px 6px 4px 10px;
   border-bottom: 1px solid var(--line);
+  font-family: var(--font-frame);
   font-size: var(--text-small);
   font-weight: 600;
   white-space: nowrap;
@@ -2394,7 +2399,7 @@ button.segment[aria-expanded="true"] {
   margin: 0;
   padding: 2px;
   border: 0;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--bg);
 }
 
@@ -2402,7 +2407,7 @@ button.segment[aria-expanded="true"] {
   height: 20px;
   padding: 0 9px;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 600 11.5px var(--font-ui);
@@ -2419,7 +2424,7 @@ button.segment[aria-expanded="true"] {
   gap: 5px;
   padding: 3px 9px 3px 7px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: 12px var(--font-ui);
@@ -2465,7 +2470,7 @@ button.segment[aria-expanded="true"] {
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 12px;
@@ -2475,7 +2480,7 @@ button.segment[aria-expanded="true"] {
 .ask-target > button {
   padding: 3px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -2508,7 +2513,7 @@ button.segment[aria-expanded="true"] {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: min(12px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 12.5px;
@@ -2527,7 +2532,7 @@ button.segment[aria-expanded="true"] {
   padding: 6px 8px;
   overflow: auto;
   border-left: 2px solid var(--agent);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 min(4px, var(--corner-max)) min(4px, var(--corner-max)) 0;
   background: var(--surface-sunken);
   color: var(--muted);
   font: 11px / 1.5 var(--font-mono);
@@ -2628,7 +2633,7 @@ button.segment[aria-expanded="true"] {
   gap: 4px;
   padding: 2px 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -2653,7 +2658,7 @@ button.segment[aria-expanded="true"] {
   margin: 0;
   padding: 5px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   color: var(--muted);
@@ -2669,7 +2674,7 @@ button.segment[aria-expanded="true"] {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 600 13px var(--font-mono);
@@ -2686,7 +2691,7 @@ button.segment[aria-expanded="true"] {
   align-items: center;
   gap: 4px;
   padding: 1px 4px 1px 8px;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--accent-soft);
   color: var(--fg);
   font-size: 11.5px;
@@ -2696,7 +2701,7 @@ button.segment[aria-expanded="true"] {
 .context-chip > button {
   padding: 0 3px;
   border: 0;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -2766,7 +2771,7 @@ button.segment[aria-expanded="true"] {
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--bg);
   color: var(--fg);
   font: 12.5px var(--font-ui);
@@ -2794,7 +2799,7 @@ button.segment[aria-expanded="true"] {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -3078,7 +3083,7 @@ button.segment[aria-expanded="true"] {
   min-width: 200px;
   padding: 4px;
   border: 1px solid var(--menu-border);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--menu-bg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font: 13px var(--font-ui);
@@ -3111,7 +3116,7 @@ button.segment[aria-expanded="true"] {
   width: 100%;
   padding: 5px 8px 5px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: none;
   color: var(--fg);
   font: inherit;
@@ -3267,7 +3272,7 @@ button.segment[aria-expanded="true"] {
   width: min(560px, calc(100vw - 32px));
   padding: 6px 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font: 13px var(--font-ui);
@@ -3280,7 +3285,7 @@ button.segment[aria-expanded="true"] {
   width: min(400px, calc(100vw - 32px));
   padding: 18px 18px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font: 13px var(--font-ui);
@@ -3345,7 +3350,7 @@ button.segment[aria-expanded="true"] {
   flex: 1;
   padding: 7px 10px;
   border: 1px solid var(--input-border);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   outline: none;
   background: var(--input-bg);
   color: var(--fg);
@@ -3378,7 +3383,7 @@ button.segment[aria-expanded="true"] {
 .settings-tab {
   padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 13px var(--font-ui);
@@ -3443,7 +3448,7 @@ button.segment[aria-expanded="true"] {
   margin-top: 12px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group);
 }
 
@@ -3517,7 +3522,7 @@ button.segment[aria-expanded="true"] {
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: min(9px, var(--corner-max));
   background: var(--line);
   cursor: pointer;
 }
@@ -3571,7 +3576,7 @@ button.segment[aria-expanded="true"] {
   align-items: center;
   gap: 2px;
   padding: 1px 2px 1px 6px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
@@ -3606,7 +3611,7 @@ button.segment[aria-expanded="true"] {
   width: 180px;
   padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--bg);
   color: var(--fg);
   font: 12.5px var(--font-mono);
@@ -3662,7 +3667,7 @@ button.segment[aria-expanded="true"] {
   flex: 1;
   padding: 5px 9px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--bg);
   color: var(--fg);
   font: 13px var(--font-ui);
@@ -3681,7 +3686,7 @@ button.segment[aria-expanded="true"] {
   gap: 10px;
   padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: 13px var(--font-ui);
@@ -3707,7 +3712,7 @@ button.segment[aria-expanded="true"] {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font: 13px var(--font-ui);
@@ -3724,7 +3729,7 @@ button.segment[aria-expanded="true"] {
 .include-search {
   padding: 5px 9px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--surface-sunken);
   color: var(--fg);
   font: inherit;
@@ -3760,7 +3765,7 @@ button.segment[aria-expanded="true"] {
   width: 100%;
   padding: 6px 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -3821,14 +3826,14 @@ button.segment[aria-expanded="true"] {
 .glyph.mini {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   font-size: 10px;
 }
 
 .include-new {
   padding: 7px 10px;
   border: 1px dashed var(--accent);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: transparent;
   color: var(--accent);
   font: 600 13px var(--font-ui);
@@ -3856,7 +3861,7 @@ button.segment[aria-expanded="true"] {
 
 .stream[data-spacing="compact"] .block {
   border-bottom: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: transparent;
   box-shadow: none;
 }
@@ -3882,13 +3887,13 @@ button.segment[aria-expanded="true"] {
 .stream[data-spacing="compact"] .markdown pre {
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: color-mix(in srgb, var(--surface) 55%, var(--term-bg));
 }
 
 .stream[data-spacing="compact"] .composer {
   margin-top: 6px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   box-shadow: none;
   background: var(--group);
 }
@@ -3906,7 +3911,7 @@ button.segment[aria-expanded="true"] {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   font-size: 12px;
 }
@@ -3962,7 +3967,7 @@ button.segment[aria-expanded="true"] {
   width: min(760px, calc(100vw - 32px));
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: min(12px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -4001,7 +4006,7 @@ button.segment[aria-expanded="true"] {
   gap: 10px;
   padding: 7px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: 13px var(--font-ui);
@@ -4029,7 +4034,7 @@ button.segment[aria-expanded="true"] {
   width: min(900px, calc(100vw - 32px));
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: min(14px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   transform: translateX(-50%);
@@ -4088,7 +4093,7 @@ button.segment[aria-expanded="true"] {
   min-width: 0;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--surface-sunken);
   color: var(--fg);
   font: 13px var(--font-ui);
@@ -4107,7 +4112,7 @@ button.segment[aria-expanded="true"] {
   overflow: auto;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -4140,7 +4145,7 @@ button.segment[aria-expanded="true"] {
   align-items: start;
   gap: 8px;
   padding: 6px 4px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   font-size: var(--text);
 }
 
@@ -4214,12 +4219,12 @@ button.segment[aria-expanded="true"] {
 }
 
 .run-mark.stopped {
-  border-radius: 2px;
+  border-radius: min(2px, var(--corner-max));
   background: var(--bad);
 }
 
 .run-mark.cancelled {
-  border-radius: 2px;
+  border-radius: min(2px, var(--corner-max));
   background: var(--faint);
 }
 
@@ -4368,7 +4373,7 @@ button.progress-step {
   align-items: center;
   padding: 1px 8px 1px 7px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   border-color: transparent;
   background: var(--group-strong);
 }
@@ -4402,7 +4407,7 @@ button.progress-step {
   right: -4px;
   min-width: 14px;
   padding: 0 3px;
-  border-radius: 7px;
+  border-radius: min(7px, var(--corner-max));
   background: var(--rail-badge-bg);
   color: var(--rail-badge-fg);
   font: 600 9.5px / 14px var(--font-ui);
@@ -4425,7 +4430,7 @@ button.progress-step {
 }
 
 .rail-toggle:has(.rail-status.warn) {
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: color-mix(in srgb, var(--warn) 14%, transparent);
   color: color-mix(in srgb, var(--warn) 40%, var(--fg));
 }
@@ -4511,7 +4516,7 @@ button.progress-step {
   padding-right: 6px;
   padding-bottom: 2px;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: transparent;
   color: var(--fg);
   font: 12.5px var(--font-ui);
@@ -4796,7 +4801,7 @@ button.progress-step {
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: min(4px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -4815,7 +4820,7 @@ button.progress-step {
   margin: 2px 4px 8px;
   padding: 3px 6px;
   border: 1px dashed var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 12px var(--font-ui);
@@ -5072,7 +5077,7 @@ button.progress-step {
   padding: 2px 8px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   color: var(--fg);
   font: 12.5px var(--font-ui);
@@ -5111,7 +5116,7 @@ button.graph-node:focus-visible {
   flex-direction: column;
   gap: 8px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: min(10px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
@@ -5132,7 +5137,7 @@ button.graph-node:focus-visible {
 
 .board-count {
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: color-mix(in srgb, var(--muted) 16%, transparent);
   color: var(--muted);
   font: 600 10.5px / 16px var(--font-ui);
@@ -5160,7 +5165,7 @@ button.graph-node:focus-visible {
   gap: 6px;
   padding: 8px 10px 9px 12px;
   border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   cursor: pointer;
@@ -5172,7 +5177,7 @@ button.graph-node:focus-visible {
   bottom: 0;
   left: 0;
   width: 3px;
-  border-radius: 8px 0 0 8px;
+  border-radius: min(8px, var(--corner-max)) 0 0 min(8px, var(--corner-max));
   background: var(--c, transparent);
   content: "";
 }
@@ -5202,7 +5207,7 @@ button.graph-node:focus-visible {
 .board-card-open::after {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   content: "";
 }
 
@@ -5331,7 +5336,7 @@ button.graph-node:focus-visible {
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--bg);
   color: var(--fg);
   font: 12.5px var(--font-ui);
@@ -5352,7 +5357,7 @@ button.graph-node:focus-visible {
   max-height: min(60vh, 520px);
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
@@ -5472,7 +5477,7 @@ button.graph-node:focus-visible {
   margin: 0;
   overflow: auto;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--bg);
   font: 11.5px / 1.45 var(--font-mono);
   white-space: pre-wrap;
@@ -5548,7 +5553,7 @@ button.graph-node:focus-visible {
   right: 12px;
   margin: 0;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--surface);
   color: var(--ok-text);
   font: 12px var(--font-ui);
@@ -5639,7 +5644,7 @@ button.graph-node:focus-visible {
 .listing.stacked .listing-actions > .btn {
   justify-content: flex-start;
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: var(--group-strong);
   text-align: left;
   border-color: transparent;
@@ -5692,7 +5697,7 @@ button.graph-node:focus-visible {
 .sk-maker {
   padding: 2px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: min(5px, var(--corner-max));
   background: none;
   cursor: pointer;
 }
@@ -5785,7 +5790,7 @@ button.graph-node:focus-visible {
   gap: 2px;
   padding: 3px 4px 3px 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: var(--surface);
   box-shadow: var(--shadow);
   font: 12px var(--font-ui);
@@ -5805,7 +5810,7 @@ button.graph-node:focus-visible {
   gap: 8px;
   padding: 4px 10px 4px 6px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--fg);
   font: 12.5px var(--font-ui);

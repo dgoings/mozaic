@@ -3,7 +3,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--term-bg);
   font: 12px / 1.5 var(--font-mono);
   overflow-x: auto;
@@ -11,7 +11,7 @@
 
 .kit-code-name {
   padding: 1px 7px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: color-mix(in srgb, var(--blue) 14%, transparent);
   color: var(--blue);
   font: 12px var(--font-mono);

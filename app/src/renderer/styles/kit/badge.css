@@ -4,7 +4,7 @@
   align-items: center;
   height: 18px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: min(999px, var(--corner-max));
   background: color-mix(in srgb, var(--c, var(--muted)) 14%, transparent);
   color: color-mix(in srgb, var(--c, var(--muted)) 55%, var(--fg));
   font: 600 11px var(--font-ui);
