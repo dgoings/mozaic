@@ -1,0 +1,1 @@
+Nothing approves a permission, and turn-interrupted is not in the curated reacts, so a turn waiting on one or cancelled ends the step at prompt-timeout-minutes.
