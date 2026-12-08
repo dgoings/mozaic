@@ -1,0 +1,1 @@
+Before/after cmp: three of four screenshots matched; latte-main matched in one repeat run and differed in two others, including two after-runs against each other, so it is run noise (probably the terminal cursor, not proven). W5a saw none.
