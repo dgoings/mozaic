@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 
@@ -97,4 +97,18 @@ export function uploadScript(dir: string, files: Record<string, string>, tag: st
   return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(
     "\n",
   )
+}
+
+export function writeStatus(state: string, box: string, preparing: string | null): void {
+  const file = join(state, "boxes", `${box}.status`)
+  try {
+    if (preparing === null) {
+      rmSync(file, { force: true })
+      return
+    }
+    mkdirSync(join(state, "boxes"), { recursive: true })
+    const part = `${file}.part-${process.pid}`
+    writeFileSync(part, JSON.stringify({ preparing }))
+    renameSync(part, file)
+  } catch {}
 }

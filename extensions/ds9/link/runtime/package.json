@@ -1,0 +1,10 @@
+{
+  "name": "mozaic-ds9-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "What a DS9 sandbox runs Claude with",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.115.0"
+  }
+}

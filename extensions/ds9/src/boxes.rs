@@ -8,6 +8,8 @@ use crate::mozaic_ds9::{Sandbox, Side};
 pub const PROVIDER_PREFIX: &str = "ds9/";
 pub const CLAUDE: &str = "claude";
 const MOST_NAME: usize = 38;
+const MOST_LINE: usize = 200;
+const STATUS_SUFFIX: &str = ".status";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
@@ -223,6 +225,19 @@ pub fn state_file(sandbox: &Sandbox) -> String {
     saved.to_string()
 }
 
+pub fn status_owner(file: &str) -> Option<&str> {
+    file.strip_suffix(STATUS_SUFFIX).filter(|name| named(name))
+}
+
+pub fn preparing_line(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let line = value.get("preparing")?.as_str()?.trim();
+    let plain = !line.is_empty()
+        && line.chars().count() <= MOST_LINE
+        && !line.chars().any(char::is_control);
+    plain.then(|| line.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,5 +363,21 @@ mod tests {
         assert_eq!(offset_minutes("-0500\n"), Some(-300));
         assert_eq!(offset_minutes("+0530"), Some(330));
         assert_eq!(offset_minutes("EST"), None);
+    }
+
+    #[test]
+    fn a_status_file_names_its_sandbox_and_says_one_plain_line() {
+        assert_eq!(status_owner("ds9-api-k3x9q.status"), Some("ds9-api-k3x9q"));
+        assert_eq!(status_owner("ds9-api-k3x9q.json"), None);
+        assert_eq!(status_owner("../etc.status"), None);
+        let said = r#"{"preparing":"Installing Node and Claude's adapter in ds9-a"}"#;
+        assert_eq!(
+            preparing_line(said).as_deref(),
+            Some("Installing Node and Claude's adapter in ds9-a")
+        );
+        assert_eq!(preparing_line(r#"{"preparing":""}"#), None);
+        assert_eq!(preparing_line(r#"{"preparing":"a\nb"}"#), None);
+        assert_eq!(preparing_line(r#"{"preparing":7}"#), None);
+        assert_eq!(preparing_line("not json"), None);
     }
 }
