@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run typecheck; bun run check; bun run test; commit hook fast tier","result":"passed","seconds":15,"title":"W2b review: window tier after the fix","where":"laptop"}}

@@ -1,0 +1,1 @@
+typecheck 0.65 s, Biome 0.21 s, vitest 6.4 s, commit hooks 7.3 s. Renderer purity and the window walk-through were not rerun: the fix adds no extension names and no visible change.
