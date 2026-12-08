@@ -1,0 +1,17 @@
+pub const MOST_EVENTS: usize = 60;
+pub const MOST_ID: usize = 100;
+pub const MOST_TITLE: usize = 160;
+pub const MOST_LOCATION: usize = 120;
+pub const MOST_NOTES: usize = 500;
+pub const MOST_LINK: usize = 300;
+pub const MOST_PREP: usize = 300;
+pub const MOST_SUGGESTION: usize = 200;
+pub const MOST_WHY: usize = 300;
+pub const MOST_TODO: usize = 300;
+pub const MOST_TELL: usize = 500;
+pub const MOST_OPEN_SUGGESTIONS: usize = 20;
+pub const KEPT_SETTLED: usize = 200;
+pub const KEPT_DATES: usize = 16;
+pub const KEPT_SOURCES: usize = 8;
+pub const DAYS_AROUND: i64 = 31;
+pub const GAP_MS: i64 = 60 * 60 * 1000;

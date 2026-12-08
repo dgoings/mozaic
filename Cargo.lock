@@ -12,6 +12,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "agenda-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-common",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-terminal",
+ "mozaic-test",
+ "mozaic-todo",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "agent-client-protocol"
 version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2181,6 +2201,18 @@ dependencies = [
 name = "mozaic-testing"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "mozaic-todo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
  "serde_json",
 ]
 
