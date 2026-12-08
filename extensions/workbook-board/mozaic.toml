@@ -1,0 +1,22 @@
+not-tools = [
+  "open-board", "close-board", "board", "board-name", "board-key", "board-folder", "board-showing", "watched",
+]
+
+[settings]
+command = "workbook"
+
+[[panel]]
+title = "Workbook board"
+icon = "list"
+query = "board"
+name = "board-name"
+key = "board-key"
+folder = "board-folder"
+open = "open-board"
+close = "close-board"
+here = true
+
+[panel.ask]
+field = "folder"
+placeholder = "A folder in the repository"
+pick = "folder"
