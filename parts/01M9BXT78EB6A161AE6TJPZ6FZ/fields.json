@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/canvas/src/split.rs","app/src/renderer/apps.ts"],"finding":"A Split pane can hold app:workflows; no new panel kind needed","title":"split::refusal does not check panel names"}}
