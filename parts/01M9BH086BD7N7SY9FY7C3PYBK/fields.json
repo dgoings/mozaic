@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"target/debug/mozaic lint extensions/agenda","load":"5.84 10.63 14.06","result":"passed","seconds":0.2,"title":"Agenda lint","where":"laptop"}}
