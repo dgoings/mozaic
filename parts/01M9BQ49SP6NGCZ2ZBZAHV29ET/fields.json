@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p schedules-extension --run-ignored all","load":"3.36 4.15 4.77","result":"stopped","seconds":122,"title":"Rig test stopped by nextest's 120 s limit (my polling loop blocked after the fire)","where":"laptop"}}
