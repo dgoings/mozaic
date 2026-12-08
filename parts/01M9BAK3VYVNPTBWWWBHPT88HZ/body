@@ -1,0 +1,1 @@
+Two quick drags are not covered by an end-to-end test; task-moved misses changes made while a board is closed; pop-up blobs accumulate in the content store.
