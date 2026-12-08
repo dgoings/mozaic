@@ -504,6 +504,10 @@ class Reach {
         this.#answer(channel, errorReply(m.id, "Too many calls to Mozaic's tools are waiting."));
         return;
       }
+      if (channel.pending.has(idKey(m.id))) {
+        this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+        return;
+      }
       channel.pending.set(idKey(m.id), { method: String(m.method) });
       if (m.method === "tools/call")
         this.#options.log(`passing ${summary(m, text.length)}`);

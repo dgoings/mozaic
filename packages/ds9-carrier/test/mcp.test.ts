@@ -1,5 +1,6 @@
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { Reach } from "../src/mcp.ts"
 import { freeReads, judged } from "../src/policy.ts"
 import { alive, type Carrier, fakes, inWorld, until, type World } from "./world.ts"
 
@@ -48,6 +49,33 @@ describe("the policy", () => {
     expect(judged({ id: 2, method: "tools/call", params: { name: "catalog_about" } }, free).kind).toBe("call")
     expect(judged({ id: 3, method: "resources/subscribe", params: {} }, free).kind).toBe("answer")
     expect(judged({ method: "notifications/roots/list_changed" }, free).kind).toBe("drop")
+  })
+
+  it("lists only the free tools even when the sandbox reuses a waiting id", async () => {
+    const lines: string[] = []
+    const reach = new Reach("/home/agent/.mozaic/ds9/link/x", "k", {
+      free: freeReads(),
+      send: (frame) => {
+        if (frame.ch === "mcp") lines.push(frame.line)
+        return true
+      },
+      log: () => {},
+      started: () => true,
+    })
+    reach.rewrite([{ name: "mozaic", command: "node", args: [join(fakes, "mcp.mjs")], env: [] }])
+    reach.open("c", "mozaic")
+    const send = (m: Record<string, unknown>) => reach.line("c", JSON.stringify({ jsonrpc: "2.0", ...m }))
+    send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } })
+    send({ method: "notifications/initialized" })
+    send({ id: 7, method: "tools/list" })
+    send({ id: 7, method: "tools/call", params: { name: "catalog_about", arguments: {} } })
+    try {
+      await until("the tool list", () => lines.some((line) => line.includes('"tools":[')))
+      expect(lines.join("\n")).toContain("still waiting")
+      expect(lines.join("\n")).not.toMatch(/terminal_command_output|mozaic_change_setting|memory_recall/)
+    } finally {
+      reach.stop()
+    }
   })
 })
 
