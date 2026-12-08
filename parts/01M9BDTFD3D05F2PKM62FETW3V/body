@@ -1,0 +1,1 @@
+The story asks that the server stop after 5 minutes without a call and start again on the next call. The idle stop is unconditional after 5 minutes with nothing passed or answered, even with a call pending, so a hung server can't live forever.
