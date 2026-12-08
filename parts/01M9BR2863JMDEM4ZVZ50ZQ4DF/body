@@ -1,0 +1,1 @@
+RunState has working, waiting, idle, stopped, done, failed, cancelled. A new mark needs a state in mozaic:ui; not added.
