@@ -1,0 +1,1 @@
+`app/scripts/build.ts:55-56` writes `index.html` and `styles.css`; W5b adds a copy of `renderer/fonts/`. Whether `scripts/package` picks up the whole built folder is not checked; W5b looks and records it.

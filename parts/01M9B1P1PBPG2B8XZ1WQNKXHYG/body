@@ -1,0 +1,1 @@
+⌘D may be wanted by a terminal program or the editor; menu accelerators usually win in Electron, but check what the terminal composer and editor do with it. ⌥⌘arrows and ⇧⌥⌘arrows are Move Panel and Make Panel ... today (`app/src/main/shortcuts.ts:35-45`); WN-2 gives them Split meanings while a split is shown. W3b checks both and lists the choice.

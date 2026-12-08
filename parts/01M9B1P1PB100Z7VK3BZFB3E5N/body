@@ -1,0 +1,4 @@
+- **Data loss**: closing a pane closes a tab only; the panel stays on the canvas. Switching tiling, Show alone and Overview never delete the stored split. A refused `set-split` changes nothing; a pane whose panel has gone draws empty. No logged fact changes shape, so there is no upcaster that could drop a workspace's tabs.
+- **Log growth**: one `split-changed` per drag (on release), per key press, split, close or focus change. Canvas snapping records nothing new (`panel-placed` on release, as now).
+- **Resources**: drag previews live in React state only. Snapping is O(n) per pointer move over panels near the viewport. `set-split` is bounded at 64 panes. Fonts download only when a theme names them. The machined chrome has no constant animation and honours `prefers-reduced-motion`.
+- **Private data**: none of this reads or writes private data.

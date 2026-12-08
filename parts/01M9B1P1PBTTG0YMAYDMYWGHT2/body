@@ -1,0 +1,13 @@
+**Split (canvas, `mozaic:canvas@0.7.0`, no bump).**
+
+- Records in `interface types`: `pane { panel: option<string>, column: u32, row: u32, columns: u32, rows: u32 }` on a 24 by 24 grid; `split { panes: list<pane>, focus: u32, shown: bool }`; `arrangement.split: option<split>`.
+- Fact: `split-changed { split: split }`.
+- Request: `set-split(split)`, refusing more than 64 panes, panes off the grid, under 3 cells either way, overlapping, leaving a hole, a panel twice, or `focus` out of range.
+- `mozaic:ui` `interface layout`: the same records, `arrangement.split`, and `layout.split: option<request-name>`. Canvas's `[[layout]]` sets `split = "set-split"`.
+- Window: `app/src/renderer/split.ts` (pure, tested), `SplitTiles.tsx`, `styles/kit/split-tiles.css`. Tabs in panes are open tabs; open tabs not in a pane wait in the strip. `tabs.active` is the focused pane's panel. One `set-split` per drag, on release.
+
+**Canvas snapping.** Setting `canvas-snap: canvas-snap` with `enum canvas-snap { off, edges }`, default `off`. Pure `snapped()` in `canvas.ts`, 8 screen pixels, aligned, flush or one `tile-gap` apart, guide line, ⌥ skips.
+
+**Theme.** `mozaic:ui` theme gains `faces: option<faces>` (`ui`, `mono`, `frame`, `readout`), `corners: option<string>` and `chrome: option<string>`. The window sets `--font-ui`, `--font-mono`, `--font-frame`, `--font-readout`, `--corner-max` and `data-chrome`; every radius becomes `min(R, var(--corner-max))`. Fonts bundled under `app/src/renderer/fonts/`. `styles/chrome/machined.css` under `:root[data-chrome="machined"]`. `extensions/deckard-theme` holds the `[[theme]]`.
+
+**Deckard tokens used** (from the design system's `tokens.json`): chassis `#0c0d0e`; grounds `#101214`, `#14171a`, `#181b1e`; well `#0a0b0c`; lines `#1f2326`, `#3d444a`, `#717981`; inks `#dfe3e6`, `#a0a8af`, `#868e96`, disabled `#6d757d`; accent `#f5a623`, accent-ink `#f8bd58`, accent-dim `#8a6420`, accent-off `#3d3017`; mark-new `#6fd0ff`; mark-needs-you `#ff6a4d`; steel-hi `#717981`, steel-1 `#474d54`, steel-2 `#32373c`, steel-3 `#25292d`, steel-edge `#08090a`; face-1 `#1c1f22`, face-2 `#131517`, face-lip `#3a4046`; readout-bg `#090b0a`, readout-ink `#ffbb45`, readout-idle `#a89055`. Families: frame Chakra Petch, text IBM Plex Sans, mono IBM Plex Mono, dot Doto. Radii: key 1px, control 2px, lamp 50%. Sizes: tab bar 36px, tile frame 26px.

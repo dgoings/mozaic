@@ -1,0 +1,1 @@
+Viewport fractions mean nothing once the canvas pans or zooms; a grid does not line panels up with each other. The 8 pixels are screen pixels, divided by zoom. Keyboard nudges do not snap. Off by default keeps today's free drag for everyone else.

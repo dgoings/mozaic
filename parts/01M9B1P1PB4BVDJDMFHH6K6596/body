@@ -1,0 +1,5 @@
+The "+ Add a panel" menu lists open tabs not in a pane first, then this workspace's other panels, then New Panel entries. Dividers are separators modelled on `SidebarEdge`; a drag previews in local state and sends one `set-split` on release.
+
+Keys, if free: ⌘D and ⇧⌘D split right and down; ⌥⌘arrows move focus and ⇧⌥⌘arrows step a divider while a split is shown (today those keys are Move Panel and Make Panel Wider and so on, which keep their meaning on the canvas and in the other tilings). The implementer checks the keys against existing shortcuts and lists the choice in the pull request.
+
+Waiting: fit-everything, shape ranges, a separate strip.

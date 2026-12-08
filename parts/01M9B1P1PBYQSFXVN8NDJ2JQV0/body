@@ -1,0 +1,5 @@
+Fonts: Chakra Petch, IBM Plex Sans, IBM Plex Mono and Doto, all SIL OFL 1.1 (confirm by reading each `OFL.txt` when adding it). The CSP's `default-src 'self'` allows fonts from the app's own folder, so the CSP does not change.
+
+`--corner-max` defaults to `9999px`, so `min(R, 9999px)` is R and every shipped theme looks the same. `50%` dots and lamps are left alone.
+
+Rejected: loading the design system's `bundle.css` or CSS from an extension (its class names collide with the window's and would make the window's class names a public API); fonts shipped by the extension through a request (CSP behaviour unconfirmed); a four-step radius scale (a pass over every literal with a real chance of changing the default look).

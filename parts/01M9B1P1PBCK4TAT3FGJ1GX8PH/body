@@ -1,0 +1,1 @@
+Both proposals assumed that the daemon checks `[[layout]]` and `[[theme]]` tables against types generated from `wit/ui.wit`, so new `option<...>` fields are accepted once the WIT changes. W1 and W5a confirm it with `mozaic build` and a window run. If it needs a change in `crates/mozaicd/src`, stop and tell Dylan: that needs an upstream issue.

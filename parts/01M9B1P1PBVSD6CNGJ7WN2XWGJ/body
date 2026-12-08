@@ -1,0 +1,7 @@
+The window feature gives Dylan three things in Mozaic's window, all additive, none touching the daemon, the host or `wit/reactor.wit`:
+
+- **Split**: a fifth way to tile a workspace's tabs. Panes on a 24 by 24 cell grid, split right or down, dividers that stick to 1/4, 1/3, 1/2, 2/3 and 3/4, an empty pane you fill, Show alone with Back to split, and keys for all of it. The Overview tab stays the full Canvas, so the canvas is one switch away and the split comes back as it was.
+- **Canvas snapping**: a `canvas-snap` setting (`off` by default) that lines a moved or resized panel up with its neighbours' edges.
+- **The Deckard theme**: themes gain optional faces, a corner cap and a named chrome; the window bundles the four Deckard faces and ships a machined frame stylesheet; a theme-only extension `extensions/deckard-theme` maps Deckard's `tokens.json` onto a `[[theme]]`.
+
+It serves two finish-line criteria: "a new windowing option of snapping panels to certain sizes, and splitting panels to add others in a full-screen tab works smoothly and still lets me switch back to the full Canvas view in workspaces" (6), and "the Deckard design system can be used as a theme for Mozaic" (5). The components feature's Deckard preset (C8) picks Split and the Deckard theme, so W2a, W2b and W7 land before it.

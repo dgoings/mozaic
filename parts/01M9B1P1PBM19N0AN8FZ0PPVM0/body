@@ -1,0 +1,1 @@
+`mozaic lint` checks that "a shape that changed since your last commit has a version bump" (`docs/extensions/reference.md:165`). Facts are the stated concern; earlier settings such as `tile-gap` were added the same way. W4 runs `mozaic lint extensions/canvas` and records what it says. Bump only if lint requires it.

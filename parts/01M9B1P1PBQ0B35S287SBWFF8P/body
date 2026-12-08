@@ -1,0 +1,6 @@
+- Fit-everything and shape ranges for Split, a separate minimized strip, several named splits per workspace, dragging a pane onto another (W-L3, W-L4, W-L5).
+- Snapping to a grid or to viewport fractions on the canvas.
+- Loading the design system's `bundle.css`, or CSS or fonts shipped by an extension (W-L6 for fonts).
+- The VU meter, the nameplate, metal keys and any constant animation (W-L2).
+- New blocks; `list-entry.lead` and `choice.segmented` are a later story (W-L1).
+- A light Deckard (W-L7).

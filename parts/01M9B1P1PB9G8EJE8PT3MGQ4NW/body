@@ -1,0 +1,5 @@
+Not a new case of the `tiling` enum and not a new workspace view. A new fact and optional fields only, so no `mozaic ext bump` and no upcasters.
+
+`set-split` refuses: panes off the 24 by 24 grid, under 3 cells either way, overlapping, leaving a hole (areas must add to 576), a panel in two panes, `focus` out of range, more than 64 panes. It does not check panels against open tabs; the window drops stale ones.
+
+Overview stays the full canvas and the split comes back unchanged. This fits D9 (an optional provider request; panels never see the split) and D115 (the canvas stays the default). 24 divides into halves, thirds, quarters, sixths and eighths, so every snap size is a whole cell and shared edges compare as integers. A flat list of rectangles maps straight onto CSS grid.

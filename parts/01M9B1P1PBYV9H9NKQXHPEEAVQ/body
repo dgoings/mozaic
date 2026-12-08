@@ -1,0 +1,1 @@
+Steel gradients, bevels and grips by pseudo-element. The stylesheet is picked up by `stylesheet.ts` with no build change. Values the theme's roles cannot hold (bevels, steel edges, readout colors) are literals in the stylesheet, because it is the machined style. The VU meter waits.
