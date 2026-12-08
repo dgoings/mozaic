@@ -1,0 +1,1 @@
+Old logs have no session-live; the fold ignores a stray session-down and lists none. Every agent restart resumes each open session, and each resume logs session-live, so rows appear after the first restart. Ended sessions from before are never listed.
