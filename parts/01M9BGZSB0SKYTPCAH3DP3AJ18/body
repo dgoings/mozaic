@@ -1,0 +1,1 @@
+A new timer starts only when its wake is earlier than the planned one, so repeated changes cannot pile up sleepers; the stale one exits on the generation counter.
