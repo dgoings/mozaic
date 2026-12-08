@@ -1,0 +1,1 @@
+Codex shell_environment_policy.ignore_default_excludes defaults to true, so *KEY* variables reach tool commands by default
