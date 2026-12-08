@@ -1,0 +1,1 @@
+first run stopped on my steps (Claude field stayed open after switching); second run completed every step; window.ts kept running after the steps, as A3 saw, and I killed it (its profile, daemon and Codex processes were gone after)
