@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"Do nothing","rejected-because":"keys would feel dead on edge panes"}],"chosen":"Step the opposite-side divider","code":["app/src/renderer/split.ts"],"decided-by":"implementer","status":"decided","title":"Resize with no divider on the pointed side"}}
