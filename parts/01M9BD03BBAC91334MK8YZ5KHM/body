@@ -1,0 +1,1 @@
+Piping JSON-RPC lines (initialize, tools/list, tools/call) to target/debug/mozaic mcp with the profile's env reaches the window's daemon; tool names are <extension>_<function>, such as todo_rank.
