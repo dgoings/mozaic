@@ -659,6 +659,7 @@ impl Agent {
             before,
             account,
         );
+        self.tell_if_watched(stream);
     }
 
     fn switching(&self, stream: &str, wants: &str) -> Option<(String, Switch)> {
@@ -738,6 +739,7 @@ impl Agent {
             }
             other => entry.shared.borrow_mut().phase = other,
         }
+        self.tell_if_watched(stream);
     }
 
     fn prompting(
@@ -1098,6 +1100,16 @@ impl Agent {
         if let Some(gone) = self.watching.remove(terminal) {
             unseen(&gone, caused_by);
             self.tell_watched(&gone.claude);
+        }
+    }
+
+    fn tell_if_watched(&self, claude: &str) {
+        if self
+            .watching
+            .values()
+            .any(|watched| watched.claude == claude)
+        {
+            self.tell_watched(claude);
         }
     }
 
