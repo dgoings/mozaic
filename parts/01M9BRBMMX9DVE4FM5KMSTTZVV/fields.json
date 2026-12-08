@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p mozaicd --test daemon a_stopped_session_leaves_no_process -- --include-ignored","load":"7.66","result":"failed","seconds":5.8,"title":"daemon test with real limits.mjs (first run)","where":"laptop"}}
