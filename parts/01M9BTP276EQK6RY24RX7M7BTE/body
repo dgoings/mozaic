@@ -1,0 +1,1 @@
+recount runs on ensure, end and stop; a session that stops itself or exits doesn't trigger it, so the warning can outlive the overflow until the next prompt.
