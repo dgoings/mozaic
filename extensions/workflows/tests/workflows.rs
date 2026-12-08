@@ -3,9 +3,11 @@ mod mozaic_workflows {
     include!(concat!(env!("OUT_DIR"), "/package.rs"));
 }
 
-use mozaic_attention::{Severity, Signals};
+use mozaic_attention::{Severity, SignalRaised, Signals};
+use mozaic_schedules::{Fire, ScheduleFired, Schedules};
+use mozaic_terminal::BlockFinished;
 use mozaic_test::Rig;
-use mozaic_wit_json::WitResult;
+use mozaic_wit_json::{U64, WitResult};
 use mozaic_workflows::{
     Outcome, PACKAGE, Remove, Restore, RunFinished, RunNow, RunStarted, Runs, Save, Switch,
     Workflow, WorkflowPaused, Workflows,
@@ -14,12 +16,15 @@ use serde_json::{Value, json};
 
 const A: &str = "terminal:a";
 const ATTENTION: &str = mozaic_attention::PACKAGE;
+const SCHEDULES: &str = mozaic_schedules::PACKAGE;
 
 fn rig() -> Rig {
     Rig::new(&[
         "extensions/workflows",
         "extensions/attention",
         "extensions/catalog",
+        "extensions/schedules",
+        "extensions/terminal",
     ])
 }
 
@@ -57,17 +62,20 @@ fn raise_step() -> Value {
 }
 
 fn signal_step() -> Value {
-    json!({"_tag": "signal", "severity": "warn", "title": "Finished, step one said {{steps.1.reply}}"})
+    json!({"_tag": "signal", "severity": "warn", "title": "Finished at {{now}}"})
 }
 
-fn offering(pkg: &str, requests: &[&str]) -> mozaic_catalog::Extension {
-    let requests: Vec<Value> = requests
-        .iter()
-        .map(|name| json!({"name": name, "doc": null}))
-        .collect();
+fn offering(pkg: &str, requests: &[&str], facts: &[&str]) -> mozaic_catalog::Extension {
+    let named = |names: &[&str]| -> Vec<Value> {
+        names
+            .iter()
+            .map(|name| json!({"name": name, "doc": null}))
+            .collect()
+    };
+    let (requests, facts) = (named(requests), named(facts));
     serde_json::from_value(json!({
         "pkg": pkg, "version": "0.1.0", "description": null, "source": "shipped",
-        "replacesShipped": false, "folder": "/x", "reactor": true, "facts": [],
+        "replacesShipped": false, "folder": "/x", "reactor": true, "facts": facts,
         "requests": requests, "queries": [], "hears": [], "settings": false,
         "apps": [], "scratches": [], "tools": [], "uses": [], "icon": null, "color": null
     }))
@@ -79,8 +87,19 @@ fn wait_installed(rig: &Rig) {
         mozaic_catalog::PACKAGE,
         &mozaic_catalog::ExtensionsLoaded {
             extensions: vec![
-                offering(PACKAGE, &["save", "switch", "remove", "restore", "run-now"]),
-                offering(ATTENTION, &["raise", "clear", "dismiss"]),
+                offering(
+                    PACKAGE,
+                    &["save", "switch", "remove", "restore", "run-now"],
+                    &[],
+                ),
+                offering(
+                    ATTENTION,
+                    &["raise", "clear", "dismiss"],
+                    &["signal-raised"],
+                ),
+                offering("mozaic:terminal", &["run"], &["block-finished"]),
+                offering("mozaic:todo", &["add"], &["todo-added"]),
+                offering(SCHEDULES, &["set", "remove"], &["schedule-fired"]),
             ],
         },
     );
@@ -120,7 +139,7 @@ fn a_manual_workflow_runs_from_run_now_sends_its_request_and_raises_its_signal()
     assert!(
         titles
             .iter()
-            .any(|title| title.starts_with("Finished, step one said {")),
+            .any(|title| title.starts_with("Finished at 2")),
         "{titles:?}"
     );
     assert!(
@@ -179,7 +198,7 @@ fn removing_keeps_every_version_and_restore_brings_a_workflow_and_each_version_b
 
 #[test]
 #[ignore = "loads the built workflows extension, which the real tier builds"]
-fn save_refuses_what_cannot_run_yet_and_a_request_nobody_offers() {
+fn save_refuses_a_request_nobody_offers_an_unattended_request_and_a_reply_in_a_title() {
     let rig = rig();
     wait_installed(&rig);
     let nobody = json!({"_tag": "request", "stream": "mozaic:x", "type": "mozaic:nobody/does", "args": "{}"});
@@ -192,15 +211,29 @@ fn save_refuses_what_cannot_run_yet_and_a_request_nobody_offers() {
         ))
         .contains("no installed extension offers")
     );
-    let prompt = json!({"_tag": "prompt", "text": "x", "folder": "/", "provider": null});
+    let clear = json!({"_tag": "request", "stream": ATTENTION, "type": "mozaic:attention/clear", "args": "{}"});
+    let every = json!({"_tag": "schedule", "value": {"_tag": "every", "value": 30}});
+    let mut unattended = workflow("a", "A", json!([clear]));
+    unattended.when = serde_json::from_value(every).unwrap();
     assert!(
         refused(rig.request(
             A,
             &Save {
-                workflow: workflow("a", "A", json!([prompt]))
+                workflow: unattended
             }
         ))
-        .contains("prompts an agent")
+        .contains("only Run now")
+    );
+    let reply_title =
+        json!({"_tag": "signal", "severity": "info", "title": "Said {{steps.1.reply}}"});
+    assert!(
+        refused(rig.request(
+            A,
+            &Save {
+                workflow: workflow("a", "A", json!([reply_title]))
+            }
+        ))
+        .contains("can't hold")
     );
     let six = json!([
         signal_step(),
@@ -254,4 +287,202 @@ fn a_workflow_that_triggers_itself_is_paused_after_six_starts_and_resumes_when_s
         },
     ));
     assert!(rig.query(PACKAGE, &Workflows {})[0].paused.is_none());
+}
+
+fn failing_command(rig: &Rig, stream: &str, exit_code: i32) {
+    rig.log(
+        stream,
+        &BlockFinished {
+            block: None,
+            exit_code: Some(exit_code),
+            duration_ms: U64(40),
+            lines: 3,
+            dropped: 0,
+            pages: Vec::new(),
+        },
+    );
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn a_failing_command_in_a_terminal_starts_the_workflow_that_raises_a_signal_and_a_passing_one_does_not()
+ {
+    let rig = rig();
+    wait_installed(&rig);
+    let mut failing = workflow(
+        "when-it-fails",
+        "When a command fails",
+        json!([{"_tag": "signal", "severity": "bad", "title": "A command failed with exit code {{fact.exitCode}} in {{event.stream}}"}]),
+    );
+    failing.on = true;
+    failing.when = serde_json::from_value(json!({
+        "_tag": "fact", "type": "mozaic:terminal/block-finished",
+        "conditions": [{"path": "exitCode", "op": "notEquals", "value": "0"}]
+    }))
+    .unwrap();
+    let id = saved(&rig, failing);
+    failing_command(&rig, "terminal:ok", 0);
+    failing_command(&rig, "terminal:build", 2);
+    let started = rig.wait_for::<RunStarted>(PACKAGE, |started| started.workflow == id);
+    assert_eq!(
+        started.trigger.as_deref(),
+        Some("mozaic:terminal/block-finished")
+    );
+    rig.wait_for::<RunFinished>(PACKAGE, |finished| finished.run == started.run);
+    let signals = rig.query(ATTENTION, &Signals {});
+    let titles: Vec<&str> = signals.iter().map(|signal| signal.title.as_str()).collect();
+    assert!(
+        titles.contains(&"A command failed with exit code 2 in terminal:build"),
+        "{titles:?}"
+    );
+    assert_eq!(rig.facts::<RunStarted>(PACKAGE).len(), 1);
+    assert!(titles.iter().all(|title| !title.contains("exit code 0")));
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn a_schedule_trigger_sets_its_schedule_one_fire_starts_it_once_and_turning_it_off_removes_it() {
+    let rig = rig();
+    wait_installed(&rig);
+    let mut morning = workflow("morning", "Morning", json!([signal_step()]));
+    morning.on = true;
+    morning.when = serde_json::from_value(json!({
+        "_tag": "schedule", "value": {"_tag": "every", "value": 30}
+    }))
+    .unwrap();
+    let id = saved(&rig, morning);
+    let set = mozaic_test::until("the schedule set for the workflow", || {
+        let schedules = rig.query(SCHEDULES, &Schedules {});
+        schedules
+            .into_iter()
+            .find(|scheduled| scheduled.schedule.id == "workflow-morning")
+    });
+    assert_eq!(set.schedule.name, "Morning");
+    let fired = |due: u64| {
+        rig.log(
+            SCHEDULES,
+            &ScheduleFired {
+                id: "workflow-morning".to_owned(),
+                fire: Fire {
+                    due: U64(due),
+                    at: U64(due),
+                    late: false,
+                },
+            },
+        )
+    };
+    fired(1_000);
+    fired(1_000);
+    fired(2_000);
+    let first = rig.wait_for::<RunStarted>(PACKAGE, |started| started.workflow == id);
+    assert_eq!(first.trigger.as_deref(), Some("schedule"));
+    rig.wait_for::<RunFinished>(PACKAGE, |finished| finished.run == first.run);
+    mozaic_test::until("the second due time's run", || {
+        (rig.facts::<RunStarted>(PACKAGE).len() == 2).then_some(())
+    });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(rig.facts::<RunStarted>(PACKAGE).len(), 2);
+    ok(rig.request(
+        A,
+        &Switch {
+            id: id.clone(),
+            on: false,
+        },
+    ));
+    mozaic_test::until("the schedule removed", || {
+        rig.query(SCHEDULES, &Schedules {}).is_empty().then_some(())
+    });
+    let before = rig.facts::<RunStarted>(PACKAGE).len();
+    fired(3_000);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(rig.facts::<RunStarted>(PACKAGE).len(), before);
+}
+
+fn on_failure(id: &str, steps: Value) -> Workflow {
+    let mut triggered = workflow(id, id, steps);
+    triggered.on = true;
+    triggered.when = serde_json::from_value(json!({
+        "_tag": "fact", "type": "mozaic:terminal/block-finished", "conditions": []
+    }))
+    .unwrap();
+    triggered
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn twenty_starts_a_minute_across_workflows_pause_the_triggered_ones_with_one_signal() {
+    let rig = rig();
+    wait_installed(&rig);
+    for name in ["a", "b", "c", "d"] {
+        saved(&rig, on_failure(name, json!([signal_step()])));
+    }
+    for _ in 0..6 {
+        failing_command(&rig, "terminal:t", 1);
+    }
+    let signal = mozaic_test::until("the cap's signal", || {
+        rig.query(ATTENTION, &Signals {})
+            .into_iter()
+            .find(|signal| {
+                signal
+                    .title
+                    .contains("paused starts by schedules and facts")
+            })
+    });
+    assert!(matches!(signal.severity, Severity::Warn));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let started = rig.facts::<RunStarted>(PACKAGE).len();
+    assert!(started <= 20, "{started} runs started");
+    let capped: Vec<_> = rig
+        .query(ATTENTION, &Signals {})
+        .into_iter()
+        .filter(|signal| {
+            signal
+                .title
+                .contains("paused starts by schedules and facts")
+        })
+        .collect();
+    assert_eq!(capped.len(), 1);
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn a_signal_a_workflow_raised_never_starts_a_workflow_but_one_from_elsewhere_does() {
+    let rig = rig();
+    wait_installed(&rig);
+    let mut hears = workflow(
+        "hears",
+        "Hears signals",
+        json!([{"_tag": "request", "stream": "mozaic:todo", "type": "mozaic:todo/add", "args": "{}"}]),
+    );
+    hears.on = true;
+    hears.when = serde_json::from_value(json!({
+        "_tag": "fact", "type": "mozaic:attention/signal-raised", "conditions": []
+    }))
+    .unwrap();
+    saved(&rig, hears);
+    let raiser = saved(&rig, workflow("raiser", "Raiser", json!([signal_step()])));
+    let run = ok(rig.request(A, &RunNow { id: raiser }));
+    rig.wait_for::<RunFinished>(PACKAGE, |finished| finished.run == run);
+    mozaic_test::until("the raised signal", || {
+        (!rig.query(ATTENTION, &Signals {}).is_empty()).then_some(())
+    });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        rig.facts::<RunStarted>(PACKAGE)
+            .iter()
+            .all(|started| started.workflow != "hears")
+    );
+    rig.log(
+        ATTENTION,
+        &SignalRaised {
+            source: "mozaic:agent".to_owned(),
+            key: "k".to_owned(),
+            severity: Severity::Info,
+            title: "From the agent".to_owned(),
+            panel: None,
+            workspace: None,
+            actions: Vec::new(),
+        },
+    );
+    rig.wait_for::<RunStarted>(PACKAGE, |started| started.workflow == "hears");
 }

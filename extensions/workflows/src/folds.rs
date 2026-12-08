@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::limits::{MOST_REMOVED, MOST_RUNS, MOST_STEPS, MOST_VERSIONS, MOST_WORKFLOWS};
 use crate::mozaic_workflows::{
-    Fold, Listed, OpenRunsReply, Outcome, PACKAGE, PanelReply, Run, RunFinished, RunStarted,
-    RunsReply, StepFinished, StepResult, Upcasters, VersionReply, Workflow, WorkflowPaused,
-    WorkflowRemoved, WorkflowSaved, WorkflowSwitched, WorkflowsReply,
+    Fold, HeldReply, Listed, OpenRunsReply, Outcome, PACKAGE, PanelReply, Run, RunFinished,
+    RunPrompted, RunStarted, RunTerminalReply, RunsReply, ScheduleTrigger, StepFinished,
+    StepResult, TerminalReply, Trigger, Upcasters, VersionReply, Weekday, Workflow, WorkflowPaused,
+    WorkflowRemoved, WorkflowSaved, WorkflowSwitched, WorkflowTerminal, WorkflowsReply,
 };
 
 const NOTHING_SAVED: &str = "Ask your agent to save one with the workflows tool. Run now sends each step in order, and a run is recorded as it goes.";
@@ -19,6 +20,10 @@ struct Held {
     removed_at: Option<u64>,
     paused: Option<String>,
     runs: Vec<Run>,
+    #[serde(default)]
+    terminal: Option<String>,
+    #[serde(default)]
+    prompted: Vec<(String, String)>,
 }
 
 impl Held {
@@ -105,6 +110,52 @@ fn heading(title: &str, count: usize) -> Block {
     })
 }
 
+fn day_words(days: &[Weekday]) -> String {
+    let weekdays = [
+        Weekday::Monday,
+        Weekday::Tuesday,
+        Weekday::Wednesday,
+        Weekday::Thursday,
+        Weekday::Friday,
+    ];
+    if days.is_empty() || days.len() == 7 {
+        return "Every day".to_owned();
+    }
+    if days.len() == 5 && weekdays.iter().all(|day| days.contains(day)) {
+        return "Weekdays".to_owned();
+    }
+    let short = |day: &Weekday| match day {
+        Weekday::Monday => "Mon",
+        Weekday::Tuesday => "Tue",
+        Weekday::Wednesday => "Wed",
+        Weekday::Thursday => "Thu",
+        Weekday::Friday => "Fri",
+        Weekday::Saturday => "Sat",
+        Weekday::Sunday => "Sun",
+    };
+    days.iter().map(short).collect::<Vec<_>>().join(", ")
+}
+
+fn trigger_words(when: &Trigger) -> String {
+    match when {
+        Trigger::Manual => "By hand".to_owned(),
+        Trigger::Schedule {
+            value: ScheduleTrigger::Daily(rule),
+        } => format!("{} {}", day_words(&rule.days), rule.time),
+        Trigger::Schedule {
+            value: ScheduleTrigger::Every { value },
+        } => format!("Every {value} minutes"),
+        Trigger::Fact(fact) => format!(
+            "When {}",
+            fact.r#type
+                .rsplit('/')
+                .next()
+                .unwrap_or(&fact.r#type)
+                .replace('-', " ")
+        ),
+    }
+}
+
 fn live_row(held: &Held) -> ListEntry {
     let workflow = held.latest();
     let (mut tone, last) = last_words(held.runs.last());
@@ -118,7 +169,8 @@ fn live_row(held: &Held) -> ListEntry {
     };
     let steps = workflow.steps.len();
     let detail = format!(
-        "{state} · {steps} step{} · Last run: {last}",
+        "{state} · {} · {steps} step{} · Last run: {last}",
+        trigger_words(&workflow.when),
         if steps == 1 { "" } else { "s" }
     );
     let switch = match (&held.paused, workflow.on) {
@@ -161,7 +213,11 @@ fn live_row(held: &Held) -> ListEntry {
             tone: Some(tone),
             label: workflow.name.clone(),
             detail: Some(detail),
-            panel: None,
+            panel: held
+                .runs
+                .last()
+                .and_then(|run| held.prompted.iter().find(|(kept, _)| *kept == run.id))
+                .map(|(_, panel)| panel.clone()),
         },
         actions,
         &workflow.id,
@@ -189,6 +245,16 @@ fn removed_row(held: &Held) -> ListEntry {
         )],
         &workflow.id,
     )
+}
+
+fn listed_of(held: &Held) -> Listed {
+    Listed {
+        workflow: held.latest().clone(),
+        removed: held.removed(),
+        versions: held.versions.iter().map(|kept| kept.version).collect(),
+        paused: held.paused.clone(),
+        last: held.runs.last().cloned(),
+    }
 }
 
 impl Workflows {
@@ -241,6 +307,8 @@ impl Fold for Workflows {
                 removed_at: None,
                 paused: None,
                 runs: Vec::new(),
+                terminal: None,
+                prompted: Vec::new(),
             });
         }
         Ok(())
@@ -327,6 +395,30 @@ impl Fold for Workflows {
         Ok(())
     }
 
+    fn workflow_terminal(&mut self, event: Event<WorkflowTerminal>) -> Result<(), String> {
+        let WorkflowTerminal { id, panel } = event.payload;
+        if let Some(held) = self.find_mut(&id) {
+            held.terminal = Some(panel);
+        }
+        Ok(())
+    }
+
+    fn run_prompted(&mut self, event: Event<RunPrompted>) -> Result<(), String> {
+        let RunPrompted { run, panel } = event.payload;
+        if let Some(held) = self
+            .held
+            .iter_mut()
+            .find(|held| held.runs.iter().any(|kept| kept.id == run))
+        {
+            held.prompted.retain(|(kept, _)| *kept != run);
+            held.prompted.push((run, panel));
+            if held.prompted.len() > MOST_RUNS {
+                held.prompted.remove(0);
+            }
+        }
+        Ok(())
+    }
+
     fn run_finished(&mut self, event: Event<RunFinished>) -> Result<(), String> {
         let RunFinished { run, outcome } = event.payload;
         if let Some(held) = self.run_mut(&run) {
@@ -336,16 +428,27 @@ impl Fold for Workflows {
     }
 
     fn workflows(&self) -> WorkflowsReply {
+        self.held.iter().map(listed_of).collect()
+    }
+
+    fn held(&self, id: String) -> HeldReply {
+        self.held.iter().find(|held| held.id() == id).map(listed_of)
+    }
+
+    fn terminal(&self, id: String) -> TerminalReply {
         self.held
             .iter()
-            .map(|held| Listed {
-                workflow: held.latest().clone(),
-                removed: held.removed(),
-                versions: held.versions.iter().map(|kept| kept.version).collect(),
-                paused: held.paused.clone(),
-                last: held.runs.last().cloned(),
-            })
-            .collect()
+            .find(|held| held.id() == id)?
+            .terminal
+            .clone()
+    }
+
+    fn run_terminal(&self, run: String) -> RunTerminalReply {
+        self.held
+            .iter()
+            .flat_map(|held| held.prompted.iter())
+            .find(|(kept, _)| *kept == run)
+            .map(|(_, panel)| panel.clone())
     }
 
     fn version(&self, id: String, version: u32) -> VersionReply {
@@ -447,6 +550,54 @@ mod tests {
 
     fn end(folded: &mut Folded<Workflows>, run: &str, outcome: Value) {
         folded.fold("run-finished", json!({"run": run, "outcome": outcome}));
+    }
+
+    #[test]
+    fn a_row_says_what_starts_the_workflow_and_a_prompted_run_opens_its_terminal() {
+        let mut folded = folded();
+        let mut saved_one = workflow("w", "Triage", 1);
+        saved_one["when"] = json!({"_tag": "schedule", "value": {"_tag": "daily",
+            "time": "07:00", "days": ["monday", "tuesday", "wednesday", "thursday", "friday"]}});
+        folded.fold("workflow-saved", json!({"workflow": saved_one}));
+        start(&mut folded, "w", "01R");
+        folded.fold("run-prompted", json!({"run": "01R", "panel": "terminal:z"}));
+        folded.fold(
+            "workflow-terminal",
+            json!({"id": "w", "panel": "terminal:z"}),
+        );
+        let panel = serde_json::to_value(folded.state.panel())
+            .unwrap()
+            .to_string();
+        assert!(panel.contains("Weekdays 07:00"), "{panel}");
+        assert!(panel.contains("terminal:z"), "{panel}");
+        assert_eq!(
+            folded.state.terminal("w".to_owned()),
+            Some("terminal:z".to_owned())
+        );
+        assert_eq!(folded.state.terminal("other".to_owned()), None);
+        assert!(folded.state.held("w".to_owned()).is_some());
+        assert_eq!(
+            folded.state.run_terminal("01R".to_owned()),
+            Some("terminal:z".to_owned())
+        );
+        assert_eq!(folded.state.run_terminal("01X".to_owned()), None);
+    }
+
+    #[test]
+    fn a_trigger_is_put_in_words_for_the_row() {
+        assert_eq!(trigger_words(&Trigger::Manual), "By hand");
+        let every: Trigger = serde_json::from_value(
+            json!({"_tag": "schedule", "value": {"_tag": "every", "value": 30}}),
+        )
+        .unwrap();
+        assert_eq!(trigger_words(&every), "Every 30 minutes");
+        let fact: Trigger = serde_json::from_value(
+            json!({"_tag": "fact", "type": "mozaic:workbook-board/task-moved", "conditions": []}),
+        )
+        .unwrap();
+        assert_eq!(trigger_words(&fact), "When task moved");
+        assert_eq!(day_words(&[Weekday::Monday, Weekday::Friday]), "Mon, Fri");
+        assert_eq!(day_words(&[]), "Every day");
     }
 
     #[test]

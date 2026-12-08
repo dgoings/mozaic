@@ -12,15 +12,23 @@ crate-type = ["cdylib"]
 [features]
 default = ["folds", "reactor"]
 folds = ["dep:mozaic-fold"]
-reactor = ["dep:mozaic-reactor"]
+reactor = ["dep:mozaic-reactor", "dep:futures"]
 
 [dependencies]
+futures = { workspace = true, optional = true, features = ["async-await"] }
+mozaic-agent.workspace = true
 mozaic-attention.workspace = true
 mozaic-catalog.workspace = true
+mozaic-git.workspace = true
 mozaic-fold = { workspace = true, optional = true }
 mozaic-reactor = { workspace = true, optional = true }
+mozaic-schedules.workspace = true
+mozaic-terminal.workspace = true
+mozaic-todo.workspace = true
 mozaic-ui.workspace = true
 mozaic-wit-json.workspace = true
+mozaic-workbook-board.workspace = true
+mozaic-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

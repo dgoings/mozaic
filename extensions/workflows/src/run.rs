@@ -1,35 +1,53 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use mozaic_agent::{
+    AgentWanted, AgentWantedReply, ChooseProvider, ChooseProviderReply, LatestSaid, Prompt,
+    PromptReply, Prompted, Said,
+};
 use mozaic_attention::{Raise, Severity as Level};
 use mozaic_wit_json::WitResult;
+use mozaic_workspace::{
+    AllPanels, ListPanels, ListPanelsReply, OpenTemplate, OpenTemplateReply, Template,
+};
 use serde_json::Value;
 
+use crate::cap::{Cap, Verdict};
 use crate::clean::{self, cut};
 use crate::guard::{Admit, Guard};
 use crate::limits::MOST_REPLY;
 use crate::mozaic_workflows::{
-    Outcome, PACKAGE, RunFinished, Severity, Step, StepFinished, Workflow,
+    Outcome, PACKAGE, RunFinished, RunPrompted, Settings, Severity, Step, StepFinished, Terminal,
+    Workflow, WorkflowTerminal,
 };
+use crate::prompting::{self, Asked, Surroundings};
 use crate::template::{self, Context, Heard};
 use crate::time::now_ms;
 
 const ATTENTION: &str = mozaic_attention::PACKAGE;
+const WORKSPACES: &str = mozaic_workspace::PACKAGE;
 const WHY_FAILED: usize = 200;
+const LONGEST_WAIT_MINUTES: u32 = 24 * 60;
 
 pub struct Queued {
     pub run: String,
     pub workflow: Workflow,
     pub fact: Option<Value>,
     pub event: Option<(String, i64)>,
+    pub trigger: Option<String>,
 }
 
 thread_local! {
+    static CAP: RefCell<Cap> = RefCell::new(Cap::default());
     static GUARDS: RefCell<HashMap<String, Guard<Queued>>> = RefCell::new(HashMap::new());
 }
 
 pub fn admit(id: &str, now: i64, queued: Queued) -> Admit<Queued> {
     GUARDS.with_borrow_mut(|guards| guards.entry(id.to_owned()).or_default().admit(now, queued))
+}
+
+pub fn cap(now: i64, triggered: bool) -> Verdict {
+    CAP.with_borrow_mut(|cap| cap.admit(now, triggered))
 }
 
 pub fn take_waiting(id: &str) -> Vec<Queued> {
@@ -53,7 +71,12 @@ fn finished(id: &str) -> Option<Queued> {
     GUARDS.with_borrow_mut(|guards| guards.get_mut(id).and_then(Guard::finished))
 }
 
+pub fn cause(run: &str) -> &str {
+    run.split('~').next().unwrap_or(run)
+}
+
 pub fn record<F: mozaic_wit_json::Fact>(fact: &F, caused_by: &str) {
+    let caused_by = cause(caused_by);
     if let Err(reason) = mozaic_reactor::emit(PACKAGE, fact, Some(caused_by)) {
         eprintln!("couldn't record a {}: {reason}", F::TYPE);
     }
@@ -90,11 +113,125 @@ fn refused(reply: &str) -> Option<String> {
     })
 }
 
+struct Live;
+
+impl Surroundings for Live {
+    async fn panels(&self) -> Result<AllPanels, String> {
+        match mozaic_reactor::request(WORKSPACES, &ListPanels {}).await? {
+            ListPanelsReply::Ok { value } => Ok(value),
+            ListPanelsReply::Err { value } => Err(value),
+        }
+    }
+
+    async fn open(&self, template: Template) -> Result<(), String> {
+        match mozaic_reactor::request(WORKSPACES, &OpenTemplate { template }).await? {
+            OpenTemplateReply::Ok { .. } => Ok(()),
+            OpenTemplateReply::Err { value } => Err(value),
+        }
+    }
+
+    async fn choose_provider(&self, terminal: &str, provider: &str) -> Result<(), String> {
+        let choose = ChooseProvider {
+            provider: provider.to_owned(),
+        };
+        match mozaic_reactor::request(terminal, &choose).await? {
+            ChooseProviderReply::Ok { .. } => Ok(()),
+            ChooseProviderReply::Err { value } => Err(value),
+        }
+    }
+
+    async fn wanted(&self, terminal: &str, folder: &str) -> Result<(), String> {
+        let wanted = AgentWanted {
+            cwd: folder.to_owned(),
+        };
+        match mozaic_reactor::request(terminal, &wanted).await? {
+            AgentWantedReply::Ok { .. } => Ok(()),
+            AgentWantedReply::Err { value } => Err(value),
+        }
+    }
+
+    async fn prompt(&self, terminal: &str, folder: &str, text: String) -> Result<Prompted, String> {
+        let prompt = Prompt {
+            text,
+            cwd: folder.to_owned(),
+            attachment: None,
+            excerpts: Vec::new(),
+        };
+        match mozaic_reactor::request(terminal, &prompt).await? {
+            PromptReply::Ok { value } => Ok(value),
+            PromptReply::Err { value } => Err(value),
+        }
+    }
+
+    fn said(&self, terminal: &str) -> Option<Said> {
+        mozaic_reactor::query(terminal, &LatestSaid {})
+            .ok()
+            .flatten()
+    }
+
+    async fn pause(&self, ms: u32) {
+        mozaic_reactor::sleep(ms).await;
+    }
+}
+
+fn wait_ms() -> u32 {
+    let settings: Settings = mozaic_reactor::settings_or(Settings::defaults);
+    settings
+        .prompt_timeout_minutes
+        .clamp(1, LONGEST_WAIT_MINUTES)
+        * 60_000
+}
+
+fn recorded_terminal(id: &str) -> Option<String> {
+    mozaic_reactor::query(PACKAGE, &Terminal { id: id.to_owned() })
+        .ok()
+        .flatten()
+}
+
+async fn prompted(
+    workflow: &Workflow,
+    run: &str,
+    step: &crate::mozaic_workflows::PromptStep,
+    context: &Context<'_>,
+    panel: &mut Option<String>,
+) -> Result<String, String> {
+    let recorded = recorded_terminal(&workflow.id);
+    let asked = Asked {
+        text: template::render(&step.text, context)?,
+        folder: &step.folder,
+        provider: step.provider.as_deref(),
+        recorded: recorded.as_deref(),
+        timeout_ms: wait_ms(),
+    };
+    let found = |terminal: &str| {
+        *panel = Some(terminal.to_owned());
+        if recorded.as_deref() != Some(terminal) {
+            record(
+                &WorkflowTerminal {
+                    id: workflow.id.clone(),
+                    panel: terminal.to_owned(),
+                },
+                run,
+            );
+        }
+        record(
+            &RunPrompted {
+                run: run.to_owned(),
+                panel: terminal.to_owned(),
+            },
+            run,
+        );
+    };
+    prompting::prompt(&Live, asked, found).await
+}
+
 async fn perform(
     workflow: &Workflow,
+    run: &str,
     number: usize,
     step: &Step,
     context: &Context<'_>,
+    panel: &mut Option<String>,
 ) -> Result<String, String> {
     match step {
         Step::Signal(step) => {
@@ -122,7 +259,7 @@ async fn perform(
                 None => Ok(reply),
             }
         }
-        Step::Prompt(_) => Err("prompt steps aren't available yet".to_owned()),
+        Step::Prompt(step) => prompted(workflow, run, step, context, panel).await,
     }
 }
 
@@ -132,8 +269,21 @@ async fn run_one(queued: Queued) {
         workflow,
         fact,
         event,
+        trigger,
     } = queued;
+    if trigger.is_some()
+        && let Err(reason) = clean::unattended(&workflow)
+    {
+        finish(
+            &run,
+            Outcome::Skipped {
+                value: cut(&reason, WHY_FAILED),
+            },
+        );
+        return;
+    }
     let mut replies: Vec<String> = Vec::new();
+    let mut panel: Option<String> = None;
     for (at, step) in workflow.steps.iter().enumerate() {
         let number = at + 1;
         let context = Context {
@@ -143,7 +293,7 @@ async fn run_one(queued: Queued) {
             workflow: &workflow.name,
             replies: &replies,
         };
-        let result = perform(&workflow, number, step, &context).await;
+        let result = perform(&workflow, &run, number, step, &context, &mut panel).await;
         let (ok, reply) = match &result {
             Ok(reply) => (true, reply.clone()),
             Err(reason) => (false, reason.clone()),
@@ -164,7 +314,10 @@ async fn run_one(queued: Queued) {
         replies.push(reply);
         if let Err(reason) = result {
             let why = format!("step {number} failed: {}", cut(&reason, WHY_FAILED));
-            finish(&run, Outcome::Failed { value: why });
+            finish(&run, Outcome::Failed { value: why.clone() });
+            if trigger.is_some() {
+                failed_signal(&workflow, &why, panel);
+            }
             return;
         }
     }
@@ -178,4 +331,18 @@ pub async fn drive(first: Queued) {
         run_one(queued).await;
         next = finished(&id);
     }
+}
+
+fn failed_signal(workflow: &Workflow, why: &str, panel: Option<String>) {
+    let raise = Raise {
+        key: format!("failed-{}", workflow.id),
+        severity: Level::Bad,
+        title: format!("{} failed: {}", workflow.name, cut(why, WHY_FAILED)),
+        panel,
+        workspace: None,
+        actions: Vec::new(),
+    };
+    mozaic_reactor::spawn(async move {
+        drop(mozaic_reactor::request(ATTENTION, &raise).await);
+    });
 }

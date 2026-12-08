@@ -79,6 +79,14 @@ fn source(name: &str) -> Result<Source, String> {
     ))
 }
 
+pub fn mentions_reply(text: &str) -> bool {
+    parts(text).is_ok_and(|parts| {
+        parts.iter().any(
+            |part| matches!(part, Part::Hole(name) if matches!(source(name), Ok(Source::Step(_)))),
+        )
+    })
+}
+
 pub fn check(text: &str) -> Result<(), String> {
     for part in parts(text)? {
         if let Part::Hole(name) = part {
@@ -138,7 +146,7 @@ fn kebab(name: &str) -> String {
     text
 }
 
-fn lookup<'a>(root: &'a Value, path: &[String]) -> Option<&'a Value> {
+pub fn lookup<'a>(root: &'a Value, path: &[String]) -> Option<&'a Value> {
     let mut at = root;
     for segment in path {
         at = match at {

@@ -2203,6 +2203,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mozaic-schedules"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-common",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mozaic-sketch"
 version = "0.1.0"
 dependencies = [
@@ -2341,6 +2354,19 @@ dependencies = [
  "tempfile",
  "toml",
  "wit-parser 0.263.0",
+]
+
+[[package]]
+name = "mozaic-workbook-board"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-common",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4730,14 +4756,22 @@ name = "workflows-extension"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
+ "mozaic-agent",
  "mozaic-attention",
  "mozaic-catalog",
  "mozaic-fold",
+ "mozaic-git",
  "mozaic-reactor",
+ "mozaic-schedules",
+ "mozaic-terminal",
  "mozaic-test",
+ "mozaic-todo",
  "mozaic-ui",
  "mozaic-wit-json",
  "mozaic-witgen",
+ "mozaic-workbook-board",
+ "mozaic-workspace",
  "serde",
  "serde_json",
 ]
