@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p todo-extension; scripts/heavy scripts/build-wasm; scripts/heavy cargo nextest run -p todo-extension --run-ignored all","result":"passed","seconds":18,"title":"C2 review: todo extension after the fix","where":"laptop"}}
