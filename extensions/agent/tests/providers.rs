@@ -141,6 +141,28 @@ fn choosing_another_provider_ends_an_idle_session_so_the_next_prompt_starts_with
 
 #[test]
 #[ignore = "loads the built agent extension, which the real tier builds"]
+fn switching_to_a_provider_that_has_not_offered_yet_names_it_from_its_status() {
+    let rig = started();
+    rig.log(
+        PROVIDERS,
+        &ProviderChanged {
+            status: ProviderStatus {
+                provider: "later".into(),
+                name: "Later".into(),
+                state: ProviderState::Ready,
+                detail: None,
+            },
+        },
+    );
+    prompt(&rig, FIRST);
+    let _first = answered(&rig, FIRST, CLAUDE);
+    choose(&rig, FIRST, "later");
+    let ended = rig.wait_for::<SessionEnded>(FIRST, |_| true);
+    assert_eq!(ended.reason, "switched to Later");
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
 fn choosing_another_provider_mid_turn_is_refused_and_keeps_the_turn() {
     let rig = started();
     prompt(&rig, FIRST);

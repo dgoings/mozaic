@@ -1,11 +1,12 @@
 use mozaic_agent::{
-    Provider as Offered, ProviderReady, ProviderWanted, SessionFailed, StreamProvider,
+    Provider as Offered, ProviderReady, ProviderWanted, SessionFailed, StreamProvider, Variable,
 };
 use mozaic_reactor::Restarted;
 use mozaic_wit_json::{Answer, Event};
 
 use crate::fixture_provider::{
-    OfferLimits, OfferLimitsReply, Provide, ProvideReply, Provided, Reactor,
+    OfferCodex, OfferCodexReply, OfferLimits, OfferLimitsReply, Provide, ProvideReply, Provided,
+    Reactor,
 };
 
 const PROVIDERS: &str = mozaic_agent::PACKAGE;
@@ -45,6 +46,34 @@ fn scripted(sdk: &str) -> ProviderReady {
             place: None,
         },
     }
+}
+
+fn fake_codex(sdk: &str) -> ProviderReady {
+    ProviderReady {
+        provider: Offered {
+            provider: "codex".into(),
+            name: "Codex".into(),
+            program: "node".into(),
+            args: vec![format!("{sdk}/fixtures/agents/codex.mjs")],
+            env: vec![Variable {
+                name: "NO_BROWSER".into(),
+                value: "1".into(),
+            }],
+            agent_version: "fake".into(),
+            adapter_version: None,
+            adapter: None,
+            meta: None,
+            sign_in: None,
+            start_mode: None,
+            fallback: false,
+            folder: None,
+            place: None,
+        },
+    }
+}
+
+fn sdk() -> Result<String, String> {
+    std::env::var("MOZAIC_SDK").map_err(|_| "Mozaic didn't say where its source is".to_owned())
 }
 
 fn second() -> ProviderReady {
@@ -87,10 +116,13 @@ impl Reactor for Provider {
         &mut self,
         event: Event<OfferLimits>,
     ) -> Result<Answer<OfferLimitsReply>, String> {
-        let sdk =
-            std::env::var("MOZAIC_SDK").map_err(|_| "Mozaic didn't say where its source is")?;
-        ready(&scripted(&sdk), &event.id)?;
+        ready(&scripted(&sdk()?), &event.id)?;
         Ok(Answer::Now(OfferLimitsReply::Ok { value: () }))
+    }
+
+    fn offer_codex(&mut self, event: Event<OfferCodex>) -> Result<Answer<OfferCodexReply>, String> {
+        ready(&fake_codex(&sdk()?), &event.id)?;
+        Ok(Answer::Now(OfferCodexReply::Ok { value: () }))
     }
 
     fn provider_wanted(&mut self, event: Event<ProviderWanted>) -> Result<(), String> {
