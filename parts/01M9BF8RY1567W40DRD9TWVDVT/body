@@ -1,0 +1,1 @@
+Paths must also pass store::inside: inside the folder after .. is resolved, under general/ or projects/<dir>/, .md, and no symlink below the folder (WASI has no canonicalize, so links are refused, not resolved).
