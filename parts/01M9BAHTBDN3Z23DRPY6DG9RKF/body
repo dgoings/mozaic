@@ -1,0 +1,1 @@
+Kept the cut-off agent's design. On the very first start after upgrading there is no recorded pick yet, so it falls back to current-provider as before; in practice that is claude since no other provider shipped.
