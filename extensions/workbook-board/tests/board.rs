@@ -9,8 +9,8 @@ use mozaic_test::{Rig, Spawned};
 use mozaic_ui::Block;
 use mozaic_wit_json::WitResult;
 use mozaic_workbook_board::{
-    Board, BoardClosed, BoardDrawn, BoardOpened, BoardWatched, CloseBoard, OpenBoard, PACKAGE,
-    ReadFailed,
+    Board, BoardClosed, BoardDrawn, BoardOpened, BoardWatched, CloseBoard, MoveCard, MoveFailed,
+    OpenBoard, PACKAGE, ReadFailed, TaskMoved,
 };
 
 const PANEL: &str = "panel:board";
@@ -175,4 +175,127 @@ fn a_list_too_large_to_parse_within_the_budget_is_refused_not_parsed() {
         "{}",
         failed.reason
     );
+}
+
+const FIRST: &str = "EX-01M9AY54NKY1AAAAAAAAAAAAAA";
+const THIRD: &str = "EX-01M9B1PVK804CCCCCCCCCCCCCC";
+const WRITTEN: &str = r#"{"format":"workbook.result","version":1,"command":"update","data":{}}"#;
+const REFUSED: &str = r#"{"format":"workbook.error","version":1,"command":"update","error":{"category":"not-found","message":"no such task"}}"#;
+
+fn drawn_board(rig: &Rig) -> (String, BoardDrawn) {
+    let repo = rig.dir().join("home/source/example");
+    let common = repo.join(".git");
+    std::fs::create_dir_all(common.join("refs/workbook")).expect("a repository's refs");
+    let open = OpenBoard {
+        folder: Some(repo.display().to_string()),
+        here: None,
+    };
+    assert_eq!(rig.request(PANEL, &open), WitResult::Ok { value: () });
+    answer(
+        &rig.spawned(),
+        &format!("{}\n{}", repo.display(), common.display()),
+    );
+    answer(&rig.spawned(), STATUS_LIST);
+    answer(&rig.spawned(), LIST);
+    let drawn = rig.wait_for::<BoardDrawn>(PANEL, |_| true);
+    (common.display().to_string(), drawn)
+}
+
+fn list_with_first_in(status: &str) -> String {
+    let mut list: serde_json::Value = serde_json::from_str(LIST).expect("the fixture is JSON");
+    list["data"][0]["status"] = status.into();
+    list.to_string()
+}
+
+fn reads_again(rig: &Rig, list: &str) {
+    let status = rig.spawned();
+    runs(&status, &["status", "list", "--json"]);
+    answer(&status, &STATUS_LIST.replace("1111", "2222"));
+    let listed = rig.spawned();
+    runs(&listed, &["list", "--json"]);
+    answer(&listed, list);
+}
+
+#[test]
+#[ignore = "loads the built workbook-board extension, which the real tier builds"]
+fn dragging_a_card_runs_update_then_move_and_one_task_moved_is_recorded_without_text() {
+    let rig = Rig::new(&["extensions/workbook-board"]);
+    let (_, first) = drawn_board(&rig);
+    let drag = MoveCard {
+        card: FIRST.to_owned(),
+        column: "in-progress".to_owned(),
+        before: Some(THIRD.to_owned()),
+    };
+    let (reply, ()) = rig.request_during(PANEL, &drag, || {
+        let update = rig.spawned();
+        runs(
+            &update,
+            &["update", FIRST, "--status", "in-progress", "--json"],
+        );
+        assert_eq!(
+            update.cwd,
+            rig.dir().join("home/source/example").display().to_string()
+        );
+        answer(&update, WRITTEN);
+        let order = rig.spawned();
+        runs(&order, &["move", FIRST, "--before", THIRD, "--json"]);
+        answer(&order, WRITTEN);
+        reads_again(&rig, &list_with_first_in("in-progress"));
+    });
+    assert_eq!(reply, WitResult::Ok { value: () });
+    let moved = rig.wait_for::<TaskMoved>(PACKAGE, |_| true);
+    assert_eq!(moved.id, FIRST);
+    assert_eq!(moved.from.as_deref(), Some("backlog"));
+    assert_eq!(moved.to.as_deref(), Some("in-progress"));
+    let redrawn = rig.wait_for::<BoardDrawn>(PANEL, |redrawn| redrawn.head != first.head);
+    assert_ne!(redrawn.statuses.hash, first.statuses.hash);
+    let all: Vec<TaskMoved> = rig.facts(PACKAGE);
+    assert_eq!(all.len(), 1);
+    let recorded = serde_json::to_string(&all).expect("facts encode");
+    assert!(!recorded.contains("parser") && !recorded.contains("SECRET"));
+    assert!(rig.facts::<MoveFailed>(PANEL).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built workbook-board extension, which the real tier builds"]
+fn a_refused_move_is_reported_and_runs_nothing_else_and_a_change_from_the_command_line_is_heard() {
+    let rig = Rig::new(&["extensions/workbook-board"]);
+    let (common, _) = drawn_board(&rig);
+    let drag = MoveCard {
+        card: FIRST.to_owned(),
+        column: "ready".to_owned(),
+        before: None,
+    };
+    let (reply, ()) = rig.request_during(PANEL, &drag, || {
+        let update = rig.spawned();
+        runs(&update, &["update", FIRST, "--status", "ready", "--json"]);
+        update.send_line(REFUSED);
+        update.exit(Some(1));
+    });
+    let WitResult::Err { value } = reply else {
+        panic!("a refused move is an error: {reply:?}");
+    };
+    assert!(
+        value.contains("not-found") && value.contains("no such task"),
+        "{value}"
+    );
+    let failed = rig.wait_for::<MoveFailed>(PANEL, |_| true);
+    assert_eq!(
+        (failed.card.as_str(), failed.reason.as_str()),
+        (FIRST, value.as_str())
+    );
+    assert!(rig.facts::<TaskMoved>(PACKAGE).is_empty());
+
+    std::fs::write(Path::new(&common).join("refs/workbook/task"), "a").expect("a ref moves");
+    reads_again(&rig, &list_with_first_in("ready"));
+    let moved = rig.wait_for::<TaskMoved>(PACKAGE, |_| true);
+    assert_eq!(
+        (
+            moved.id.as_str(),
+            moved.from.as_deref(),
+            moved.to.as_deref()
+        ),
+        (FIRST, Some("backlog"), Some("ready"))
+    );
+    assert_eq!(rig.facts::<TaskMoved>(PACKAGE).len(), 1);
 }

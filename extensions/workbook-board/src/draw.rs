@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
-use mozaic_ui::{Badge, Block, Board, BoardCard, BoardColumn, Tone};
+use mozaic_ui::{Badge, Block, Board, BoardCard, BoardColumn, Sent, Tone};
 
-use crate::tasks::{Status, Statuses, Task};
+use crate::moves::StatusMap;
+use crate::mozaic_workbook_board::PACKAGE;
+use crate::tasks::{Status, Statuses, Task, Tasks};
 
 pub const MOST_CARDS: usize = 50;
 const SHORTEST_ID: usize = 8;
@@ -66,7 +68,10 @@ fn card(task: &Task, short: Option<&String>) -> BoardCard {
         links: Vec::new(),
         actions: Vec::new(),
         current: false,
-        popup: None,
+        popup: Some(Sent {
+            request: "card-details".to_owned(),
+            payload: serde_json::json!({ "card": task.id }).to_string(),
+        }),
         open: None,
         menu: Vec::new(),
         tags: task.labels.clone(),
@@ -114,14 +119,16 @@ pub fn board(label: &str, statuses: &Statuses, tasks: &[Task]) -> Vec<Block> {
             .into_iter()
             .map(|status| column(status, tasks, &shorts))
             .collect(),
-        r#move: None,
+        r#move: Some(format!("{PACKAGE}/move-card")),
     })]
 }
 
-pub fn status_map(tasks: &[Task]) -> BTreeMap<&str, &str> {
-    tasks
+pub fn status_map(listed: &Tasks) -> StatusMap {
+    listed
+        .tasks
         .iter()
-        .map(|task| (task.id.as_str(), task.status.as_str()))
+        .map(|task| (task.id.clone(), task.status.clone()))
+        .chain(listed.finished.iter().cloned())
         .collect()
 }
 
@@ -138,7 +145,7 @@ mod tests {
         let statuses = read_statuses();
         let tasks = read_tasks(LIST, &statuses.done());
         let blocks = board("example tasks", &statuses, &tasks.tasks);
-        let map = serde_json::to_string(&status_map(&tasks.tasks)).expect("a map encodes");
+        let map = serde_json::to_string(&status_map(&tasks)).expect("a map encodes");
         (blocks, map)
     }
 
@@ -148,7 +155,10 @@ mod tests {
         let [Block::Board(board)] = blocks.as_slice() else {
             panic!("one board: {blocks:?}");
         };
-        assert_eq!(board.r#move, None);
+        assert_eq!(
+            board.r#move.as_deref(),
+            Some("mozaic:workbook-board/move-card")
+        );
         let columns: Vec<Column> = board
             .columns
             .iter()
@@ -209,6 +219,7 @@ mod tests {
                 "EX-01M9AY54NKY1AAAAAAAAAAAAAA": "backlog",
                 "EX-01M9AY54NKY1BBBBBBBBBBBBBB": "backlog",
                 "EX-01M9B1PVK804CCCCCCCCCCCCCC": "in-progress",
+                "EX-01M9B1PVK804DDDDDDDDDDDDDD": "done",
             })
         );
     }
