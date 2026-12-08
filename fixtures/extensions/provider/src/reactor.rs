@@ -1,4 +1,6 @@
-use mozaic_agent::{Provider as Offered, ProviderReady, SessionFailed};
+use mozaic_agent::{
+    Provider as Offered, ProviderReady, ProviderWanted, SessionFailed, StreamProvider,
+};
 use mozaic_reactor::Restarted;
 use mozaic_wit_json::{Answer, Event};
 
@@ -8,6 +10,7 @@ use crate::fixture_provider::{
 
 const PROVIDERS: &str = mozaic_agent::PACKAGE;
 const STREAM: &str = crate::fixture_provider::PACKAGE;
+const SECOND: &str = "fixture-b";
 
 #[derive(Default)]
 pub struct Provider {
@@ -38,6 +41,29 @@ fn scripted(sdk: &str) -> ProviderReady {
             sign_in: None,
             start_mode: None,
             fallback: false,
+            folder: None,
+            place: None,
+        },
+    }
+}
+
+fn second() -> ProviderReady {
+    ProviderReady {
+        provider: Offered {
+            provider: SECOND.into(),
+            name: "Fixture B".into(),
+            program: SECOND.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            agent_version: "1.0.0".into(),
+            adapter_version: None,
+            adapter: None,
+            meta: None,
+            sign_in: None,
+            start_mode: None,
+            fallback: false,
+            folder: None,
+            place: None,
         },
     }
 }
@@ -65,6 +91,14 @@ impl Reactor for Provider {
             std::env::var("MOZAIC_SDK").map_err(|_| "Mozaic didn't say where its source is")?;
         ready(&scripted(&sdk), &event.id)?;
         Ok(Answer::Now(OfferLimitsReply::Ok { value: () }))
+    }
+
+    fn provider_wanted(&mut self, event: Event<ProviderWanted>) -> Result<(), String> {
+        let wanted = mozaic_reactor::query(&event.payload.strm, &StreamProvider {})?;
+        if wanted != SECOND {
+            return Ok(());
+        }
+        ready(&second(), &event.id)
     }
 
     fn session_failed(&mut self, event: Event<SessionFailed>) -> Result<(), String> {

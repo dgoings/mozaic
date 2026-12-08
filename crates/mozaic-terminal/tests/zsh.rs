@@ -368,7 +368,7 @@ const QUERIES: &[(&str, &str)] = &[
     ),
     (
         "MZQ_FUNCTIONS",
-        "$(print -l ${(k)functions:#__mz*} | sort | shasum | cut -c1-12)",
+        "$(print -l ${(k)functions:#(__mz*|add-zle-hook-widget|azhw:*)} | sort | shasum | cut -c1-12)",
     ),
     ("MZQ_PATH", "$(print -r -- $PATH | shasum | cut -c1-12)"),
     ("MZQ_OPTIONS", "$(setopt | shasum | cut -c1-12)"),

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { useRef, useState } from "react"
 import type { Popover, Progress } from "../generated/mozaic_ui.ts"
+import { agentNamed } from "./agentName.ts"
 import { settingValuesAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
 import { PopoverBox } from "./PopoverBlock.tsx"
@@ -21,7 +22,9 @@ export function useLine(pkg: string, progress: Progress): Line {
 }
 
 const planOf = (progress: Progress, step: string): Popover | null =>
-  progress.plan === null ? null : { text: step, marks: [], label: "Claude's plan", detail: null, query: progress.plan }
+  progress.plan === null
+    ? null
+    : { text: step, marks: [], label: `${agentNamed(progress.agentName)}'s plan`, detail: null, query: progress.plan }
 
 function Step({ connection, stream, pkg, progress, step }: Props & { step: string }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null)
@@ -36,7 +39,7 @@ function Step({ connection, stream, pkg, progress, step }: Props & { step: strin
         className="progress-step"
         aria-haspopup="dialog"
         aria-expanded={anchor !== null}
-        title="Show Claude's plan"
+        title={`Show ${agentNamed(progress.agentName)}'s plan`}
         data-popover-trigger="progress-plan"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setAnchor(anchor ? null : (trigger.current?.getBoundingClientRect() ?? null))}

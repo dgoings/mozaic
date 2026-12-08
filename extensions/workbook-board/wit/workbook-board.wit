@@ -1,0 +1,127 @@
+/// A board of a repository's Workbook tasks in a panel of its own: a column for each status, a card for each task, and Done as a count, drawn again within a second or two of a task changing, whether from the board, the `workbook` command line, or a sync.
+package mozaic:workbook-board@0.1.0;
+
+interface types {
+  use mozaic:common/types@0.1.0.{content-ref};
+
+  /// Why a board shows no tasks.
+  enum unavailable {
+    /// The folder isn't inside a Git repository.
+    outside-git,
+    /// The repository has no Workbook yet.
+    uninitialized,
+    /// The board's command, `workbook` unless Settings says otherwise, isn't installed.
+    missing-command,
+  }
+
+  /// What a board panel shows now: the Workbook `head`, `blocks`, and `statuses` it last drew, the reason its last read failed, or why it can't show tasks.
+  record showing {
+    head: option<string>,
+    blocks: option<content-ref>,
+    statuses: option<content-ref>,
+    failed: option<string>,
+    unavailable: option<unavailable>,
+  }
+}
+
+interface facts {
+  use mozaic:common/types@0.1.0.{content-ref};
+  use types.{unavailable};
+
+  /// A board panel opened on the repository at `root`, whose Git keeps its refs in `common-dir`. On the panel.
+  record board-opened {
+    root: string,
+    common-dir: string,
+  }
+
+  /// A board panel shows the repository at `root`, so its Workbook refs are watched while it's open. On `mozaic:workbook-board`.
+  record board-watched {
+    panel: string,
+    root: string,
+    common-dir: string,
+  }
+
+  /// A board panel closed, so its repository's refs are no longer watched for it. On `mozaic:workbook-board`.
+  record board-closed {
+    panel: string,
+  }
+
+  /// The board was drawn again because its tasks changed: `blocks` is its `list<block>` in the content store, and `statuses` a JSON map of each task's id to its status, done tasks included and titles left out, at the Workbook `head` it was read from. On the panel.
+  record board-drawn {
+    root: string,
+    head: string,
+    blocks: content-ref,
+    statuses: content-ref,
+  }
+
+  /// Reading the board's tasks failed for `reason`, such as output that isn't Workbook's JSON; the board shows it over the last board it drew. On the panel.
+  record read-failed {
+    root: string,
+    reason: string,
+  }
+
+  /// The board can't show tasks from `folder`, and why. On the panel.
+  record board-unavailable {
+    folder: string,
+    why: unavailable,
+  }
+
+  /// A task in the repository at `root` has a different status than it had when the board last drew it, whoever changed it: `from` is its status before, none when the task is new, and `to` its status now, none when it's gone. It carries no title or description. On `mozaic:workbook-board`.
+  record task-moved {
+    root: string,
+    id: string,
+    %from: option<string>,
+    to: option<string>,
+  }
+
+  /// Moving the card `card` on the board of `root` didn't work, for `reason`, which the board shows in a banner until it draws again. On the panel.
+  record move-failed {
+    root: string,
+    card: string,
+    reason: string,
+  }
+}
+
+interface folds {
+  use facts.{board-opened, board-watched, board-closed, board-drawn, read-failed, board-unavailable, move-failed};
+}
+
+interface requests {
+  use mozaic:ui/section@0.1.0.{here, block};
+
+  /// Starts a board panel on the repository holding `folder`, or the folder you're in when there's none; the window sends it on a new panel's stream before the panel shows.
+  open-board: func(folder: option<string>, here: option<here>) -> result<_, string>;
+  /// Stops watching the panel's repository for it; the window sends it as the panel closes.
+  close-board: func() -> result<_, string>;
+  /// Moves the task `card` to the status `column`, and above the task `before` in it when there is one, by running the command's `update` and then `move`. It's the board's `move`, and answers when both have finished, and the board draws again after it. A move that fails is shown in a banner, and the task stays where it was.
+  move-card: func(card: string, column: string, before: option<string>) -> result<_, string>;
+  /// A card's pop-up: the task's title, status, priority, description, and comments, kept in the content store so the description is never part of an answer or a fact.
+  card-details: func(card: string) -> result<list<block>, string>;
+}
+
+interface queries {
+  use facts.{board-watched};
+  use types.{showing};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// A board panel's body: the repository it shows and its board, under a banner when the last read failed, or why it can't show tasks.
+  board: func() -> list<block>;
+  /// A board panel's name: its repository's, as `mozaic board`.
+  board-name: func() -> string;
+  /// The repository root a board panel shows, so opening it again brings it in front.
+  board-key: func() -> option<string>;
+  /// The folder a board panel works in: its repository root.
+  board-folder: func() -> option<string>;
+  /// What a board panel shows now, so a fact is recorded only when it changes, even after a restart.
+  board-showing: func() -> showing;
+  /// The board panels open now and the repositories they show, asked on `mozaic:workbook-board`.
+  watched: func() -> list<board-watched>;
+}
+
+interface settings {
+  /// Workbook board.
+  record settings {
+    /// The program the board runs to read a repository's tasks, `workbook` on your PATH unless you give another.
+    command: string,
+  }
+}

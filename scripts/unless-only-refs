@@ -1,0 +1,11 @@
+#!/bin/sh
+cd "$(dirname "$0")/.."
+[ $# -ge 2 ] || { echo "usage: scripts/unless-only-refs <prefix> <command...>" >&2; exit 2; }
+prefix=$1
+shift
+
+if bun scripts/unless-only-refs.ts "$prefix"; then
+  echo "Skipped: $*"
+  exit 0
+fi
+exec "$@" < /dev/null

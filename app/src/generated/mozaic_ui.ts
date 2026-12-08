@@ -289,6 +289,7 @@ export const Step = Schema.Struct({
   answers: Schema.Array(StepButton),
   open: WitBool,
   opened: OptionalField(Schema.Array(WitString)),
+  agentName: OptionalField(WitString),
 })
 export type Step = typeof Step.Type
 
@@ -645,6 +646,7 @@ export const MadeBar = Schema.Struct({
   live: WitBool,
   revision: OptionalField(WitString),
   actions: Schema.Array(Action),
+  agentName: OptionalField(WitString),
 })
 export type MadeBar = typeof MadeBar.Type
 
@@ -741,6 +743,7 @@ export const Progress = Schema.Struct({
   step: OptionalField(WitString),
   plan: OptionalField(WitString),
   countsTo: OptionalField(U64),
+  agentName: OptionalField(WitString),
 })
 export type Progress = typeof Progress.Type
 
@@ -763,6 +766,7 @@ export const OpenedPanels = Schema.Struct({
   style: OptionalField(WitString),
   floating: WitBool,
   seen: Sent,
+  agentName: OptionalField(WitString),
 })
 export type OpenedPanels = typeof OpenedPanels.Type
 
@@ -1289,6 +1293,22 @@ export const Tabs = Schema.Struct({
 })
 export type Tabs = typeof Tabs.Type
 
+export const Pane = Schema.Struct({
+  panel: OptionalField(WitString),
+  column: U32,
+  row: U32,
+  columns: U32,
+  rows: U32,
+})
+export type Pane = typeof Pane.Type
+
+export const TabSplit = Schema.Struct({
+  panes: Schema.Array(Pane),
+  focus: U32,
+  shown: WitBool,
+})
+export type TabSplit = typeof TabSplit.Type
+
 export const Arrangement = Schema.Struct({
   panels: Schema.Array(Placed),
   camera: OptionalField(Camera),
@@ -1297,6 +1317,7 @@ export const Arrangement = Schema.Struct({
   view: LayoutView,
   collapsedPanels: Schema.Array(WitString),
   sections: OptionalField(Schema.Array(WitString)),
+  split: OptionalField(TabSplit),
 })
 export type Arrangement = typeof Arrangement.Type
 
@@ -1323,6 +1344,7 @@ export const Layout = Schema.Struct({
   sections: RequestName,
   docked: OptionalField(QueryName),
   dock: OptionalField(RequestName),
+  split: OptionalField(RequestName),
 })
 export type Layout = typeof Layout.Type
 

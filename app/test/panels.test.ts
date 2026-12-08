@@ -89,6 +89,7 @@ const laid = (tabs: Arrangement["tabs"]): Arrangement => ({
   view: "canvas",
   collapsedPanels: [],
   sections: null,
+  split: null,
 })
 
 const page: WantedPanel = {

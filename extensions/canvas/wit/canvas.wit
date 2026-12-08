@@ -50,6 +50,22 @@ interface types {
     panels: list<docked-panel>,
   }
 
+  /// One pane of a split: the panel it shows, if any, and the cells it covers on a 24 by 24 grid.
+  record pane {
+    panel: option<string>,
+    column: u32,
+    row: u32,
+    columns: u32,
+    rows: u32,
+  }
+
+  /// The tabs split into panes that cover a 24 by 24 grid, the focused pane, and whether the split is shown.
+  record split {
+    panes: list<pane>,
+    focus: u32,
+    shown: bool,
+  }
+
   record arrangement {
     panels: list<placed>,
     camera: option<camera>,
@@ -58,11 +74,12 @@ interface types {
     view: view,
     collapsed-panels: list<string>,
     sections: option<list<string>>,
+    split: option<split>,
   }
 }
 
 interface facts {
-  use types.{tiling, placed, camera, tabs, view, docked-panel};
+  use types.{tiling, placed, camera, tabs, view, docked-panel, split};
 
   /// A panel was placed on the canvas at a position and size.
   record panel-placed {
@@ -110,10 +127,15 @@ interface facts {
   record panels-docked {
     panels: list<docked-panel>,
   }
+
+  /// The tabs' split changed: its panes, the focused one, or whether it is shown.
+  record split-changed {
+    split: split,
+  }
 }
 
 interface requests {
-  use types.{tiling, placed, view, docked-panel, dock-side};
+  use types.{tiling, placed, view, docked-panel, dock-side, split};
   use mozaic:ui/section@0.1.0.{block};
   use mozaic:ui/rail-action@0.1.0.{rails};
 
@@ -141,19 +163,21 @@ interface requests {
   undock-panel: func(panel: string) -> result<_, string>;
   /// Settings' rail editor: a list per rail, each button with a menu that moves it along its rail, to another, or off every rail.
   rail-editor: func(rails: rails) -> result<list<block>, string>;
+  /// Split the tabs into panes, in place of the split before: at most 64 panes, each at least 3 cells wide and tall, inside the 24 by 24 grid, covering it with no overlap and no hole, no panel in two panes, and `focus` one of the panes.
+  set-split: func(split: split) -> result<_, string>;
 }
 
 interface folds {
   use facts.{
     panel-placed, camera-moved, tabs-changed, panels-placed, group-collapsed, view-changed,
-    panel-collapsed, sections-arranged, panels-docked,
+    panel-collapsed, sections-arranged, panels-docked, split-changed,
   };
 }
 
 interface queries {
   use types.{arrangement, docking};
 
-  /// How a workspace is laid out, asked on its id: where its panels sit, the camera, the tabs and tiling, which groups and panels are collapsed, the view, and the sidebar's section order.
+  /// How a workspace is laid out, asked on its id: where its panels sit, the camera, the tabs and tiling, which groups and panels are collapsed, the view, the sidebar's section order, and the tabs' split.
   layout: func() -> arrangement;
   /// The panels docked in the window's sidebars, asked on the workspaces' pool.
   docked: func() -> docking;

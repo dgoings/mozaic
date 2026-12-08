@@ -306,17 +306,19 @@ impl Restarts {
         self.fail(Failure::Lost(reason));
     }
 
-    pub fn failed(&mut self, reason: String) {
-        self.fail(Failure::Adapter(reason));
+    pub fn failed(&mut self, reason: String) -> bool {
+        self.fail(Failure::Adapter(reason))
     }
 
-    fn fail(&mut self, failure: Failure) {
+    fn fail(&mut self, failure: Failure) -> bool {
         if !self.awaiting {
-            return;
+            return false;
         }
-        if let Some(mark) = self.marks.last_mut().filter(|mark| !mark.settled) {
-            mark.failure = Some(failure);
-        }
+        let Some(mark) = self.marks.last_mut().filter(|mark| !mark.settled) else {
+            return false;
+        };
+        mark.failure = Some(failure);
+        true
     }
 
     pub fn session_started(&mut self) -> bool {

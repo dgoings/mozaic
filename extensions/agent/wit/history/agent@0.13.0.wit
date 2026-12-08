@@ -1,0 +1,953 @@
+/// Runs AI agents in your terminals over ACP: their sessions, turns, tool calls, and the questions they ask you.
+package mozaic:agent@0.13.0;
+
+interface types {
+  use mozaic:common/types@0.1.0.{content-ref};
+
+  record attachment {
+    command: string,
+    exit-code: option<s32>,
+    lines: u32,
+    cut: u32,
+    output: content-ref,
+  }
+
+  record excerpt {
+    path: string,
+    first-line: option<u32>,
+    last-line: option<u32>,
+    text: option<content-ref>,
+    /// Where it's from when it isn't a file, as the prompt names it, such as a web page by its title and address, a command as it ran, or one of Claude's replies.
+    source: option<string>,
+  }
+
+  record config-choice {
+    value: string,
+    name: string,
+    description: option<string>,
+    group: option<string>,
+  }
+
+  record config-select {
+    current: string,
+    choices: list<config-choice>,
+  }
+
+  variant config-value {
+    select(config-select),
+    boolean(bool),
+  }
+
+  record config-option {
+    id: string,
+    name: string,
+    description: option<string>,
+    category: option<string>,
+    value: config-value,
+  }
+
+  variant config-set {
+    choice(string),
+    boolean(bool),
+  }
+
+  record cost {
+    amount: f64,
+    currency: string,
+  }
+
+  record usage {
+    used: u64,
+    size: u64,
+    cost: option<cost>,
+  }
+
+  record file-change {
+    path: string,
+    added: u32,
+    removed: u32,
+    exact: bool,
+    patch: content-ref,
+  }
+
+  record variable {
+    name: string,
+    value: string,
+  }
+
+  /// The npm package an adapter is, so Mozaic can install and run it inside a container.
+  record adapter {
+    /// Its npm package, such as `@agentclientprotocol/claude-agent-acp`.
+    npm: string,
+    version: string,
+    /// Its script, from the folder it's installed in, such as `node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js`.
+    entry: string,
+  }
+
+  /// Where a provider's agent reads and writes Mozaic's settings in ACP's `_meta`, each a path of keys.
+  record session-meta {
+    /// In a new session's `_meta`: the tools that run without asking, such as `claudeCode.options.allowedTools`.
+    allowed-tools: list<string>,
+    /// In a tool update's `_meta`: the tool's own result, read for an edit's exact patch, such as `claudeCode.toolResponse`.
+    tool-response: list<string>,
+  }
+
+  record provider {
+    provider: string,
+    /// What it's called, such as Claude, in titles like Claude needs your approval.
+    name: string,
+    program: string,
+    args: list<string>,
+    env: list<variable>,
+    agent-version: string,
+    adapter-version: option<string>,
+    adapter: option<adapter>,
+    meta: option<session-meta>,
+    /// Said after an authentication failure inside a container: how to sign in there.
+    sign-in: option<string>,
+    start-mode: option<string>,
+    fallback: bool,
+  }
+
+  enum provider-state {
+    preparing,
+    ready,
+    unavailable,
+  }
+
+  /// A provider as it last said it was.
+  record provider-status {
+    provider: string,
+    name: string,
+    state: provider-state,
+    /// Why it's unavailable, or what it's doing.
+    detail: option<string>,
+  }
+
+  record session {
+    provider: string,
+    session-id: string,
+    cwd: string,
+    agent-version: string,
+    adapter-version: option<string>,
+    mode: option<string>,
+    modes: list<string>,
+    steering: bool,
+    options: list<config-option>,
+    usage: option<usage>,
+    ended: option<string>,
+  }
+
+  record tool-call {
+    id: string,
+    title: string,
+    kind: string,
+    status: string,
+    locations: list<string>,
+    input: option<content-ref>,
+    explanation: option<string>,
+    changes: list<file-change>,
+  }
+
+  enum answer {
+    allowed,
+    rejected,
+    cancelled,
+  }
+
+  record tool {
+    id: string,
+    title: string,
+    kind: string,
+    status: string,
+    locations: list<string>,
+    input: option<content-ref>,
+    output: option<content-ref>,
+    explanation: option<string>,
+    answered: option<answer>,
+    changes: list<file-change>,
+  }
+
+  record ask-option {
+    id: string,
+    name: string,
+    kind: string,
+  }
+
+  record ask {
+    ask: string,
+    tool: string,
+    title: string,
+    options: list<ask-option>,
+  }
+
+  /// One of the answers a question offers, with what picking it means.
+  record question-option {
+    label: string,
+    description: option<string>,
+  }
+
+  /// A question Claude asked you, one of the few it can ask at once, such as which library to use.
+  record question {
+    /// Its key, the ask's and then its place among the questions asked with it, such as `3-1-0`.
+    question: string,
+    /// The tool call that asked it.
+    tool: string,
+    /// A short label for it, such as Auth method, or empty when it has none.
+    header: string,
+    text: string,
+    /// Whether you can pick more than one option.
+    many: bool,
+    options: list<question-option>,
+  }
+
+  /// Your answer to a question: the options you picked, by label, and anything you wrote under Other.
+  record question-reply {
+    picked: list<string>,
+    other: option<string>,
+  }
+
+  /// How a question was settled.
+  variant question-answer {
+    answered(question-reply),
+    /// You skipped it from its card in the terminal.
+    skipped,
+    /// The turn stopped before you answered.
+    cancelled,
+  }
+
+  /// A question asked in a turn, with how it was settled once it was.
+  record turn-question {
+    question: question,
+    answer: option<question-answer>,
+  }
+
+  variant part {
+    text(string),
+    tool(string),
+    steered(string),
+    /// A subagent started here, by its session.
+    subagent(string),
+  }
+
+  enum turn-status {
+    running,
+    finished,
+    interrupted,
+  }
+
+  /// How a subagent's work stands, as its parent's agent says.
+  enum subagent-state {
+    running,
+    /// It waits on you, such as for an approval.
+    waiting,
+    done,
+    failed,
+    stopped,
+    /// Its work ended without saying how.
+    unknown,
+  }
+
+  /// What would be cut off if agent restarted now, in one terminal: the tool call running, the subagents working, a question waiting on you, or a turn about to carry on. Writing and thinking don't count, since a restart carries those on.
+  record mid-work {
+    /// The tool call running now, by its title.
+    tool: option<string>,
+    /// How many subagents are working or waiting on you.
+    subagents: u32,
+    /// What waits on you: a permission, or a question not yet answered.
+    asking: option<string>,
+    /// A turn a restart cut off is counting down to carry on.
+    carrying-on: bool,
+  }
+
+  /// A subagent a turn started, with how its work stands.
+  record subagent {
+    session-id: string,
+    /// The stream its conversation is logged on, turn by turn, as a terminal's is.
+    strm: string,
+    /// What its parent calls it, such as Read the config.
+    title: string,
+    /// What kind of subagent it is, such as general-purpose.
+    role: option<string>,
+    state: subagent-state,
+    /// Why it stopped or failed, when it says.
+    reason: option<string>,
+    /// The tool it called last, such as Bash: cargo test.
+    last-tool: option<string>,
+    /// How many tool calls it has made.
+    tools: u32,
+    started-at: u64,
+    /// When it last called a tool or changed state.
+    active-at: u64,
+    ended-at: option<u64>,
+  }
+
+  /// How far a step of Claude's own to-do list has got.
+  enum plan-status {
+    pending,
+    in-progress,
+    completed,
+  }
+
+  /// One step of the to-do list Claude keeps for its work.
+  record plan-entry {
+    content: string,
+    status: plan-status,
+  }
+
+  /// A turn a restart cut off that still waits to be carried on.
+  record carry-on {
+    turn: u32,
+    /// What Claude would be told: why it stopped, when, and what didn't finish.
+    prompt: string,
+    /// Whether Mozaic may carry on by itself: not after a long gap, a second restart, a cancel, or a conversation it couldn't resume.
+    by-itself: bool,
+    /// When it will, in milliseconds since 1970, while its countdown runs.
+    send-at: option<u64>,
+  }
+
+  record turn {
+    turn: u32,
+    seq: u64,
+    prompt: string,
+    cwd: string,
+    context-note: option<string>,
+    attachment: option<attachment>,
+    excerpts: list<excerpt>,
+    parts: list<part>,
+    tools: list<tool>,
+    asking: list<ask>,
+    questions: list<turn-question>,
+    /// The subagents it started, in the order they started.
+    subagents: list<subagent>,
+    status: turn-status,
+    stop-reason: option<string>,
+    duration-ms: option<u64>,
+    started-at: u64,
+  }
+
+  /// What was said in a turn, without its tool calls: what was asked, what the agent wrote, and how the turn stands.
+  record said {
+    turn: u32,
+    seq: u64,
+    prompt: string,
+    /// What the agent wrote, each of its texts in order.
+    texts: list<string>,
+    status: turn-status,
+  }
+
+  /// An excerpt attached to the terminal's Claude field, by its key.
+  record attached-excerpt {
+    key: string,
+    excerpt: excerpt,
+  }
+
+  enum prompted {
+    started,
+    steered,
+    queued,
+  }
+
+  /// Which of a tool call's stored records to read: what it was given or what it gave back.
+  enum tool-part {
+    input,
+    output,
+  }
+
+  /// What to read of a subagent's latest work: what its parent asked of it, what it replied, or its tool calls.
+  enum subagent-part {
+    prompt,
+    reply,
+    tools,
+  }
+
+  /// Which of your account's usage limits: the one that resets every five hours, the weekly ones, or extra usage past them.
+  enum limit-window {
+    five-hour,
+    seven-day,
+    seven-day-opus,
+    seven-day-sonnet,
+    overage,
+  }
+
+  /// How a limit stands: room left, past Claude's own warning line, or reached, so Claude stops until it resets.
+  enum limit-status {
+    allowed,
+    warning,
+    reached,
+  }
+
+  /// Which of your warnings a limit had passed: Warn at, or Warn again at.
+  enum limit-warning {
+    first,
+    again,
+  }
+
+  /// One of your account's usage limits as a Claude session last reported it.
+  record usage-limit {
+    window: limit-window,
+    status: limit-status,
+    /// How much of it is used, 0 to 100, when Claude said.
+    used: option<u8>,
+    /// When it resets, in milliseconds since 1970.
+    resets-at: option<u64>,
+    /// When it resets as your clock reads it, such as 2:30pm or Sat 9:00am.
+    resets: option<string>,
+    /// The warning it had passed by your settings when it was reported, none while it's short of Warn at.
+    warned: option<limit-warning>,
+    /// The terminal whose Claude session reported it.
+    terminal: string,
+    /// When it was reported, in milliseconds since 1970.
+    read-at: u64,
+    /// When it was reported as your clock reads it, such as 1:12pm.
+    read: string,
+  }
+}
+
+interface facts {
+  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
+
+  /// An agent provider was offered, such as Claude, with how to start it.
+  record provider-ready {
+    provider: provider,
+  }
+
+  /// A provider says how it is: getting ready, ready, or unavailable and why.
+  record provider-changed {
+    status: provider-status,
+  }
+
+  /// A terminal asked for a provider, for one to be offered or tried again, by the stream `strm` it asked on.
+  record provider-wanted {
+    strm: string,
+  }
+
+  /// A terminal's agent session started with a provider, in the folder `cwd`, with the modes and options it offers.
+  record session-started {
+    provider: string,
+    session-id: string,
+    cwd: string,
+    agent-version: string,
+    adapter-version: option<string>,
+    mode: option<string>,
+    modes: list<string>,
+    steering: bool,
+    options: list<config-option>,
+  }
+
+  /// The options a session offers changed, such as a model or effort it now lists differently or a value you set.
+  record options-changed {
+    options: list<config-option>,
+  }
+
+  /// A session's usage changed: how much of its context is used and what it has cost.
+  record usage-changed {
+    usage: usage,
+  }
+
+  /// A terminal's agent session couldn't start with `provider`, for `reason`; `fallback` says whether that was the fallback provider.
+  record session-failed {
+    provider: string,
+    fallback: bool,
+    reason: string,
+  }
+
+  /// A terminal's agent session ended, for `reason`.
+  record session-ended {
+    reason: string,
+  }
+
+  /// A session moved to another mode, such as one that asks before each edit or one that plans first.
+  record mode-changed {
+    mode: string,
+  }
+
+  /// A restart cut off turn `turn`: agent started again with the terminal's session open and the turn still running, for `reason` as Mozaic gives it, such as `it was reloaded`, at `when` as your clock reads it.
+  record session-restarted {
+    turn: u32,
+    reason: string,
+    when: string,
+  }
+
+  /// The conversation a restart cut off couldn't be resumed, for `reason`, so the session went on in a new one that remembers nothing of it.
+  record session-lost {
+    reason: string,
+  }
+
+  /// Mozaic will ask Claude to carry on turn `turn`, a restart cut off, at `send-at`, in milliseconds since 1970, unless you cancel or send it first.
+  record carry-on-planned {
+    turn: u32,
+    send-at: u64,
+  }
+
+  /// You cancelled the carry-on planned for turn `turn`, so it waits for you to continue it.
+  record carry-on-cancelled {
+    turn: u32,
+  }
+
+  /// Mozaic asked Claude to carry on turn `turn`: the turn that starts next is that prompt.
+  record carry-on-sent {
+    turn: u32,
+  }
+
+  /// Turn `turn` won't be carried on: you started fresh or went on to something else.
+  record carry-on-dismissed {
+    turn: u32,
+  }
+
+  /// A turn started: you sent a prompt, with the folder it ran in, any attachment, and the excerpts that went with it.
+  record turn-started {
+    turn: u32,
+    prompt: string,
+    cwd: string,
+    context-note: option<string>,
+    attachment: option<attachment>,
+    excerpts: list<excerpt>,
+  }
+
+  /// Claude started work with no prompt running, such as a subagent it started after a background task finished, so agent opened turn `turn`, in the folder `cwd`, to hold it. It ends once the subagents it holds have.
+  record turn-opened {
+    turn: u32,
+    cwd: string,
+  }
+
+  /// Claude wrote more text in a turn, once it finished a stretch of writing.
+  record text-added {
+    turn: u32,
+    text: string,
+  }
+
+  /// You sent `text` to a turn that was still running, and the agent took it in as part of that turn.
+  record steered {
+    turn: u32,
+    text: string,
+  }
+
+  /// You sent `text` while a turn was running, and it waits for that turn to end, since the agent couldn't take it into the turn, such as a prompt with a command's output attached: it starts the next turn, whose `turn-started` the same request causes.
+  record prompt-queued {
+    text: string,
+  }
+
+  /// Claude called a tool in a turn.
+  record tool-called {
+    turn: u32,
+    tool: tool-call,
+  }
+
+  /// A tool call in a turn changed: its title, status, input, output, explanation, or the file changes it made.
+  record tool-updated {
+    turn: u32,
+    id: string,
+    title: option<string>,
+    status: option<string>,
+    input: option<content-ref>,
+    output: option<content-ref>,
+    explanation: option<string>,
+    changes: option<list<file-change>>,
+  }
+
+  /// Claude asked you to approve something in a turn, with the options you can choose.
+  record permission-asked {
+    turn: u32,
+    ask: ask,
+  }
+
+  /// A permission `ask` was answered with the option `chosen`, or with none when it was cancelled.
+  record permission-answered {
+    turn: u32,
+    ask: string,
+    chosen: option<string>,
+  }
+
+  /// Claude asked you a question in a turn, with the options it offers; questions asked together are one fact each.
+  record question-asked {
+    turn: u32,
+    question: question,
+  }
+
+  /// A question was answered, skipped, or cancelled. Claude hears the answers to questions asked together once the last of them is settled, and until then answering one again changes its answer.
+  record question-answered {
+    turn: u32,
+    question: string,
+    answer: question-answer,
+  }
+
+  /// You changed your answer to a question after Claude had heard how it was settled, and Claude was told what changed.
+  record answer-changed {
+    turn: u32,
+    question: string,
+    answer: question-reply,
+  }
+
+  /// A turn finished, with why the agent stopped and how long it took.
+  record turn-finished {
+    turn: u32,
+    stop-reason: string,
+    duration-ms: u64,
+  }
+
+  /// A turn stopped before it finished, for `reason`, such as a cancel or an ended session.
+  record turn-interrupted {
+    turn: u32,
+    reason: string,
+  }
+
+  /// Something attached to the terminal's Claude field, sent with the next prompt.
+  record excerpt-attached {
+    attached: attached-excerpt,
+  }
+
+  /// An excerpt was removed from the terminal's Claude field before it was sent.
+  record excerpt-detached {
+    key: string,
+  }
+
+  /// These attachments went with a prompt.
+  record attachments-sent {
+    keys: list<string>,
+  }
+
+  /// The agent started a subagent in turn `turn`, a session of its own whose conversation is logged on the stream `strm`, with what it calls it, its role, and the folder it works in when that's its own.
+  record subagent-started {
+    turn: u32,
+    session-id: string,
+    strm: string,
+    title: string,
+    role: option<string>,
+    cwd: option<string>,
+  }
+
+  /// A subagent's work changed state, with why it ended when it says.
+  record subagent-changed {
+    session-id: string,
+    state: subagent-state,
+    reason: option<string>,
+  }
+
+  /// The tool a subagent called last and how many tool calls it has made, at most once a second for each subagent.
+  record subagent-progressed {
+    session-id: string,
+    last-tool: string,
+    tools: u32,
+  }
+
+  /// Claude's to-do list changed in turn `turn`, as its whole list.
+  record plan-updated {
+    turn: u32,
+    entries: list<plan-entry>,
+  }
+
+  /// Claude was thinking in turn `turn`, logged at most every ten seconds, so a long think still shows it's alive.
+  record thought-heard {
+    turn: u32,
+  }
+
+  /// Claude opened panel `panel` beside this terminal, as the window tells it once the panel is placed.
+  record panel-opened {
+    panel: string,
+  }
+
+  /// You saw the panels `panels` Claude opened, by clicking their notice or dismissing it.
+  record opened-seen {
+    panels: list<string>,
+  }
+
+  /// A command Claude ran with `terminal_run` started as block `block` of the terminal `terminal`, in turn `turn`.
+  record command-started {
+    turn: u32,
+    terminal: string,
+    block: u64,
+    command: string,
+  }
+
+  /// That command finished, with its exit code when it had one and how long it took.
+  record command-finished {
+    block: u64,
+    exit-code: option<s32>,
+    duration-ms: u64,
+  }
+
+  /// You chose the provider that runs this terminal's agent, by its id, such as `codex`; empty goes back to the default. A conversation already open keeps the provider that started it.
+  record provider-chosen {
+    provider: string,
+  }
+
+  /// The `provider` setting as agent read it when this terminal asked for a provider, empty for Automatic, so `stream-provider` can answer it.
+  record default-provider {
+    provider: string,
+  }
+
+  /// The provider Automatic now picks: the one offered last for a terminal that didn't name one. Logged on `mozaic:agent` when it changes, so a restart picks the same.
+  record automatic-picked {
+    provider: string,
+  }
+
+  /// A subagent's conversation starts on this stream: the stream `parent` of the agent that started it, its session, and what that agent calls it. Its turns follow as a terminal's do.
+  record subagent-began {
+    parent: string,
+    session-id: string,
+    title: string,
+    role: option<string>,
+  }
+
+  /// A Claude session reported a change you'd see in one of your account's usage limits: how it stands, how much is used, or when it resets. Logged on `mozaic:agent`.
+  record limit-read {
+    limit: usage-limit,
+  }
+
+  /// A limit's reset time passed, so it starts again. Logged on `mozaic:agent`.
+  record limit-reset {
+    window: limit-window,
+  }
+
+  /// What a subagent's session has cost so far, as its own session reports it, so the terminal's total counts it. Logged when it changes.
+  record subagent-cost {
+    session-id: string,
+    cost: cost,
+  }
+}
+
+interface live {
+  /// Text Claude is writing in turn `key`, at `offset` in all it has written in the turn.
+  record text-streamed {
+    key: string,
+    offset: u32,
+    text: string,
+  }
+}
+
+interface requests {
+  use types.{attachment, content-ref, excerpt, config-set, prompted, tool-part, subagent-part};
+  use mozaic:ui/section@0.1.0.{entry, choice-option, item};
+  use mozaic:ui/selection-action@0.1.0.{selection};
+  use mozaic:ui/shell-command@0.1.0.{printed};
+
+  /// Wants the terminal's agent session started in the folder `cwd`, so it's ready before you send a prompt.
+  agent-wanted: func(cwd: string) -> result<_, string>;
+  /// Resumes the terminal's logged session if it's still open, as agent does for every terminal when it starts.
+  resume-wanted: func() -> result<_, string>;
+  /// Sends a prompt to the terminal's agent, starting a turn, or steering the turn that's running, and answers which it did.
+  prompt: func(text: string, cwd: string, attachment: option<attachment>, excerpts: list<excerpt>) -> result<prompted, string>;
+  /// What a terminal command's ⋮ menu offers: asking Claude your quick question about it. `id` is the command's in the terminal it's asked on.
+  command-menu: func(id: string) -> result<list<entry>, string>;
+  /// Asks Claude your quick question about command `command` in the terminal it's asked on, with what it printed.
+  ask-about-command: func(command: string) -> result<prompted, string>;
+  /// Notes that Claude opened panel `panel` beside this terminal, so the turn can say so.
+  note-opened: func(panel: string) -> result<_, string>;
+  /// Clears the notice of the panels `panels` Claude opened, which stays until your next prompt otherwise.
+  clear-opened: func(panels: list<string>) -> result<_, string>;
+  /// Cancels the running turn: a terminal's, with every subagent it started, or a subagent's, asked on that subagent's stream.
+  cancel: func() -> result<_, string>;
+  /// Attaches what you selected to this terminal's Claude field, sent with your next prompt.
+  attach: func(selection: selection) -> result<_, string>;
+  /// Removes an attachment from this terminal's Claude field.
+  detach: func(key: string) -> result<_, string>;
+  /// Tells Claude `text` about what you selected, in the terminal its panel goes with, answering where it went.
+  tell-claude: func(selection: selection, text: string) -> result<string, string>;
+  /// Asks Claude your quick question about what you selected, in the terminal its panel goes with.
+  ask-about: func(selection: selection, text: string) -> result<string, string>;
+  /// Attaches what you selected to the Claude field of the terminal its panel goes with.
+  add-to-prompt: func(selection: selection, text: string) -> result<string, string>;
+  /// What you selected or right-clicked as Claude gets it, for the clipboard: where it's from, then its text in a code fence, or a whole file's path. A command brings its output and one of Claude's turns its whole reply.
+  copy-as-context: func(selection: selection, text: string) -> result<string, string>;
+  /// The terminal a panel's selections go to, as an item whose menu switches it to another in the workspace.
+  claude-target: func(panel: string) -> result<item, string>;
+  /// Makes `terminal` the one panel `panel`'s selections go to.
+  link-terminal: func(panel: string, terminal: string) -> result<_, string>;
+  /// Asks Claude to carry on turn `turn`, a restart cut off, right now: Send now on the countdown, or Continue.
+  carry-on-now: func(turn: u32) -> result<_, string>;
+  /// Cancels the countdown to carrying on turn `turn`, leaving Continue on it.
+  cancel-carry-on: func(turn: u32) -> result<_, string>;
+  /// Gives up on carrying on turn `turn`, and starts a conversation that's told nothing of it.
+  start-fresh: func(turn: u32) -> result<_, string>;
+  /// A tool call's input or output as text: a command as it ran, what a tool printed, or anything else as JSON.
+  tool-text: func(text: content-ref, part: tool-part) -> result<string, string>;
+  /// What a subagent was asked, what it replied, or the tool calls it made, as text, read from the stream `strm` its conversation is on.
+  subagent-text: func(strm: string, part: subagent-part) -> result<string, string>;
+  /// Answers a question the agent asked you, choosing one of its options or none to decline.
+  answer-ask: func(ask: string, chosen: option<string>) -> result<_, string>;
+  /// Answers question `question` with the options `picked`, by label, and `other`, what you wrote under Other, or skips it when `skip` says so.
+  answer-question: func(question: string, picked: list<string>, other: string, skip: bool) -> result<_, string>;
+  /// Changes your answer to question `question` to the options `picked`, by label, and `other`, what you wrote under Other. Once Claude has heard how it was settled, Claude is told what changed, in its running turn or as your next prompt.
+  change-answer: func(question: string, picked: list<string>, other: string) -> result<_, string>;
+  /// Chooses the provider that runs this terminal's agent, by its id, even one not offered yet; empty goes back to the default. An idle session on another provider ends so your next prompt starts with this one; while a turn runs it's refused.
+  choose-provider: func(provider: string) -> result<_, string>;
+  /// Sets a session option, such as a model or mode, to a value.
+  set-option: func(id: string, value: config-set) -> result<_, string>;
+  /// The terminal's latest distinct prompts, newest first, each a menu entry that asks Claude it again in the terminal's folder.
+  recent-prompts: func() -> result<list<entry>, string>;
+  /// The session options Claude offers in your terminals, by id and name. Nothing asks for it since Claude's menu replaced the setting that hid options, and removing a request isn't supported yet.
+  session-options: func() -> result<list<choice-option>, string>;
+  /// The providers you can choose to run the agent, each named with how it last said it was, after an automatic choice that takes the one offered last.
+  provider-choices: func() -> result<list<choice-option>, string>;
+  /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
+  claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
+}
+
+interface folds {
+  use facts.{
+    provider-ready, provider-changed, session-started, session-ended, mode-changed, options-changed, usage-changed,
+    session-failed, session-restarted, session-lost, carry-on-planned, carry-on-cancelled, carry-on-sent, carry-on-dismissed,
+    turn-started, turn-opened, text-added, steered, prompt-queued, tool-called, tool-updated,
+    permission-asked, permission-answered, question-asked, question-answered, answer-changed, turn-finished, turn-interrupted,
+    excerpt-attached, excerpt-detached, attachments-sent,
+    subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
+    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked
+  };
+}
+
+interface queries {
+  use types.{attached-excerpt, carry-on, mid-work, provider, provider-status, said, session, subagent, turn, turn-question, usage-limit};
+  use mozaic:ui/streams@0.1.0.{stream-item};
+  use mozaic:ui/section@0.1.0.{step};
+  use mozaic:ui/input-mode@0.1.0.{field-attachment, bar-item};
+  use mozaic:ui/section@0.1.0.{block, item, progress};
+  use facts.{command-started};
+
+  /// The provider the agent is using now. Nothing when none has been offered.
+  current-provider: func() -> option<provider>;
+  /// The latest each provider offered, by its id.
+  providers: func() -> list<provider>;
+  /// How each provider last said it was.
+  provider-statuses: func() -> list<provider-status>;
+  /// The id of the provider that runs this terminal's agent: its open session's, else the one you chose, else the `provider` setting. Empty for Automatic.
+  stream-provider: func() -> string;
+  /// The provider you chose for this terminal, by its id. Empty when you chose none.
+  chosen-provider: func() -> string;
+  /// The id of the provider Automatic picks, as last logged. Nothing before one was. Asked on `mozaic:agent`.
+  automatic-provider: func() -> option<string>;
+  /// The terminal's current agent session: its provider, folder, mode, options, usage, and why it ended if it did. Nothing before one has started.
+  current-session: func() -> option<session>;
+  /// The latest `count` turns of the terminal's session, oldest first, each with its prompt, text, tool calls, and status.
+  last-turns: func(count: u32) -> list<turn>;
+  /// The latest `count` turns as entries in the terminal's stream, oldest first. A run of tool calls is one line saying what it did, with only the calls waiting on you or still running, so a turn costs the same to draw however many tool calls it holds.
+  items: func(count: u32) -> list<stream-item>;
+  /// Every tool call in the `run`th run of the turn that started at `seq` in the log, counted from 0, drawn as steps, at most its latest 100: what a run shows once you open it.
+  run-steps: func(seq: u64, run: u32) -> list<step>;
+  /// The session bar over Claude's field while the terminal has a session: its options, by id, then the running chip while anything runs, then the context meter.
+  session-bar: func() -> list<bar-item>;
+  /// What's attached to this terminal's Claude field.
+  attached: func() -> list<field-attachment>;
+  /// The same, with each excerpt, as the next prompt sends them.
+  attached-excerpts: func() -> list<attached-excerpt>;
+  /// What you asked Claude in this terminal, newest first, the same question asked twice in a row once: Claude's field's history.
+  prompts: func() -> list<string>;
+  /// Whether the agent is working on a turn in this terminal, or a turn holding its subagents is still open, so closing the terminal asks first.
+  busy: func() -> bool;
+  /// What a restart of agent would cut off in this terminal. Nothing when it would cut nothing off.
+  would-cut-off: func() -> option<mid-work>;
+  /// The terminal's latest turn as what was said in it, without its tool calls, so reading it costs the same however many tools it called. Nothing before one has started.
+  latest-said: func() -> option<said>;
+  /// The turn that started at `seq` in the log, as what was said in it without its tool calls. Nothing when none started there.
+  said-at: func(seq: u64) -> option<said>;
+  /// The subagents the latest turn started, and those of any earlier turn still running, with how each one's work stands.
+  subagents: func() -> list<subagent>;
+  /// The turn a restart cut off that still waits to be carried on, with what Claude would be told and whether Mozaic may carry on by itself at `now`, in milliseconds since 1970. Nothing once it's carried on, dismissed, or another turn started.
+  carrying-on: func(now: u64) -> option<carry-on>;
+  /// The prompts that waited behind the turn a restart cut off, which go after it once the session is back. Nothing otherwise.
+  queued-prompts: func() -> list<string>;
+  /// How Claude stands in this terminal, for the line above its field and the dot on its title bar and tab: working, waiting on you, idle, or stopped, with when its turn began, what it's doing, when it last said anything, and which step of its own plan it's on. Nothing before a session.
+  claude-state: func() -> option<progress>;
+  /// Claude's own to-do list, each step marked done, current, or still to do: what the step in the line opens.
+  plan: func() -> list<block>;
+  /// What Claude has running in this terminal, the running chip's list: the subagents and the commands it ran with `terminal_run`, each with how it stands, its Stop while it runs, and those that finished while the turn they started in still runs.
+  running: func() -> list<block>;
+  /// The commands Claude ran with `terminal_run` in this terminal that haven't finished, which agent watches again when it restarts.
+  commands-running: func() -> list<command-started>;
+  /// A question asked in this terminal, by its key, with how it was settled. Nothing when no turn here asked it.
+  asked-question: func(question: string) -> option<turn-question>;
+  /// The latest turn's last `count` tool calls, oldest first, each as how it stands and its title, such as `✓ Read notes.txt`, so reading them costs the same however much each one printed.
+  tool-lines: func(count: u32) -> list<string>;
+  /// Your account's usage limits as Claude last reported them, until each resets. Asked on `mozaic:agent`.
+  usage-limits: func() -> list<usage-limit>;
+  /// Claude usage, the top rail's popover: each limit, how much of it is used and when it resets, and when and where it was read. Asked on `mozaic:agent`.
+  claude-usage: func() -> list<block>;
+  /// The Claude usage button's percent, for whichever limit is nearest its end, in its tone, with every limit read out. Asked on `mozaic:agent`.
+  usage-status: func() -> option<item>;
+}
+
+interface settings {
+  use mozaic:ui/units@0.1.0.{seconds, percent};
+
+  enum when-shell-moves {
+    note,
+    stay-put,
+    new-session,
+  }
+
+  /// Claude's usage limits, shared by every Claude on your account: when to warn you that one is running out.
+  record usage-warnings {
+    /// Warn when a limit passes this share. 0 never does.
+    warn-at: percent,
+    /// Warn again past this share. 0 never does.
+    warn-again-at: percent,
+    /// Put warnings and limit notices in the Inbox, which notifies you as Settings → Notifications says.
+    inbox: bool,
+  }
+
+  enum tool-calls {
+    last,
+    all,
+  }
+
+  enum opened-notice {
+    line,
+    chip,
+  }
+
+  /// Claude in your terminals: which provider runs it, its session bar, how its turns show, and what it's asked about selected text.
+  record settings {
+    /// The provider that runs the agent, with how each is doing. Automatic takes the one offered last.
+    provider: string,
+    /// What happens to Claude's session when the shell changes folder: note it in the next prompt, stay put, or start a new session there.
+    when-shell-moves: when-shell-moves,
+    /// Open the files tool rows name, like the file an edit changed, beside the terminal when clicked.
+    tool-files: bool,
+    /// How each run of tool calls between Claude's messages shows: last, as one line saying what it read, ran, and edited, which opens to its calls, with what waits on you and the call running now under it; or all, every run open.
+    tool-calls: tool-calls,
+    /// Open the diff of every edit Claude makes, not only ones waiting for you.
+    expand-edits: bool,
+    /// Title each tool call with what it does in plain words, like "Run the tests", instead of the call itself.
+    explain-tools: bool,
+    /// The question Ask about this sends with the text you picked.
+    quick-question: string,
+    /// Tell you in the Inbox when a Claude turn that ran longer than this fails. A turn that finishes well isn't announced. 0 never does.
+    announce-after: seconds,
+    /// Give Claude tools that list your panels, read what your terminals ran, open files beside you, and see git status. Starts with the next session.
+    mozaic-tools: bool,
+    /// Let Claude use Mozaic's read-only tools, like reading what a terminal ran, without asking each time. Tools that change something still ask. Starts with the next session.
+    quiet-reads: bool,
+    /// Run Claude inside a terminal's container when the terminal runs in Docker, so its commands run there too. Sign in once by running claude in a container terminal.
+    inside-containers: bool,
+    /// Tell Claude when a command it ran in one of your terminals finishes, with how it ended and how long it took: into the turn it's working on, or starting one when it's idle.
+    tell-when-commands-finish: bool,
+    usage-warnings: usage-warnings,
+    /// Turn Claude's line amber, saying No activity, once a working turn has heard nothing from Claude this long. 0 never does.
+    no-activity-after: seconds,
+    /// How a panel Claude opens beside a terminal is announced: as a line in the turn under the call that opened it, or as a chip floating above the prompt. It stays until your next prompt.
+    opened-notice: opened-notice,
+    /// When a restart cuts a turn off, ask Claude to carry on after a few seconds, unless you cancel. Off, the turn offers Continue instead.
+    carry-on-a-cut-off-turn: bool,
+    /// How long to wait, after a restart cuts a turn off, before asking Claude to carry on, so you can cancel first.
+    carry-on-after: seconds,
+  }
+}
+
+interface reacts {
+  use facts.{provider-ready, provider-wanted};
+  use mozaic:terminal/facts@0.6.0.{
+    session-started as terminal-session-started, session-ended as terminal-session-ended, block-started, block-finished
+  };
+  use mozaic:pty/facts@0.1.0.{input-wanted, input-sent, output-piped};
+}
+
+world uses {
+  import mozaic:terminal/queries@0.6.0;
+}
+
+world optional {
+  import mozaic:attention/requests@0.1.0;
+  import mozaic:containers/requests@0.1.0;
+  import mozaic:workspace/queries@0.9.0;
+  import mozaic:workspace/requests@0.9.0;
+}

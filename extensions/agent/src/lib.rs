@@ -8,6 +8,8 @@ mod account;
 #[cfg(feature = "folds")]
 mod bar;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
+mod choosing;
+#[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
 mod claudes;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
 mod container;

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::mozaic_canvas::{
     Arrangement, Camera, CameraMoved, DockedPanel, DockedReply, Docking, Fold, GroupCollapsed,
     LayoutReply, PanelCollapsed, PanelPlaced, PanelsDocked, PanelsPlaced, Placed, SectionsArranged,
-    Tabs, TabsChanged, Tiling, Upcasters, View, ViewChanged, v0_6_0,
+    Split, SplitChanged, Tabs, TabsChanged, Tiling, Upcasters, View, ViewChanged, v0_6_0,
 };
 
 #[derive(Default, Serialize, Deserialize)]
@@ -18,6 +18,8 @@ pub struct Canvas {
     sections: Option<Vec<String>>,
     #[serde(default)]
     docked: Vec<DockedPanel>,
+    #[serde(default)]
+    split: Option<Split>,
 }
 
 impl Canvas {
@@ -83,6 +85,11 @@ impl Fold for Canvas {
         Ok(())
     }
 
+    fn split_changed(&mut self, event: Event<SplitChanged>) -> Result<(), String> {
+        self.split = Some(event.payload.split);
+        Ok(())
+    }
+
     fn docked(&self) -> DockedReply {
         Docking {
             panels: self.docked.clone(),
@@ -102,6 +109,7 @@ impl Fold for Canvas {
             view: self.view.unwrap_or(View::Canvas),
             collapsed_panels: self.collapsed_panels.clone(),
             sections: self.sections.clone(),
+            split: self.split.clone(),
         }
     }
 }
@@ -173,7 +181,7 @@ mod tests {
         let mut folded = folded();
         assert_eq!(
             folded.layout(),
-            json!({"panels": [], "camera": null, "tabs": {"open": [], "active": null, "tiling": "one"}, "collapsed": [], "view": "canvas", "collapsedPanels": [], "sections": null})
+            json!({"panels": [], "camera": null, "tabs": {"open": [], "active": null, "tiling": "one"}, "collapsed": [], "view": "canvas", "collapsedPanels": [], "sections": null, "split": null})
         );
         folded.fold(
             "panel-placed",
@@ -297,6 +305,26 @@ mod tests {
             folded.layout()["tabs"],
             json!({"open": ["terminal:1", "terminal:2"], "active": null, "tiling": "sideBySide"})
         );
+    }
+
+    #[test]
+    fn the_split_is_the_one_set_last_and_leaves_the_tabs_alone() {
+        let mut folded = folded();
+        let tabs = json!({"open": ["terminal:1", "file:2"], "active": "file:2", "tiling": "grid"});
+        folded.fold("tabs-changed", json!({ "tabs": tabs }));
+        assert_eq!(folded.layout()["split"], json!(null));
+        assert_eq!(folded.layout()["tabs"], tabs);
+        let halves = json!({"panes": [
+            {"panel": "terminal:1", "column": 0, "row": 0, "columns": 12, "rows": 24},
+            {"panel": "file:2", "column": 12, "row": 0, "columns": 12, "rows": 24},
+        ], "focus": 1, "shown": true});
+        let whole = json!({"panes": [
+            {"panel": null, "column": 0, "row": 0, "columns": 24, "rows": 24},
+        ], "focus": 0, "shown": false});
+        folded.fold("split-changed", json!({ "split": halves }));
+        folded.fold("split-changed", json!({ "split": whole }));
+        assert_eq!(folded.layout()["split"], whole);
+        assert_eq!(folded.layout()["tabs"], tabs);
     }
 
     #[test]

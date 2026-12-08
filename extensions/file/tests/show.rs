@@ -3,6 +3,7 @@ use mozaic_test::Rig;
 use mozaic_wit_json::WitResult;
 
 #[test]
+#[ignore = "loads the built file extension, which the real tier builds"]
 fn a_file_claude_opens_goes_beside_the_terminal_it_was_asked_on() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("notes.md");

@@ -1,5 +1,5 @@
 /// Runs AI agents in your terminals over ACP: their sessions, turns, tool calls, and the questions they ask you.
-package mozaic:agent@0.13.0;
+package mozaic:agent@0.14.0;
 
 interface types {
   use mozaic:common/types@0.1.0.{content-ref};
@@ -107,6 +107,10 @@ interface types {
     sign-in: option<string>,
     start-mode: option<string>,
     fallback: bool,
+    /// The folder its sessions work in, sent as ACP's `cwd` in place of the terminal's, for an agent that runs somewhere else. Its process still starts in the terminal's folder.
+    folder: option<string>,
+    /// Where its sessions run, in a few words such as `sandbox ds9-x, cloud`, shown while its session is idle.
+    place: option<string>,
   }
 
   enum provider-state {
@@ -124,6 +128,13 @@ interface types {
     detail: option<string>,
   }
 
+  /// An offered provider as a terminal lists it: enough to name it and say where it runs.
+  record provider-pick {
+    provider: string,
+    name: string,
+    place: option<string>,
+  }
+
   record session {
     provider: string,
     session-id: string,
@@ -136,6 +147,8 @@ interface types {
     options: list<config-option>,
     usage: option<usage>,
     ended: option<string>,
+    /// Where it runs, as its provider said, such as `sandbox ds9-x, cloud`.
+    place: option<string>,
   }
 
   record tool-call {
@@ -405,7 +418,7 @@ interface types {
 }
 
 interface facts {
-  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
+  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-pick, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
 
   /// An agent provider was offered, such as Claude, with how to start it.
   record provider-ready {
@@ -422,7 +435,7 @@ interface facts {
     strm: string,
   }
 
-  /// A terminal's agent session started with a provider, in the folder `cwd`, with the modes and options it offers.
+  /// A terminal's agent session started with a provider, in the folder `cwd`, with the modes and options it offers, and `place`, where it runs when its provider said.
   record session-started {
     provider: string,
     session-id: string,
@@ -433,6 +446,7 @@ interface facts {
     modes: list<string>,
     steering: bool,
     options: list<config-option>,
+    place: option<string>,
   }
 
   /// The options a session offers changed, such as a model or effort it now lists differently or a value you set.
@@ -445,11 +459,12 @@ interface facts {
     usage: usage,
   }
 
-  /// A terminal's agent session couldn't start with `provider`, for `reason`; `fallback` says whether that was the fallback provider.
+  /// A terminal's agent session couldn't start with `provider`, called `name`, for `reason`; `fallback` says whether that was the fallback provider.
   record session-failed {
     provider: string,
     fallback: bool,
     reason: string,
+    name: option<string>,
   }
 
   /// A terminal's agent session ended, for `reason`.
@@ -667,6 +682,27 @@ interface facts {
     duration-ms: u64,
   }
 
+  /// You chose the provider that runs this terminal's agent, by its id, such as `codex`; empty goes back to the default. A conversation already open keeps the provider that started it.
+  record provider-chosen {
+    provider: string,
+  }
+
+  /// The `provider` setting as agent read it when this terminal asked for a provider, empty for Automatic, so `stream-provider` can answer it.
+  record default-provider {
+    provider: string,
+  }
+
+  /// The providers offered, as this terminal last saw them, and the id of the one Automatic picks, so its session bar can name its provider and offer the others.
+  record providers-listed {
+    providers: list<provider-pick>,
+    automatic: option<string>,
+  }
+
+  /// The provider Automatic now picks: the one offered last for a terminal that didn't name one. Logged on `mozaic:agent` when it changes, so a restart picks the same.
+  record automatic-picked {
+    provider: string,
+  }
+
   /// A subagent's conversation starts on this stream: the stream `parent` of the agent that started it, its session, and what that agent calls it. Its turns follow as a terminal's do.
   record subagent-began {
     parent: string,
@@ -745,6 +781,8 @@ interface requests {
   cancel-carry-on: func(turn: u32) -> result<_, string>;
   /// Gives up on carrying on turn `turn`, and starts a conversation that's told nothing of it.
   start-fresh: func(turn: u32) -> result<_, string>;
+  /// Starts the terminal's agent session again after it couldn't start: Retry on the line that says so.
+  retry-start: func() -> result<_, string>;
   /// A tool call's input or output as text: a command as it ran, what a tool printed, or anything else as JSON.
   tool-text: func(text: content-ref, part: tool-part) -> result<string, string>;
   /// What a subagent was asked, what it replied, or the tool calls it made, as text, read from the stream `strm` its conversation is on.
@@ -755,6 +793,8 @@ interface requests {
   answer-question: func(question: string, picked: list<string>, other: string, skip: bool) -> result<_, string>;
   /// Changes your answer to question `question` to the options `picked`, by label, and `other`, what you wrote under Other. Once Claude has heard how it was settled, Claude is told what changed, in its running turn or as your next prompt.
   change-answer: func(question: string, picked: list<string>, other: string) -> result<_, string>;
+  /// Chooses the provider that runs this terminal's agent, by its id, even one not offered yet; empty goes back to the default. An idle session on another provider ends so your next prompt starts with this one; while a turn runs it's refused.
+  choose-provider: func(provider: string) -> result<_, string>;
   /// Sets a session option, such as a model or mode, to a value.
   set-option: func(id: string, value: config-set) -> result<_, string>;
   /// The terminal's latest distinct prompts, newest first, each a menu entry that asks Claude it again in the terminal's folder.
@@ -763,6 +803,8 @@ interface requests {
   session-options: func() -> result<list<choice-option>, string>;
   /// The providers you can choose to run the agent, each named with how it last said it was, after an automatic choice that takes the one offered last.
   provider-choices: func() -> result<list<choice-option>, string>;
+  /// The providers you can run this terminal's agent with, each a menu entry that chooses it in the terminal, marking the one in use: the session bar's provider menu and ⌘P's Use a provider in this terminal.
+  provider-picks: func() -> result<list<entry>, string>;
   /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
 }
@@ -775,7 +817,7 @@ interface folds {
     permission-asked, permission-answered, question-asked, question-answered, answer-changed, turn-finished, turn-interrupted,
     excerpt-attached, excerpt-detached, attachments-sent,
     subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
-    command-started, command-finished, limit-read, limit-reset, subagent-cost
+    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed
   };
 }
 
@@ -793,6 +835,12 @@ interface queries {
   providers: func() -> list<provider>;
   /// How each provider last said it was.
   provider-statuses: func() -> list<provider-status>;
+  /// The id of the provider that runs this terminal's agent: its open session's, else the one you chose, else the `provider` setting. Empty for Automatic.
+  stream-provider: func() -> string;
+  /// The provider you chose for this terminal, by its id. Empty when you chose none.
+  chosen-provider: func() -> string;
+  /// The id of the provider Automatic picks, as last logged. Nothing before one was. Asked on `mozaic:agent`.
+  automatic-provider: func() -> option<string>;
   /// The terminal's current agent session: its provider, folder, mode, options, usage, and why it ended if it did. Nothing before one has started.
   current-session: func() -> option<session>;
   /// The latest `count` turns of the terminal's session, oldest first, each with its prompt, text, tool calls, and status.
@@ -801,7 +849,7 @@ interface queries {
   items: func(count: u32) -> list<stream-item>;
   /// Every tool call in the `run`th run of the turn that started at `seq` in the log, counted from 0, drawn as steps, at most its latest 100: what a run shows once you open it.
   run-steps: func(seq: u64, run: u32) -> list<step>;
-  /// The session bar over Claude's field while the terminal has a session: its options, by id, then the running chip while anything runs, then the context meter.
+  /// The session bar over Claude's field: its provider first when more than one is offered, then, while the terminal has a session, its options, by id, the running chip while anything runs, and the context meter.
   session-bar: func() -> list<bar-item>;
   /// What's attached to this terminal's Claude field.
   attached: func() -> list<field-attachment>;
@@ -911,7 +959,7 @@ interface settings {
 }
 
 interface reacts {
-  use facts.{provider-ready};
+  use facts.{provider-ready, provider-wanted};
   use mozaic:terminal/facts@0.6.0.{
     session-started as terminal-session-started, session-ended as terminal-session-ended, block-started, block-finished
   };
