@@ -1,0 +1,1 @@
+giveUp without a session now replies to every waiting request with the reason. I did not run this through the real agent extension; the Rig tests do not cover the error text reaching the notice.
