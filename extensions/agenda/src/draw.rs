@@ -1,10 +1,11 @@
 use mozaic_ui::{
-    Action, Badge, Block, Card, EmptyState, Grouping, ListEntry, Listing, Row, SectionHeading,
-    TimelineEvent, Tone,
+    Action, Badge, Banner, Block, Card, EmptyState, Grouping, ListEntry, Listing, Row,
+    SectionHeading, TimelineEvent, Tone,
 };
 
 use crate::limits::GAP_MS;
 use crate::mozaic_agenda::{AgendaEvent, PACKAGE, Waiting};
+use crate::source;
 use crate::time::{clock_text, day_start, long_date};
 
 pub const KIND: &str = "agenda-page";
@@ -16,6 +17,12 @@ const OPEN_STRETCH: &str = "Open, no meetings";
 const SUGGESTED: &str = "Suggested by agent";
 const WAKE_MIN_MS: i64 = 1_000;
 const WAKE_MAX_MS: i64 = 60 * 60 * 1_000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub title: String,
+    pub detail: String,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moment {
@@ -105,6 +112,12 @@ fn card(event: &AgendaEvent, stands: Stands, offset: i32) -> Vec<Block> {
     let mut badges = Vec::new();
     if let Some(place) = &event.location {
         badges.push(badge(place, None));
+    }
+    if source::from_file(&event.id) {
+        badges.push(badge("Calendar file", None));
+    }
+    if source::repeats(&event.id) {
+        badges.push(badge("Repeats", None));
     }
     match stands {
         Stands::Next => badges.push(badge("Next", Some(Tone::Info))),
@@ -239,8 +252,25 @@ fn suggestions(waiting: &[Waiting]) -> Vec<Block> {
     ]
 }
 
-pub fn page(moment: Moment, today: i64, events: &[AgendaEvent], waiting: &[Waiting]) -> Vec<Block> {
-    let mut blocks = Vec::new();
+fn notice(notice: &Notice) -> Block {
+    Block::Banner(Banner {
+        tone: Tone::Warn,
+        title: notice.title.clone(),
+        detail: Some(notice.detail.clone()),
+        output: None,
+        primary: None,
+        actions: Vec::new(),
+    })
+}
+
+pub fn page(
+    moment: Moment,
+    today: i64,
+    events: &[AgendaEvent],
+    waiting: &[Waiting],
+    notices: &[Notice],
+) -> Vec<Block> {
+    let mut blocks: Vec<Block> = notices.iter().map(notice).collect();
     if events.is_empty() {
         blocks.push(Block::Empty(EmptyState {
             icon: Some(EMPTY_ICON.to_owned()),
@@ -304,7 +334,7 @@ mod tests {
     }
 
     fn drawn(moment: Moment, events: &[AgendaEvent], waiting: &[Waiting]) -> Vec<Value> {
-        page(moment, today(), events, waiting)
+        page(moment, today(), events, waiting, &[])
             .iter()
             .map(|block| serde_json::to_value(block).unwrap())
             .collect()

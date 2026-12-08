@@ -7,10 +7,11 @@ use crate::limits::{
     MOST_SUGGESTION, MOST_TELL, MOST_TITLE, MOST_TODO, MOST_WHY,
 };
 use crate::mozaic_agenda::{AcceptKind, AgendaEvent};
+use crate::order::sorted;
 use crate::time::{DAY_MS, day_start};
 
 const SHIFT_SLACK_MS: i64 = 60 * 60 * 1000;
-const NO_TITLE: &str = "(no title)";
+pub const NO_TITLE: &str = "(no title)";
 
 fn cut(text: String, most: usize) -> String {
     if text.chars().count() <= most {
@@ -28,7 +29,7 @@ pub fn line(text: &str, most: usize) -> String {
     )
 }
 
-fn paragraphs(text: &str, most: usize) -> String {
+pub fn paragraphs(text: &str, most: usize) -> String {
     let lines: Vec<String> = text
         .lines()
         .map(|line| {
@@ -43,12 +44,12 @@ fn paragraphs(text: &str, most: usize) -> String {
     cut(lines.join("\n").trim().to_owned(), most)
 }
 
-fn optional(text: Option<String>, clean: impl Fn(&str) -> String) -> Option<String> {
+pub fn optional(text: Option<String>, clean: impl Fn(&str) -> String) -> Option<String> {
     text.map(|text| clean(&text))
         .filter(|text| !text.is_empty())
 }
 
-fn address(text: &str) -> Result<String, String> {
+pub fn address(text: &str) -> Result<String, String> {
     let text = text.trim();
     let web = text.starts_with("http://") || text.starts_with("https://");
     let plain = !text
@@ -141,14 +142,7 @@ pub fn events(
         }
         cleaned.push(cleaned_one);
     }
-    cleaned.sort_by(|one, other| {
-        (!one.all_day, one.starts.0, one.ends.0, &one.id).cmp(&(
-            !other.all_day,
-            other.starts.0,
-            other.ends.0,
-            &other.id,
-        ))
-    });
+    sorted(&mut cleaned);
     Ok(cleaned)
 }
 

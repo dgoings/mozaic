@@ -10,7 +10,7 @@ use crate::mozaic_agenda::{
     SuggestReply, Suggestion, SuggestionDismissed, SuggestionMade, SuggestionState,
 };
 use crate::time::{date_text, day_of, parse_date};
-use crate::{accepting, clean, day, drawing};
+use crate::{accepting, clean, day, drawing, files};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 
@@ -48,6 +48,9 @@ async fn set(event: Event<SetDay>) -> Result<u32, String> {
         .await
         .ok_or_else(|| "couldn't read this computer's time zone; try again".to_owned())?;
     let today = day_of(now, offset);
+    if files::sync() {
+        drawing::draw_at(now, offset);
+    }
     let events = clean::events(date, today, offset, payload.events)?;
     let date = date_text(date);
     let stored = mozaic_reactor::query(

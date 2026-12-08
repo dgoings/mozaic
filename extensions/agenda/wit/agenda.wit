@@ -67,6 +67,12 @@ interface types {
     waiting: option<waiting>,
   }
 
+  /// The dates a calendar file's events are kept for, as `YYYY-MM-DD`.
+  record file-days {
+    path: string,
+    dates: list<string>,
+  }
+
   /// What Agenda knows without listing it: how many suggestions are open, and how many days after a date have events.
   record standing {
     open-suggestions: u32,
@@ -130,7 +136,7 @@ interface requests {
 
 interface queries {
   use mozaic:common/types@0.1.0.{content-ref};
-  use types.{agenda-event, day-source, waiting, found-suggestion, standing, accept-kind};
+  use types.{agenda-event, day-source, waiting, found-suggestion, standing, accept-kind, file-days};
   use mozaic:ui/section@0.1.0.{block};
 
   /// The Agenda app: the page last drawn, or a line saying nothing is set.
@@ -139,6 +145,8 @@ interface queries {
   drawn: func() -> option<content-ref>;
   /// The events of `date` from `source`, or from every source together when it's left out, earliest first.
   events-of: func(date: string, source: option<day-source>) -> list<agenda-event>;
+  /// Each calendar file that has events kept, with the dates they are kept for.
+  files-kept: func() -> list<file-days>;
   /// The suggestions still waiting, oldest first.
   suggestions: func() -> list<waiting>;
   /// Where the suggestion `id` stands, if it's one of the open ones or of the last 200 settled.
@@ -147,4 +155,12 @@ interface queries {
   same-suggestion: func(text: string, accept: accept-kind) -> option<string>;
   /// How many suggestions wait, and how many days dated after `today` have events.
   standing-after: func(today: string) -> standing;
+}
+
+interface settings {
+  /// Agenda.
+  record settings {
+    /// Calendar files (.ics) shown beside what your agent sets, each a full path such as ~/Calendars/work.ics, watched for changes. At most six are read, and each is read up to 5 MB. A web address isn't allowed: a calendar's address is a secret, and settings are readable by every extension and agent.
+    ics-files: list<string>,
+  }
 }
