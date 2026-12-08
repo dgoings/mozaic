@@ -5,13 +5,15 @@ use mozaic_ui::{Block, Stored};
 use mozaic_wit_json::{Event, U64};
 use serde::{Deserialize, Serialize};
 
-use crate::limits::{KEPT_DATES, KEPT_SETTLED, KEPT_SOURCES};
+use crate::limits::{KEPT_DATES, KEPT_PAST_DAYS, KEPT_SETTLED, KEPT_SOURCES};
 use crate::mozaic_agenda::{
-    AcceptKind, AgendaDrawn, AgendaEvent, DaySet, DaySource, DrawnReply, EventsOfReply,
-    FindSuggestionReply, Fold, FoundSuggestion, PanelReply, SameSuggestionReply, Standing,
-    StandingAfterReply, SuggestionAccepted, SuggestionDismissed, SuggestionMade, SuggestionState,
-    SuggestionsReply, Upcasters, Waiting,
+    AcceptKind, AgendaDrawn, AgendaEvent, DaySet, DaySource, DrawnReply, EventsOfReply, FileDays,
+    FilesKeptReply, FindSuggestionReply, Fold, FoundSuggestion, PanelReply, SameSuggestionReply,
+    Standing, StandingAfterReply, SuggestionAccepted, SuggestionDismissed, SuggestionMade,
+    SuggestionState, SuggestionsReply, Upcasters, Waiting,
 };
+use crate::order::sorted;
+use crate::time::{DAY_MS, parse_date};
 
 const NOTHING_SET: &str = "Nothing is set for today. Your agent reads your calendar with its own tools and sets the day here.";
 
@@ -20,17 +22,6 @@ fn source_key(source: &DaySource) -> String {
         DaySource::Agent => "agent".to_owned(),
         DaySource::File { value } => format!("file:{value}"),
     }
-}
-
-pub fn sorted(events: &mut [AgendaEvent]) {
-    events.sort_by(|one, other| {
-        (!one.all_day, one.starts.0, one.ends.0, &one.id).cmp(&(
-            !other.all_day,
-            other.starts.0,
-            other.ends.0,
-            &other.id,
-        ))
-    });
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -59,9 +50,13 @@ impl Agenda {
         }
     }
 
-    fn trimmed(&mut self) {
+    fn trimmed(&mut self, ts: u64) {
+        let reference = i64::try_from(ts).unwrap_or(0) / DAY_MS;
+        self.days.retain(|date, _| {
+            parse_date(date).is_none_or(|days| days >= reference - KEPT_PAST_DAYS)
+        });
         while self.days.len() > KEPT_DATES {
-            self.days.pop_first();
+            self.days.pop_last();
         }
         for sources in self.days.values_mut() {
             while sources.len() > KEPT_SOURCES {
@@ -76,6 +71,7 @@ impl Agenda {
 
 impl Fold for Agenda {
     fn day_set(&mut self, event: Event<DaySet>) -> Result<(), String> {
+        let ts = event.ts;
         let DaySet {
             date, events, from, ..
         } = event.payload;
@@ -92,7 +88,7 @@ impl Fold for Agenda {
         let mut events = events;
         sorted(&mut events);
         self.days.entry(date).or_default().insert(key, events);
-        self.trimmed();
+        self.trimmed(ts);
         Ok(())
     }
 
@@ -152,6 +148,23 @@ impl Fold for Agenda {
         }
     }
 
+    fn files_kept(&self) -> FilesKeptReply {
+        let mut kept: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (date, sources) in &self.days {
+            for key in sources.keys() {
+                if let Some(path) = key.strip_prefix("file:") {
+                    kept.entry(path).or_default().push(date.clone());
+                }
+            }
+        }
+        kept.into_iter()
+            .map(|(path, dates)| FileDays {
+                path: path.to_owned(),
+                dates,
+            })
+            .collect()
+    }
+
     fn suggestions(&self) -> SuggestionsReply {
         self.open.clone()
     }
@@ -198,6 +211,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::time::date_text;
 
     fn event(id: &str, starts: u64) -> Value {
         json!({
@@ -265,24 +279,46 @@ mod tests {
     }
 
     #[test]
-    fn dates_and_sources_are_bounded_and_later_days_are_counted() {
+    fn the_farthest_days_go_first_and_today_and_yesterday_are_never_dropped() {
         let mut folded = mozaic_fold::folded!(Agenda, crate::mozaic_agenda);
-        for day in 1..=20 {
+        let today = parse_date("2023-11-14").unwrap();
+        let agent = json!({ "_tag": "agent" });
+        let date = |offset: i64| date_text(today + offset);
+        for offset in [-5, -1] {
             folded.fold(
                 "day-set",
-                day_set(
-                    &format!("2026-12-{day:02}"),
-                    json!({ "_tag": "agent" }),
-                    vec![event("a", 1)],
-                ),
+                day_set(&date(offset), agent.clone(), vec![event("a", 1)]),
             );
         }
-        let first = folded.ask("events-of", json!({ "date": "2026-12-01", "source": null }));
-        assert_eq!(ids(&first), Vec::<&str>::new());
-        let last = folded.ask("events-of", json!({ "date": "2026-12-20", "source": null }));
-        assert_eq!(ids(&last), ["a"]);
-        let standing = folded.ask("standing-after", json!({ "today": "2026-12-18" }));
-        assert_eq!(standing["laterDays"], 2);
+        for offset in 0..40 {
+            folded.fold(
+                "day-set",
+                day_set(&date(offset), agent.clone(), vec![event("a", 1)]),
+            );
+        }
+        let held = |offset: i64| {
+            let events = folded.ask("events-of", json!({ "date": date(offset), "source": null }));
+            !events.as_array().unwrap().is_empty()
+        };
+        assert!(!held(-5));
+        assert!(held(-1) && held(0) && held(1));
+        assert!(held(34));
+        assert!(!held(35) && !held(39));
+        let standing = folded.ask("standing-after", json!({ "today": date(0) }));
+        assert_eq!(standing["laterDays"], 34);
+    }
+
+    #[test]
+    fn sources_are_bounded_and_the_agents_stays() {
+        let mut folded = mozaic_fold::folded!(Agenda, crate::mozaic_agenda);
+        folded.fold(
+            "day-set",
+            day_set(
+                "2026-12-20",
+                json!({ "_tag": "agent" }),
+                vec![event("a", 1)],
+            ),
+        );
         for number in 0..12 {
             let file = json!({ "_tag": "file", "value": format!("/cal/{number:02}.ics") });
             folded.fold("day-set", day_set("2026-12-20", file, vec![event("f", 3)]));
@@ -290,6 +326,44 @@ mod tests {
         let all = folded.ask("events-of", json!({ "date": "2026-12-20", "source": null }));
         assert!(all.as_array().unwrap().len() <= 8);
         assert!(ids(&all).contains(&"a"));
+    }
+
+    #[test]
+    fn the_files_with_kept_days_are_listed_with_their_dates() {
+        let mut folded = mozaic_fold::folded!(Agenda, crate::mozaic_agenda);
+        let file = |path: &str| json!({ "_tag": "file", "value": path });
+        folded.fold(
+            "day-set",
+            day_set("2026-12-09", file("/b.ics"), vec![event("x", 1)]),
+        );
+        folded.fold(
+            "day-set",
+            day_set("2026-12-08", file("/b.ics"), vec![event("y", 1)]),
+        );
+        folded.fold(
+            "day-set",
+            day_set("2026-12-08", file("/a.ics"), vec![event("z", 1)]),
+        );
+        folded.fold(
+            "day-set",
+            day_set(
+                "2026-12-08",
+                json!({ "_tag": "agent" }),
+                vec![event("w", 1)],
+            ),
+        );
+        assert_eq!(
+            folded.ask("files-kept", json!({})),
+            json!([
+                { "path": "/a.ics", "dates": ["2026-12-08"] },
+                { "path": "/b.ics", "dates": ["2026-12-08", "2026-12-09"] }
+            ])
+        );
+        folded.fold("day-set", day_set("2026-12-08", file("/b.ics"), vec![]));
+        assert_eq!(
+            folded.ask("files-kept", json!({}))[1]["dates"],
+            json!(["2026-12-09"])
+        );
     }
 
     #[test]

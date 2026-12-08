@@ -13,12 +13,21 @@ mod day;
 mod draw;
 #[cfg(feature = "reactor")]
 mod drawing;
+#[cfg(feature = "reactor")]
+mod files;
 #[cfg(feature = "folds")]
 mod folds;
+#[cfg(feature = "reactor")]
+mod ics;
 mod limits;
+mod order;
 #[cfg(feature = "reactor")]
 mod reactor;
+#[cfg(feature = "reactor")]
+mod source;
 mod time;
+#[cfg(feature = "reactor")]
+mod zones;
 
 #[cfg(feature = "folds")]
 mozaic_fold::fold!(folds::Agenda, mozaic_agenda);

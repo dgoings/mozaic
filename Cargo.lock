@@ -29,6 +29,7 @@ dependencies = [
  "mozaic-witgen",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

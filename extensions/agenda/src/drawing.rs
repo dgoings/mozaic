@@ -1,5 +1,6 @@
 use crate::day;
 use crate::draw::{self, Moment};
+use crate::files;
 use crate::mozaic_agenda::{AgendaDrawn, Drawn, EventsOf, PACKAGE, StandingAfter, Suggestions};
 use crate::time::{date_text, day_of};
 
@@ -15,7 +16,7 @@ fn draw(now: i64, offset: i32) -> Result<(), String> {
     )?;
     let waiting = mozaic_reactor::query(PACKAGE, &Suggestions {})?;
     let moment = Moment { now, offset };
-    let blocks = draw::page(moment, today, &events, &waiting);
+    let blocks = draw::page(moment, today, &events, &waiting, &files::notices());
     let bytes = serde_json::to_vec(&blocks).map_err(|error| error.to_string())?;
     let kept = mozaic_reactor::content::put(draw::KIND, &bytes)?;
     let before = mozaic_reactor::query(PACKAGE, &Drawn {})?;
@@ -53,7 +54,10 @@ pub async fn draw_soon(now: u64) {
 
 pub async fn draw_now() {
     match day::read_clock().await {
-        Some(clock) => draw_at(clock.now, clock.offset_minutes),
+        Some(clock) => {
+            files::begin(clock.now, clock.offset_minutes);
+            draw_at(clock.now, clock.offset_minutes);
+        }
         None => eprintln!("reading the date failed; the page will draw when it next can"),
     }
 }

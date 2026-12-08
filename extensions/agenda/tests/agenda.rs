@@ -7,8 +7,8 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mozaic_agenda::{
-    Accept, AcceptKind, AgendaDrawn, AgendaEvent, Day, DaySet, Dismiss, PACKAGE, Panel, SetDay,
-    Suggest, SuggestionAccepted, SuggestionMade,
+    Accept, AcceptKind, AgendaDrawn, AgendaEvent, Day, DaySet, DaySource, Dismiss, PACKAGE, Panel,
+    SetDay, Suggest, SuggestionAccepted, SuggestionMade,
 };
 use mozaic_terminal::{SessionEnded, SessionReason, SessionStarted};
 use mozaic_test::Rig;
@@ -271,6 +271,257 @@ fn telling_an_agent_whose_terminal_is_gone_sends_nothing_and_records_nothing() {
     }
     assert!(rig.facts::<SuggestionAccepted>(PACKAGE).is_empty());
 }
+
+fn calendar(today: &Today, title: &str, tomorrow: &str) -> String {
+    let compact = |date: &str| date.replace('-', "");
+    format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{0}T100000\r\nDTEND:{0}T103000\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:z\r\nDTSTART;TZID=America/New_York:{0}T120000\r\nDTEND;TZID=America/New_York:{0}T123000\r\nSUMMARY:Boston\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART;VALUE=DATE:{2}\r\nSUMMARY:Offsite\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        compact(&today.date),
+        title,
+        compact(tomorrow)
+    )
+}
+
+fn tomorrow_of(today: &Today) -> String {
+    let mut parts = today
+        .date
+        .split('-')
+        .map(|part| part.parse::<i64>().unwrap());
+    let (year, month, day) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let days = [
+        31,
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+            29
+        } else {
+            28
+        },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let (month, day, year) = if day < days[(month - 1) as usize] {
+        (month, day + 1, year)
+    } else if month < 12 {
+        (month + 1, 1, year)
+    } else {
+        (1, 1, year + 1)
+    };
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn from_file(set: &DaySet, path: &str) -> bool {
+    matches!(&set.from, DaySource::File { value } if value == path)
+}
+
+fn file_sets(rig: &Rig, path: &str) -> Vec<DaySet> {
+    rig.facts::<DaySet>(PACKAGE)
+        .into_iter()
+        .filter(|set| from_file(set, path))
+        .collect()
+}
+
+fn page_says(rig: &Rig, text: &str) -> AgendaDrawn {
+    rig.wait_for::<AgendaDrawn>(PACKAGE, |drawn| rig.read(&drawn.blocks.hash).contains(text))
+}
+
+fn settings_for(path: &str, fuel: Option<u64>) -> String {
+    let mut settings = format!("[extensions.\"mozaic:agenda\"]\nics-files = [{path:?}]\n");
+    if let Some(fuel) = fuel {
+        settings.push_str(&format!("[folds.\"mozaic:agenda\"]\ncall-fuel = {fuel}\n"));
+    }
+    settings
+}
+
+#[test]
+#[ignore = "loads the built agenda extension, which the real tier builds"]
+fn a_named_calendar_file_fills_its_days_and_an_unchanged_save_records_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("work.ics");
+    let named = path.display().to_string();
+    let today = today_of(&real_date());
+    let tomorrow = tomorrow_of(&today);
+    std::fs::write(&path, calendar(&today, "Standup", &tomorrow)).unwrap();
+    let rig = Rig::with_settings(&["extensions/agenda"], &settings_for(&named, None));
+    answer_dates(&rig, 1);
+
+    let first = rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.date == today.date
+    });
+    assert!(first.events.iter().any(|event| event.title == "Standup"));
+    let boston = first
+        .events
+        .iter()
+        .find(|event| event.title.starts_with("Boston"))
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                first
+                    .events
+                    .iter()
+                    .map(|event| &event.title)
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert!(!boston.all_day, "the zone database was not read");
+    assert_eq!(first.by, None);
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.date == tomorrow
+    });
+    page_says(&rig, "Calendar file");
+    assert_eq!(file_sets(&rig, &named).len(), 2);
+
+    std::fs::write(&path, calendar(&today, "Standup", &tomorrow)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    assert_eq!(file_sets(&rig, &named).len(), 2);
+
+    std::fs::write(&path, calendar(&today, "Planning", &tomorrow)).unwrap();
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.events.iter().any(|event| event.title == "Planning")
+    });
+    assert_eq!(file_sets(&rig, &named).len(), 3);
+
+    let agent = vec![meeting(&today, "m", "Agent meeting", (14, 0), (15, 0))];
+    assert_eq!(set_day(&rig, &today, agent), WitResult::Ok { value: 1 });
+    let both = match rig.request(
+        A,
+        &Day {
+            date: today.date.clone(),
+        },
+    ) {
+        WitResult::Ok { value } => value,
+        WitResult::Err { value } => panic!("{value}"),
+    };
+    assert_eq!(both.len(), 3);
+    assert_eq!(
+        set_day(&rig, &today, Vec::new()),
+        WitResult::Ok { value: 0 }
+    );
+    let left = match rig.request(
+        A,
+        &Day {
+            date: today.date.clone(),
+        },
+    ) {
+        WitResult::Ok { value } => value,
+        WitResult::Err { value } => panic!("{value}"),
+    };
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().any(|event| event.title == "Planning"));
+
+    let big = "BEGIN:VCALENDAR\r\n".to_owned() + &"X-FILLER:0123456789\r\n".repeat(280_000);
+    std::fs::write(&path, big).unwrap();
+    page_says(&rig, "over 5 MB");
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.date == today.date && set.events.is_empty()
+    });
+    std::fs::write(&path, calendar(&today, "Back again", &tomorrow)).unwrap();
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.events.iter().any(|event| event.title == "Back again")
+    });
+
+    let gone = DaySet {
+        date: today.date.clone(),
+        events: vec![meeting(
+            &today,
+            "ics:old",
+            "Old file event",
+            (9, 0),
+            (9, 30),
+        )],
+        from: DaySource::File {
+            value: "/removed/old.ics".to_owned(),
+        },
+        by: None,
+    };
+    rig.log(PACKAGE, &gone);
+    assert_eq!(
+        set_day(&rig, &today, Vec::new()),
+        WitResult::Ok { value: 0 }
+    );
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, "/removed/old.ics") && set.events.is_empty()
+    });
+}
+
+#[test]
+#[ignore = "loads the built agenda extension, which the real tier builds"]
+fn a_calendar_near_the_size_cap_is_read_in_slices_and_the_reactor_keeps_answering() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("big.ics");
+    let named = path.display().to_string();
+    let today = today_of(&real_date());
+    let compact = today.date.replace('-', "");
+    let mut text = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n");
+    let mut number = 0;
+    while text.len() < 4_900_000 {
+        let (year, month, day) = (2019 + number % 6, number % 12 + 1, number % 27 + 1);
+        let recurring = if number % 40 == 0 {
+            "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\n"
+        } else {
+            ""
+        };
+        let start = if number % 25 == 0 {
+            format!("{compact}T09{:02}00", number % 60)
+        } else {
+            format!("{year}{month:02}{day:02}T100000Z")
+        };
+        text.push_str(&format!(
+            "BEGIN:VEVENT\r\nUID:event-{number}@example.com\r\nDTSTART:{start}\r\nDTEND:{start}\r\n{recurring}SUMMARY:Event {number}\r\nLOCATION:Somewhere {number}\r\nDESCRIPTION:{}\r\nEND:VEVENT\r\n",
+            "Lorem ipsum dolor sit amet. ".repeat(8)
+        ));
+        number += 1;
+    }
+    text.push_str("END:VCALENDAR\r\n");
+    assert!(text.len() < 5 << 20);
+    std::fs::write(&path, &text).unwrap();
+    let rig = Rig::with_settings(&["extensions/agenda"], &settings_for(&named, Some(FUEL)));
+    answer_dates(&rig, 1);
+    let set = rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.date == today.date
+    });
+    assert!(set.events.len() > 5);
+    assert!(
+        rig.facts::<DaySet>(PACKAGE)
+            .iter()
+            .all(|set| set.events.len() <= 60)
+    );
+
+    let folded = " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"
+        .repeat(70_000);
+    let long = format!(
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:long\r\nDTSTART:{compact}T120000\r\nDESCRIPTION:start\r\n{folded}SUMMARY:Long one\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+    std::fs::write(&path, long).unwrap();
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.events.iter().any(|event| event.title == "Long one")
+    });
+
+    let one_line = format!(
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:wide\r\nDTSTART:{compact}T130000\r\nDESCRIPTION:{}\r\nSUMMARY:Wide one\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "z".repeat(4_900_000)
+    );
+    std::fs::write(&path, one_line).unwrap();
+    rig.wait_for::<DaySet>(PACKAGE, |set| {
+        from_file(set, &named) && set.events.iter().any(|event| event.title == "Wide one")
+    });
+    assert_eq!(
+        set_day(&rig, &today, Vec::new()),
+        WitResult::Ok { value: 0 }
+    );
+}
+
+const FUEL: u64 = 25_000_000;
 
 #[test]
 fn no_log_line_names_an_event_or_what_an_agent_sent() {
