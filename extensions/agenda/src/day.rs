@@ -11,11 +11,12 @@ const FORMAT: &str = "+%Y-%m-%d %H:%M:%S %z";
 const WITHIN_MS: u32 = 5_000;
 const MOST_OUTPUT: usize = 256;
 const RETRY_MS: u32 = 60 * 60 * 1_000;
+const OFFSET_GOOD_FOR_MS: i64 = 60 * 60 * 1_000;
 
 thread_local! {
     static GENERATION: Cell<u64> = const { Cell::new(0) };
     static PLANNED: Cell<Option<i64>> = const { Cell::new(None) };
-    static OFFSET: Cell<Option<i32>> = const { Cell::new(None) };
+    static OFFSET: Cell<Option<(i32, i64)>> = const { Cell::new(None) };
 }
 
 #[derive(Debug, PartialEq)]
@@ -89,15 +90,15 @@ pub async fn read_clock() -> Option<Clock> {
         }
     };
     if let Some(clock) = &clock {
-        OFFSET.set(Some(clock.offset_minutes));
+        OFFSET.set(Some((clock.offset_minutes, clock.now)));
     }
     clock
 }
 
-pub async fn offset() -> Option<i32> {
+pub async fn offset(now: i64) -> Option<i32> {
     match OFFSET.get() {
-        Some(offset) => Some(offset),
-        None => read_clock().await.map(|clock| clock.offset_minutes),
+        Some((offset, read_at)) if (now - read_at).abs() < OFFSET_GOOD_FOR_MS => Some(offset),
+        _ => read_clock().await.map(|clock| clock.offset_minutes),
     }
 }
 

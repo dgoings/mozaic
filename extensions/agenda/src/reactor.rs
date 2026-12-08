@@ -43,10 +43,10 @@ async fn set(event: Event<SetDay>) -> Result<u32, String> {
         ..
     } = event;
     let date = day_asked(&payload.date)?;
-    let offset = day::offset()
+    let now = i64::try_from(ts).unwrap_or(i64::MAX);
+    let offset = day::offset(now)
         .await
         .ok_or_else(|| "couldn't read this computer's time zone; try again".to_owned())?;
-    let now = i64::try_from(ts).unwrap_or(i64::MAX);
     let today = day_of(now, offset);
     let events = clean::events(date, today, offset, payload.events)?;
     let date = date_text(date);

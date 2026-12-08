@@ -43,11 +43,12 @@ pub fn draw_at(now: i64, offset: i32) {
 }
 
 pub async fn draw_soon(now: u64) {
-    let Some(offset) = day::offset().await else {
+    let now = i64::try_from(now).unwrap_or(i64::MAX);
+    let Some(offset) = day::offset(now).await else {
         eprintln!("reading the date failed; the page will draw when it next can");
         return;
     };
-    draw_at(i64::try_from(now).unwrap_or(i64::MAX), offset);
+    draw_at(now, offset);
 }
 
 pub async fn draw_now() {
