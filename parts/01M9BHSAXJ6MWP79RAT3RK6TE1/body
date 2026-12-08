@@ -1,0 +1,1 @@
+The brief said to install 'with a time limit and a kill, like the claude extension's does', but claude's install runs npm with Process::run and no limit. Codex's shell() adds one with future::select on mozaic_reactor::sleep and Process::kill. Claude could reuse it; not changed here (the story says extensions/claude must not change).
