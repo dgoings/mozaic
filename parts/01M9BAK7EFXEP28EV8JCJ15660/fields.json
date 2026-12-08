@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"target/debug/mozaic lint extensions/workbook-board","load":"n/a","result":"passed","seconds":1,"title":"lint","where":"laptop"}}
