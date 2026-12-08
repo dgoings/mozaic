@@ -14,22 +14,24 @@ use crate::mozaic_agent::{
     ClearOpened, ClearOpenedReply, CommandFinished, CommandMenu, CommandMenuReply, CommandStarted,
     CommandsRunning, ConfigSet, CopyAsContext, CopyAsContextReply, CurrentProvider, CurrentSession,
     DefaultProvider, Detach, DetachReply, EndSession, EndSessionReply, Excerpt, ExcerptAttached,
-    ExcerptDetached, LatestSaid, LinkTerminal, LinkTerminalReply, MemoryReading, NoteOpened,
-    NoteOpenedReply, OpenedSeen, PanelOpened, Prompt, PromptReply, Prompted, Prompts, Provider,
-    ProviderChoices, ProviderChoicesReply, ProviderChosen, ProviderPick, ProviderPicks,
+    ExcerptDetached, LatestSaid, LinkTerminal, LinkTerminalReply, MemoryPressure, MemoryReading,
+    NoteOpened, NoteOpenedReply, OpenedSeen, PanelOpened, Prompt, PromptReply, Prompted, Prompts,
+    Provider, ProviderChoices, ProviderChoicesReply, ProviderChosen, ProviderPick, ProviderPicks,
     ProviderPicksReply, ProviderReady, ProviderStatuses, ProviderWanted, Providers,
     ProvidersListed, Question, QuestionAnswer, Reactor, RecentPrompts, RecentPromptsReply,
-    ResumeWanted, ResumeWantedReply, RetryStart, RetryStartReply, SaidAt, SessionDownHow,
-    SessionEnded, SessionMemory, SessionMemoryReply, SessionOptions, SessionOptionsReply, Sessions,
-    SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply, Settings, StartFresh,
-    StartFreshReply, StopSession, StopSessionReply, StoppedSession, StreamProvider, SubagentPart,
-    SubagentText, SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText,
-    ToolTextReply, WhenShellMoves, WouldCutOff,
+    ResumeAtStart, ResumeWanted, ResumeWantedReply, RetryStart, RetryStartReply, SaidAt,
+    SessionDownHow, SessionEnded, SessionMemory, SessionMemoryReply, SessionOptions,
+    SessionOptionsReply, SessionStopped, Sessions, SessionsPrinted, SessionsPrintedReply,
+    SetOption, SetOptionReply, Settings, StartFresh, StartFreshReply, StopSession,
+    StopSessionReply, StoppedSession, StreamProvider, SubagentPart, SubagentText,
+    SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText, ToolTextReply, TurnStatus,
+    WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
 use futures::future::{self, Either};
 use futures::{StreamExt, pin_mut};
+use mozaic_attention::{Clear, Raise, Severity};
 use mozaic_pty::{ContentRef, InputSent, InputWanted, OutputPiped};
 use mozaic_reactor::Restarted;
 use mozaic_terminal::excerpt::{excerpt, page_lines};
@@ -43,12 +45,13 @@ use crate::account::Account;
 use crate::choosing::{self, Offers};
 use crate::claudes::{Holding, Standing, printed};
 use crate::excerpt::excerpt_label;
+use crate::guard::Guard;
 use crate::memory::{Known, group_in, groups, pid_file, readings};
 use crate::questions::turn_of;
-use crate::restart::STARTED;
+use crate::restart::{STARTED, cause};
 use crate::session;
 use crate::sessions;
-use crate::stopping::{self, refusal};
+use crate::stopping::{self, Live, at_cap, gave_way, gives_way, over_cap, refusal, working_over};
 use crate::turn::{
     Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, claimed, copied,
     folder_name, holding, looking_at, offered_options, pointed_at, prompted, provider_choices,
@@ -81,6 +84,10 @@ const YOU_ENDED: &str = "you ended it";
 const STILL_STOPPING: &str =
     "this terminal's agent session is still stopping, so try again in a moment";
 const NO_SESSION: &str = "there's no agent session in this terminal";
+const TOO_MANY: &str = "too many live sessions";
+const ATTENTION: &str = mozaic_attention::PACKAGE;
+const OVER_CAP: &str = "live-sessions-over";
+const GAVE_WAY: &str = "live-sessions-stopped";
 
 pub enum Command {
     Prompt {
@@ -109,6 +116,7 @@ pub enum Command {
         id: String,
         value: ConfigSet,
     },
+    Watched(bool),
 }
 
 fn settings() -> Settings {
@@ -141,6 +149,22 @@ pub fn carry_on() -> bool {
 
 pub fn carry_on_after() -> Duration {
     Duration::from_secs(u64::from(settings().carry_on_after))
+}
+
+pub fn stop_idle_after() -> u32 {
+    settings().stop_idle_after
+}
+
+fn live_sessions() -> u32 {
+    settings().live_sessions
+}
+
+pub fn stop_under_pressure() -> MemoryPressure {
+    settings().stop_under_pressure
+}
+
+fn resume_at_start() -> ResumeAtStart {
+    settings().resume_at_start
 }
 
 fn tell_when_commands_finish() -> bool {
@@ -180,6 +204,24 @@ pub struct Shared {
     pub resumable: bool,
     pub stopping: Option<String>,
     pub local_only: bool,
+    pub idle: bool,
+    pub heard: Option<Instant>,
+    pub press: Option<UnboundedSender<()>>,
+}
+
+impl Shared {
+    pub fn live(&self) -> bool {
+        matches!(self.phase, Phase::Starting | Phase::Ready { .. })
+            && self.stopping.is_none()
+            && self.ending.is_none()
+            && self.press.as_ref().is_some_and(|press| !press.is_closed())
+    }
+
+    pub fn quiet_ms(&self, now: Instant) -> u64 {
+        self.heard.map_or(0, |heard| {
+            u64::try_from(now.saturating_duration_since(heard).as_millis()).unwrap_or(u64::MAX)
+        })
+    }
 }
 
 struct Stream {
@@ -236,6 +278,7 @@ fn unseen(watched: &Watched, caused_by: &str) {
 struct Retiring {
     gone: oneshot::Receiver<()>,
     stopping: bool,
+    shared: Rc<RefCell<Shared>>,
 }
 
 #[derive(Default)]
@@ -249,6 +292,8 @@ pub struct Agent {
     last_asked: Option<String>,
     watching: HashMap<String, Watched>,
     account: Option<Account>,
+    guard: Guard,
+    over: Option<usize>,
 }
 
 fn home() -> String {
@@ -332,8 +377,12 @@ impl Agent {
     }
 
     fn end(&mut self, stream: &str, reason: String) {
+        self.stopping_by_itself(stream);
         if self.streams.contains_key(stream) {
             self.retire(stream, reason, false);
+            self.recount();
+        } else if let Some(shared) = self.winding_down(stream) {
+            shared.borrow_mut().ending = Some(reason);
         } else if let Err(error) = end_stopped(stream, &reason) {
             eprintln!("couldn't end the stopped session in {stream}: {error}");
         }
@@ -341,20 +390,47 @@ impl Agent {
 
     fn retire(&mut self, stream: &str, reason: String, stopping: bool) {
         if let Some(entry) = self.streams.remove(stream) {
-            let (gone, retired) = oneshot::channel();
-            let mut shared = entry.shared.borrow_mut();
-            if stopping {
-                shared.stopping = Some(reason);
-            } else {
-                shared.ending = Some(reason);
+            {
+                let mut shared = entry.shared.borrow_mut();
+                if stopping {
+                    shared.stopping = Some(reason);
+                } else {
+                    shared.ending = Some(reason);
+                }
             }
-            shared.gone = Some(gone);
-            let retiring = Retiring {
-                gone: retired,
-                stopping,
-            };
-            self.retiring.insert(stream.to_owned(), retiring);
+            self.retired(stream, &entry, stopping);
         }
+    }
+
+    fn retired(&mut self, stream: &str, entry: &Stream, stopping: bool) {
+        let (gone, retired) = oneshot::channel();
+        entry.shared.borrow_mut().gone = Some(gone);
+        let retiring = Retiring {
+            gone: retired,
+            stopping,
+            shared: Rc::clone(&entry.shared),
+        };
+        self.retiring.insert(stream.to_owned(), retiring);
+    }
+
+    fn stopping_by_itself(&mut self, stream: &str) {
+        let stopping = self
+            .streams
+            .get(stream)
+            .is_some_and(|entry| entry.alive() && entry.shared.borrow().stopping.is_some());
+        if let Some(entry) = stopping.then(|| self.streams.remove(stream)).flatten() {
+            self.retired(stream, &entry, true);
+        }
+    }
+
+    fn winding_down(&mut self, stream: &str) -> Option<Rc<RefCell<Shared>>> {
+        if !self.still_retiring(stream) {
+            return None;
+        }
+        self.retiring
+            .get(stream)
+            .filter(|retiring| retiring.stopping)
+            .map(|retiring| Rc::clone(&retiring.shared))
     }
 
     fn still_retiring(&mut self, stream: &str) -> bool {
@@ -372,34 +448,116 @@ impl Agent {
         self.retiring.remove(stream).map(|retiring| retiring.gone)
     }
 
-    fn stop(&mut self, stream: &str, reason: &str) -> Result<(), String> {
-        let name = self.name(stream, UNNAMED);
+    fn standing(&self, stream: &str) -> Result<stopping::Standing, String> {
         let entry = self.existing(stream)?;
-        let standing = {
-            let shared = entry.shared.borrow();
-            if matches!(shared.phase, Phase::Failed { .. }) {
-                return Err(NO_SESSION.to_owned());
-            }
-            stopping::Standing {
-                starting: matches!(shared.phase, Phase::Starting),
-                resumable: shared.resumable,
-                running: shared.running,
-                busy: shared.busy,
-                asking: !shared.asks.is_empty() || !shared.questions.is_empty(),
-                watched: self
-                    .watching
-                    .values()
-                    .any(|watched| watched.claude == stream),
-            }
-        };
+        let shared = entry.shared.borrow();
+        if matches!(shared.phase, Phase::Failed { .. }) {
+            return Err(NO_SESSION.to_owned());
+        }
+        Ok(stopping::Standing {
+            starting: matches!(shared.phase, Phase::Starting),
+            resumable: shared.resumable,
+            running: shared.running,
+            busy: shared.busy,
+            asking: !shared.asks.is_empty() || !shared.questions.is_empty(),
+            watched: self
+                .watching
+                .values()
+                .any(|watched| watched.claude == stream),
+        })
+    }
+
+    fn stop(&mut self, stream: &str, reason: &str) -> Result<(), String> {
+        self.stopping_by_itself(stream);
+        if self.still_retiring(stream) {
+            return Err(STILL_STOPPING.to_owned());
+        }
+        let name = self.name(stream, UNNAMED);
+        let standing = self.standing(stream)?;
         if let Some(refused) = refusal(&standing, &name) {
             return Err(refused);
         }
         self.retire(stream, reason.to_owned(), true);
+        self.recount();
         Ok(())
     }
 
+    fn live_besides(&self, stream: &str) -> Vec<String> {
+        self.streams
+            .iter()
+            .filter(|(strm, entry)| *strm != stream && entry.shared.borrow().live())
+            .map(|(strm, _)| strm.clone())
+            .collect()
+    }
+
+    fn stoppable(&self, stream: &str) -> bool {
+        let idle = self
+            .streams
+            .get(stream)
+            .is_some_and(|entry| entry.shared.borrow().idle);
+        idle && self
+            .standing(stream)
+            .is_ok_and(|standing| refusal(&standing, UNNAMED).is_none())
+    }
+
+    fn make_room(&mut self, stream: &str) {
+        let cap = live_sessions();
+        let others = self.live_besides(stream);
+        if !at_cap(others.len(), cap) {
+            return;
+        }
+        let now = Instant::now();
+        let live: Vec<Live> = others
+            .iter()
+            .map(|strm| Live {
+                strm: strm.clone(),
+                idle: self.stoppable(strm),
+                quiet_ms: self.streams[strm].shared.borrow().quiet_ms(now),
+            })
+            .collect();
+        let stopped = gives_way(&live)
+            .map(ToOwned::to_owned)
+            .filter(|strm| self.stop(strm, TOO_MANY).is_ok());
+        match stopped {
+            Some(strm) => {
+                let told = gave_way(&self.name(&strm, UNNAMED), &terminal_name(&strm), cap);
+                raise(GAVE_WAY, Severity::Info, told, Some(strm));
+            }
+            None => self.over(others.len() + 1, cap),
+        }
+    }
+
+    fn over(&mut self, live: usize, cap: u32) {
+        if self.over == Some(live) {
+            return;
+        }
+        self.over = Some(live);
+        raise(OVER_CAP, Severity::Warn, working_over(live, cap), None);
+    }
+
+    fn recount(&mut self) {
+        if self.over.is_none() {
+            return;
+        }
+        let live = self
+            .streams
+            .values()
+            .filter(|entry| entry.shared.borrow().live())
+            .count();
+        if over_cap(live, live_sessions()) {
+            return;
+        }
+        self.over = None;
+        mozaic_reactor::spawn(async {
+            let clear = Clear {
+                key: OVER_CAP.to_owned(),
+            };
+            drop(mozaic_reactor::request(ATTENTION, &clear).await);
+        });
+    }
+
     fn ending_session(&mut self, stream: &str, caused_by: &str) -> Result<(), String> {
+        self.stopping_by_itself(stream);
         if self.still_retiring(stream) {
             return Err(STILL_STOPPING.to_owned());
         }
@@ -605,14 +763,17 @@ impl Agent {
             return;
         };
         entry.on = Some(provider.clone());
+        let shared = Rc::clone(&entry.shared);
         session::start(
             stream,
             provider,
-            Rc::clone(&entry.shared),
+            Rc::clone(&shared),
             commands,
             before,
             account,
         );
+        self.guard.watch(stream, &shared);
+        self.tell_if_watched(stream);
     }
 
     fn switching(&self, stream: &str, wants: &str) -> Option<(String, Switch)> {
@@ -681,17 +842,20 @@ impl Agent {
         match failed {
             Phase::Failed { commands } => {
                 entry.on = Some(provider.clone());
+                let shared = Rc::clone(&entry.shared);
                 session::start(
                     stream,
                     provider,
-                    Rc::clone(&entry.shared),
+                    Rc::clone(&shared),
                     commands,
                     None,
                     account,
                 );
+                self.guard.watch(stream, &shared);
             }
             other => entry.shared.borrow_mut().phase = other,
         }
+        self.tell_if_watched(stream);
     }
 
     fn prompting(
@@ -837,7 +1001,9 @@ impl Agent {
     }
 
     fn ensure_after(&mut self, stream: &str, cwd: &str, restart: Option<String>) -> &Stream {
+        self.stopping_by_itself(stream);
         if !self.streams.get(stream).is_some_and(Stream::alive) {
+            self.make_room(stream);
             let wants = self.wants(stream);
             let (commands, receiver) = mpsc::unbounded();
             let shared = Rc::new(RefCell::new(Shared {
@@ -861,10 +1027,12 @@ impl Agent {
                 self.start(stream, provider, before);
             }
         }
+        self.recount();
+        self.guard.arm();
         &self.streams[stream]
     }
 
-    fn resume(&mut self, stream: &str, reason: &str) {
+    fn resume(&mut self, stream: &str, reason: &str) -> bool {
         let idle = !self.streams.get(stream).is_some_and(Stream::alive)
             && !self.retiring.contains_key(stream);
         let open = idle
@@ -879,9 +1047,15 @@ impl Agent {
             .ok()
             .flatten()
             .is_some();
-        if let Some(session) = open.filter(|_| !stopped) {
+        let Some(session) = open.filter(|_| !stopped) else {
+            return false;
+        };
+        if stopping::resumes_at_start(resume_at_start(), cut_off(stream)) {
             self.ensure_after(stream, &session.cwd, Some(reason.to_owned()));
+        } else if let Err(error) = left_stopped(stream, reason) {
+            eprintln!("couldn't leave the session in {stream} stopped: {error}");
         }
+        true
     }
 
     fn retry(&mut self, stream: &str) -> Result<(), String> {
@@ -1037,13 +1211,34 @@ impl Agent {
     fn existing(&self, stream: &str) -> Result<&Stream, String> {
         self.streams
             .get(stream)
-            .filter(|entry| entry.alive())
+            .filter(|entry| entry.alive() && entry.shared.borrow().stopping.is_none())
             .ok_or_else(|| "there's no agent session in this terminal".to_owned())
     }
 
     fn unwatch(&mut self, terminal: &str, caused_by: &str) {
         if let Some(gone) = self.watching.remove(terminal) {
             unseen(&gone, caused_by);
+            self.tell_watched(&gone.claude);
+        }
+    }
+
+    fn tell_if_watched(&self, claude: &str) {
+        if self
+            .watching
+            .values()
+            .any(|watched| watched.claude == claude)
+        {
+            self.tell_watched(claude);
+        }
+    }
+
+    fn tell_watched(&self, claude: &str) {
+        let watched = self
+            .watching
+            .values()
+            .any(|watched| watched.claude == claude);
+        if let Some(entry) = self.streams.get(claude) {
+            drop(entry.send(Command::Watched(watched)));
         }
     }
 
@@ -1076,6 +1271,7 @@ impl Agent {
                 None => ended(&watched, None, U64(0), None),
             }
         }
+        self.tell_watched(claude);
     }
 
     fn running_subagent(&self, strm: &str) -> Option<(&Stream, String)> {
@@ -1229,13 +1425,14 @@ impl Reactor for Agent {
             }
         }
         let watched = Watched {
-            claude,
+            claude: claude.clone(),
             command,
             cwd,
             block,
             started: now,
         };
         self.watching.insert(event.stream, watched);
+        self.tell_watched(&claude);
         Ok(())
     }
 
@@ -1249,6 +1446,7 @@ impl Reactor for Agent {
             event.payload.duration_ms,
             Some(&event.id),
         );
+        self.tell_watched(&watched.claude);
         if !tell_when_commands_finish() {
             return Ok(());
         }
@@ -1811,6 +2009,42 @@ async fn measured(known: Vec<Known>) -> Result<Vec<MemoryReading>, String> {
     }
 }
 
+fn cut_off(stream: &str) -> bool {
+    let running = mozaic_reactor::query(stream, &LatestSaid {})
+        .ok()
+        .flatten()
+        .is_some_and(|turn| turn.status == TurnStatus::Running);
+    running
+        || mozaic_reactor::query(stream, &WouldCutOff {})
+            .ok()
+            .flatten()
+            .is_some()
+}
+
+fn raise(key: &str, severity: Severity, title: String, panel: Option<String>) {
+    let raised = Raise {
+        key: key.to_owned(),
+        severity,
+        title,
+        panel,
+        workspace: None,
+        actions: Vec::new(),
+    };
+    mozaic_reactor::spawn(async move {
+        drop(mozaic_reactor::request(ATTENTION, &raised).await);
+    });
+}
+
+fn left_stopped(stream: &str, reason: &str) -> Result<(), String> {
+    let reason = format!("not resumed when {}", cause(reason).said);
+    let stopped = SessionStopped {
+        reason: reason.clone(),
+    };
+    mozaic_reactor::emit(stream, &stopped, None)?;
+    session::log_down(stream, SessionDownHow::Stopped, &reason);
+    Ok(())
+}
+
 fn end_stopped(stream: &str, reason: &str) -> Result<(), String> {
     if mozaic_reactor::query(stream, &StoppedSession {})?.is_none() {
         return Ok(());
@@ -1868,11 +2102,17 @@ impl Restarted for Agent {
                 terminals.push(strm.clone());
             }
         }
+        let mut kept = Vec::new();
         for terminal in terminals {
-            self.resume(&terminal, reason);
+            if self.resume(&terminal, reason) {
+                kept.push(terminal.clone());
+            }
             self.rewatch(&terminal);
         }
-        let running = |strm: &str| self.streams.get(strm).is_some_and(Stream::alive);
+        let running = |strm: &str| {
+            kept.iter().any(|kept| kept == strm)
+                || self.streams.get(strm).is_some_and(Stream::alive)
+        };
         for strm in sessions::not_running(&live, running) {
             session::log_down(&strm, SessionDownHow::Ended, NOT_RESUMED);
         }

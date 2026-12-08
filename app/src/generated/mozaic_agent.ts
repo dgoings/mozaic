@@ -730,6 +730,12 @@ export type ToolCalls = typeof ToolCalls.Type
 export const OpenedNotice = Schema.Literals(["line", "chip"])
 export type OpenedNotice = typeof OpenedNotice.Type
 
+export const ResumeAtStart = Schema.Literals(["all", "cutOff"])
+export type ResumeAtStart = typeof ResumeAtStart.Type
+
+export const MemoryPressure = Schema.Literals(["off", "warning", "critical"])
+export type MemoryPressure = typeof MemoryPressure.Type
+
 export const Settings = Schema.Struct({
   provider: WitString,
   whenShellMoves: WhenShellMoves,
@@ -748,6 +754,10 @@ export const Settings = Schema.Struct({
   openedNotice: OpenedNotice,
   carryOnACutOffTurn: WitBool,
   carryOnAfter: Seconds,
+  stopIdleAfter: Seconds,
+  resumeAtStart: ResumeAtStart,
+  liveSessions: U32,
+  stopUnderPressure: MemoryPressure,
 })
 export type Settings = typeof Settings.Type
 
