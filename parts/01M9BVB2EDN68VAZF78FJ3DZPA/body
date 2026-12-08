@@ -1,0 +1,1 @@
+mozaic_reactor::sleep sets a host timer with no cancel; when a turn finishes first the fired timer id stays in the reactor's inbox set. A few bytes per prompt step.
