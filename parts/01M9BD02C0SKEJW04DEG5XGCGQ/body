@@ -1,0 +1,1 @@
+With scripts/window, even typing @ and a prompt in a terminal never reached the fake API in 30 to 90 s, so a prompt sent by Rank with agent could be checked only up to the agent extension answering Ok. The Daily and terminal half is tested in a Rig test with the workspace extension.
