@@ -246,6 +246,122 @@ export const resized = (rect: Rect, by: Point, zoom: number): Rect => ({
   h: Math.max(SMALLEST.h, rect.h + by.y / zoom),
 })
 
+export const snapDefaulted = (settings: unknown): unknown =>
+  typeof settings === "object" && settings !== null && !("canvasSnap" in settings)
+    ? { ...settings, canvasSnap: "off" }
+    : settings
+
+export type Change = "move" | "resize"
+
+export type Guide = { readonly axis: "x" | "y"; readonly at: number; readonly from: number; readonly to: number }
+
+export type Snapping = { readonly others: readonly Rect[]; readonly gap: number }
+
+export type Snapped = { readonly rect: Rect; readonly guides: readonly Guide[] }
+
+const SNAP_PX = 8
+
+type Pull = { readonly delta: number; readonly at: number; readonly other: Rect }
+
+const startOf = (rect: Rect, axis: Guide["axis"]) => (axis === "x" ? rect.x : rect.y)
+
+const sizeOf = (rect: Rect, axis: Guide["axis"]) => (axis === "x" ? rect.w : rect.h)
+
+const pulled = (
+  rect: Rect,
+  axis: Guide["axis"],
+  both: boolean,
+  others: readonly Rect[],
+  gap: number,
+  reach: number,
+): Pull | undefined => {
+  const start = startOf(rect, axis)
+  const end = start + sizeOf(rect, axis)
+  let best: Pull | undefined
+  const consider = (edge: number, target: number, other: Rect) => {
+    const delta = target - edge
+    if (Math.abs(delta) <= reach && (best === undefined || Math.abs(delta) < Math.abs(best.delta))) {
+      best = { delta, at: target, other }
+    }
+  }
+  for (const other of others) {
+    const from = startOf(other, axis)
+    const to = from + sizeOf(other, axis)
+    if (both) {
+      consider(start, from, other)
+      consider(start, to, other)
+      consider(start, to + gap, other)
+    }
+    consider(end, to, other)
+    consider(end, from, other)
+    consider(end, from - gap, other)
+  }
+  return best
+}
+
+const guideFor = (rect: Rect, axis: Guide["axis"], pull: Pull): Guide => {
+  const across = axis === "x" ? "y" : "x"
+  const from = Math.min(startOf(rect, across), startOf(pull.other, across))
+  const to = Math.max(
+    startOf(rect, across) + sizeOf(rect, across),
+    startOf(pull.other, across) + sizeOf(pull.other, across),
+  )
+  return { axis, at: pull.at, from, to }
+}
+
+export const snapped = (rect: Rect, change: Change, others: readonly Rect[], gap: number, zoom: number): Snapped => {
+  const reach = SNAP_PX / zoom
+  const both = change === "move"
+  const across = pulled(rect, "x", both, others, gap, reach)
+  const down = pulled(rect, "y", both, others, gap, reach)
+  if (across === undefined && down === undefined) return { rect, guides: [] }
+  const dx = across?.delta ?? 0
+  const dy = down?.delta ?? 0
+  const next =
+    change === "move"
+      ? { ...rect, x: rect.x + dx, y: rect.y + dy }
+      : { ...rect, w: Math.max(SMALLEST.w, rect.w + dx), h: Math.max(SMALLEST.h, rect.h + dy) }
+  return {
+    rect: next,
+    guides: [
+      ...(across === undefined ? [] : [guideFor(next, "x", across)]),
+      ...(down === undefined ? [] : [guideFor(next, "y", down)]),
+    ],
+  }
+}
+
+export const nearby = (
+  rects: ReadonlyMap<string, Rect>,
+  skip: string,
+  camera: Camera,
+  viewport: { readonly w: number; readonly h: number },
+): readonly Rect[] => {
+  const left = -camera.x / camera.zoom
+  const top = -camera.y / camera.zoom
+  const right = left + viewport.w / camera.zoom
+  const bottom = top + viewport.h / camera.zoom
+  const found: Rect[] = []
+  for (const [panel, rect] of rects) {
+    if (panel !== skip && rect.x < right && rect.x + rect.w > left && rect.y < bottom && rect.y + rect.h > top) {
+      found.push(rect)
+    }
+  }
+  return found
+}
+
+export const reshaped = (
+  rect: Rect,
+  by: Point,
+  zoom: number,
+  change: Change,
+  snapping: Snapping | undefined,
+): Snapped => {
+  const free = change === "move" ? moved(rect, by, zoom) : resized(rect, by, zoom)
+  return snapping === undefined
+    ? { rect: free, guides: [] }
+    : snapped(free, change, snapping.others, snapping.gap, zoom)
+}
+
 export const grabbed = (target: EventTarget, handle: Element) => {
   const control = target instanceof Element ? target.closest("button, input") : null
   return control === null || control === handle

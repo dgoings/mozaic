@@ -27,6 +27,7 @@ tile-gap = 10
 main-share = 60
 panel-width = 720
 panel-height = 460
+canvas-snap = "off"
 hidden-apps = []
 left-rail = []
 top-rail = []
@@ -413,7 +414,7 @@ order = 30
 
 [[setting-group]]
 title = "Canvas"
-settings = ["workspace-view", "panel-width", "panel-height"]
+settings = ["workspace-view", "panel-width", "panel-height", "canvas-snap"]
 order = 20
 on = "mozaic:workspace"
 
@@ -421,6 +422,11 @@ on = "mozaic:workspace"
 settings = ["panel-width", "panel-height"]
 label = "New panel size"
 doc = "How wide and tall a new panel is on the canvas."
+
+[[setting-row]]
+settings = ["canvas-snap"]
+label = "Snap"
+doc = "Whether a panel you move or resize on the canvas lines up with its neighbours' edges. Hold ⌥ while dragging to skip it."
 
 [[setting-group]]
 title = "Rails and where apps open"

@@ -145,6 +145,9 @@ export type OpenFiles = typeof OpenFiles.Type
 export const AskBox = Schema.Literals(["floating", "footer"])
 export type AskBox = typeof AskBox.Type
 
+export const CanvasSnap = Schema.Literals(["off", "edges"])
+export type CanvasSnap = typeof CanvasSnap.Type
+
 export const Selection = Schema.Struct({
   bar: WitBool,
   askBox: AskBox,
@@ -164,6 +167,7 @@ export const Settings = Schema.Struct({
   mainShare: Percent,
   panelWidth: Pixels,
   panelHeight: Pixels,
+  canvasSnap: CanvasSnap,
   hiddenApps: Schema.Array(WitString),
   leftRail: Schema.Array(WitString),
   topRail: Schema.Array(WitString),
