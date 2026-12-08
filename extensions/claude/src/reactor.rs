@@ -1,15 +1,18 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Instant;
 
 use mozaic_agent::{
     Adapter as Installed, CurrentProvider, Provider, ProviderChanged, ProviderReady, ProviderState,
-    ProviderStatus, ProviderStatuses, ProviderWanted, SessionFailed, SessionMeta, Variable,
+    ProviderStatus, ProviderStatuses, ProviderWanted, Providers, SessionFailed, SessionMeta,
+    StreamProvider, Variable,
 };
 use mozaic_reactor::{Command, Process, Restarted};
 use mozaic_wit_json::Event;
 use serde_json::{Value, json};
 
+use crate::keyed::{self, KEYED, Keyed, NO_KEY};
 use crate::matching::{Adapter, Probe, SDK_DEPENDENCY, Version, adapters, newest_for, start_mode};
 use crate::mozaic_claude::{AdapterInstalled, Reactor};
 
@@ -49,14 +52,24 @@ pub struct Claude {
     preparing: Rc<Cell<bool>>,
     falling_back: Rc<Cell<bool>>,
     prepared: Rc<RefCell<Option<Prepared>>>,
+    keyed: Rc<RefCell<Keyed>>,
 }
 
 impl Reactor for Claude {
     fn provider_wanted(&mut self, event: Event<ProviderWanted>) -> Result<(), String> {
+        if mozaic_reactor::query(&event.payload.strm, &StreamProvider {})
+            .is_ok_and(|id| id == KEYED)
+        {
+            self.keyed.borrow_mut().wanted = Some(event.id.clone());
+        }
         if self.preparing.replace(true) {
             return Ok(());
         }
-        let (preparing, prepared) = (Rc::clone(&self.preparing), Rc::clone(&self.prepared));
+        let (preparing, prepared, keyed) = (
+            Rc::clone(&self.preparing),
+            Rc::clone(&self.prepared),
+            Rc::clone(&self.keyed),
+        );
         if status().is_none_or(|(state, _)| state == ProviderState::Unavailable) {
             changed(ProviderState::Preparing, None, &event.id);
         }
@@ -65,8 +78,14 @@ impl Reactor for Claude {
                 Ok((ready, made)) => {
                     *prepared.borrow_mut() = Some(made);
                     offer(&ready, &event.id);
+                    with_key(&keyed, &ready.provider, &event.id).await;
                 }
-                Err(reason) => unavailable(reason, &event.id),
+                Err(reason) => {
+                    if keyed.borrow_mut().wanted.take().is_some() {
+                        keyed_changed(ProviderState::Unavailable, Some(reason.clone()), &event.id);
+                    }
+                    unavailable(reason, &event.id);
+                }
             }
             preparing.set(false);
         });
@@ -75,6 +94,12 @@ impl Reactor for Claude {
 
     fn session_failed(&mut self, event: Event<SessionFailed>) -> Result<(), String> {
         let failed = event.payload;
+        if failed.provider == KEYED {
+            if keyed::missing_key(&failed.reason) {
+                keyed_changed(ProviderState::Unavailable, Some(NO_KEY.into()), &event.id);
+            }
+            return Ok(());
+        }
         if failed.fallback || failed.provider != PROVIDER || self.falling_back.replace(true) {
             return Ok(());
         }
@@ -101,27 +126,77 @@ impl Reactor for Claude {
 impl Restarted for Claude {}
 
 fn status() -> Option<(ProviderState, Option<String>)> {
+    status_of(PROVIDER)
+}
+
+fn status_of(id: &str) -> Option<(ProviderState, Option<String>)> {
     mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})
         .ok()?
         .into_iter()
-        .find(|status| status.provider == PROVIDER)
+        .find(|status| status.provider == id)
         .map(|status| (status.state, status.detail))
 }
 
 fn changed(state: ProviderState, detail: Option<String>, cause: &str) {
-    if status() == Some((state, detail.clone())) {
+    changed_as(PROVIDER, NAME, state, detail, cause);
+}
+
+fn keyed_changed(state: ProviderState, detail: Option<String>, cause: &str) {
+    changed_as(KEYED, keyed::NAME, state, detail, cause);
+}
+
+fn changed_as(id: &str, name: &str, state: ProviderState, detail: Option<String>, cause: &str) {
+    if status_of(id) == Some((state, detail.clone())) {
         return;
     }
     let changed = ProviderChanged {
         status: ProviderStatus {
-            provider: PROVIDER.to_owned(),
-            name: NAME.to_owned(),
+            provider: id.to_owned(),
+            name: name.to_owned(),
             state,
             detail,
         },
     };
     if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &changed, Some(cause)) {
-        eprintln!("couldn't say how Claude is: {reason}");
+        eprintln!("couldn't say how {name} is: {reason}");
+    }
+}
+
+async fn with_key(keyed: &Rc<RefCell<Keyed>>, plain: &Provider, cause: &str) {
+    if !keyed.borrow_mut().due(Instant::now()) {
+        return;
+    }
+    let found = match cache() {
+        Ok(cache) => keyed::stored(&cache).await,
+        Err(reason) => Err(reason),
+    };
+    let wanted = keyed.borrow_mut().wanted.take();
+    match (found, wanted) {
+        (Ok(true), Some(asked)) => offer_keyed(&keyed::keyed(plain), &asked),
+        (Ok(true), None) => keyed_changed(ProviderState::Ready, None, cause),
+        (Ok(false), _) => keyed_changed(ProviderState::Unavailable, Some(NO_KEY.into()), cause),
+        (Err(reason), _) => keyed_changed(
+            ProviderState::Unavailable,
+            Some(format!("couldn't check the Keychain: {reason}")),
+            cause,
+        ),
+    }
+}
+
+fn offer_keyed(provider: &Provider, cause: &str) {
+    keyed_changed(ProviderState::Ready, None, cause);
+    let latest = mozaic_reactor::query(PROVIDERS, &Providers {})
+        .unwrap_or_default()
+        .into_iter()
+        .find(|offered| offered.provider == KEYED);
+    if latest.as_ref() == Some(provider) {
+        return;
+    }
+    let ready = ProviderReady {
+        provider: provider.clone(),
+    };
+    if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &ready, Some(cause)) {
+        eprintln!("couldn't offer Claude with an API key: {reason}");
     }
 }
 

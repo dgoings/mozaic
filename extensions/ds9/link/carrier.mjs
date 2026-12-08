@@ -1,6 +1,6 @@
 // packages/ds9-carrier/src/carrier.ts
 import { spawn as spawn3 } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash as createHash2, randomBytes } from "node:crypto";
 import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,6 +250,401 @@ function parsed(line, note = () => {}) {
 }
 var encoded = (frame) => JSON.stringify({ v: VERSION, ...frame });
 
+// packages/ds9-carrier/src/runtime.ts
+import { createHash } from "node:crypto";
+var NODE_VERSION = "24.23.0";
+var NODE_SHA256 = {
+  arm64: "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b",
+  x64: "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+};
+var ADAPTER_PACKAGE = "@agentclientprotocol/claude-agent-acp";
+var ADAPTER_VERSION = "0.115.0";
+var ADAPTER_COMMAND = "claude-agent-acp";
+var NODE_HOST = "nodejs.org";
+var REGISTRY_HOST = "registry.npmjs.org";
+var LOCK_BREAK_SECONDS = 600;
+var INSTALL_LIMIT = 11 * 60000;
+var FAILURES = ["reach-nodejs.org", "reach-registry.npmjs.org", "digest", "unpack", "npm", "timeout"];
+var NAME = /^[0-9a-f]{16}-(arm64|x64)$/;
+var isFailure = (value) => FAILURES.includes(value);
+var nodeUrl = (arch) => `https://${NODE_HOST}/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz`;
+function pinsHash(files) {
+  return createHash("sha256").update([
+    NODE_VERSION,
+    NODE_SHA256.arm64,
+    NODE_SHA256.x64,
+    ADAPTER_PACKAGE,
+    ADAPTER_VERSION,
+    files.packageJson,
+    files.lockfile
+  ].join("\x00")).digest("hex").slice(0, 16);
+}
+var runtimeDir = (home, name) => `${home}/.mozaic/ds9/runtime/${name}`;
+var installerIn = (home, name) => `${home}/.mozaic/ds9/install/${name}.sh`;
+var sandboxRuntime = (name) => runtimeDir(SANDBOX_HOME, name);
+var sandboxInstaller = (name) => installerIn(SANDBOX_HOME, name);
+var adapterArgv = (dir, rest) => [
+  `${dir}/node/bin/node`,
+  `${dir}/node_modules/${ADAPTER_PACKAGE}/dist/index.js`,
+  ...rest
+];
+var preparingLine = (box) => `Installing Node and Claude's adapter in ${box}`;
+var reaching = (box, host) => `${box} can't reach ${host} to install Claude's adapter. Allow it with ds9 net allow, then Retry.`;
+function failureLine(box, code) {
+  switch (code) {
+    case "reach-nodejs.org":
+      return reaching(box, NODE_HOST);
+    case "reach-registry.npmjs.org":
+      return reaching(box, REGISTRY_HOST);
+    case "digest":
+      return `The Node download for ${box} didn't match its checksum, so nothing was installed. Retry.`;
+    case "unpack":
+      return `Node couldn't be unpacked in ${box}, so Claude's adapter wasn't installed. Retry.`;
+    case "npm":
+      return `npm couldn't install Claude's adapter in ${box}. Retry.`;
+    case "timeout":
+      return `Installing Claude's adapter in ${box} took too long and was stopped. Retry.`;
+  }
+}
+var stoppedLine = (box) => `Installing Claude's adapter in ${box} stopped before it finished. Retry.`;
+var slowLine = (box) => `Installing Claude's adapter in ${box} is taking too long. Retry to keep waiting.`;
+var unsupportedLine = (box) => `${box} isn't an arm64 or x64 Linux sandbox, so Claude's adapter can't be installed there.`;
+function parseProbe(stdout) {
+  const last = stdout.split(`
+`).map((line) => line.trim()).filter(Boolean).pop();
+  if (!last)
+    return null;
+  const [word, first = "", second = ""] = last.split(" ");
+  if (word === "installing" && !first)
+    return { state: "installing" };
+  if (word === "stopped" && !first)
+    return { state: "stopped" };
+  if (word === "unsupported" && !first)
+    return { state: "unsupported" };
+  if (word === "start" && NAME.test(first) && !second)
+    return { state: "start", name: first };
+  if (word === "failed" && isFailure(first) && !second)
+    return { state: "failed", code: first };
+  if (word === "ready" && NAME.test(first) && /^[0-9]{1,4}$/.test(second))
+    return { state: "ready", name: first, older: Number(second) };
+  return null;
+}
+var quoted = (value) => {
+  if (/['\n\\]/.test(value))
+    throw new Error("a runtime source can't hold a quote or a newline");
+  return `'${value}'`;
+};
+function header(hash) {
+  return [
+    'base="$HOME/.mozaic/ds9"',
+    'case "$(uname -m)" in',
+    "  aarch64|arm64) arch=arm64 ;;",
+    "  x86_64|amd64) arch=x64 ;;",
+    "  *) echo unsupported; exit 0 ;;",
+    "esac",
+    `name="${hash}-$arch"`,
+    'runtime="$base/runtime"',
+    'lock="$base/install.lock"',
+    "fresh() {",
+    '  at=$(cat "$lock/at" 2>/dev/null)',
+    `  case "$at" in '') return 0 ;; *[!0-9]*) return 1 ;; esac`,
+    `  [ $(($(date +%s) - at)) -le ${LOCK_BREAK_SECONDS} ]`,
+    "}"
+  ].join(`
+`);
+}
+var readyCheck = [
+  'if [ -f "$runtime/$name/ok" ]; then',
+  "  older=0",
+  '  for d in "$runtime"/*; do',
+  '    if [ -f "$d/ok" ] && [ "$d" != "$runtime/$name" ]; then older=$((older + 1)); fi',
+  "  done",
+  '  echo "ready $name $older"',
+  "  exit 0",
+  "fi"
+].join(`
+`);
+function pollScript(hash) {
+  return [
+    header(hash),
+    readyCheck,
+    'if [ -f "$runtime/$name.failed" ]; then',
+    '  echo "failed $(head -n 1 "$runtime/$name.failed")"',
+    "  exit 0",
+    "fi",
+    'if [ -d "$lock" ] && fresh; then echo installing; else echo stopped; fi',
+    ""
+  ].join(`
+`);
+}
+function table(source) {
+  if (source.nodeUrl && source.nodeSha256) {
+    const both = `url=${quoted(source.nodeUrl)}; sum=${quoted(source.nodeSha256)}`;
+    return ['case "$arch" in', `  arm64) ${both} ;;`, `  x64) ${both} ;;`, "esac"].join(`
+`);
+  }
+  const each = (arch) => `url=${quoted(nodeUrl(arch))}; sum=${quoted(NODE_SHA256[arch])}`;
+  return ['case "$arch" in', `  arm64) ${each("arm64")} ;;`, `  x64) ${each("x64")} ;;`, "esac"].join(`
+`);
+}
+function written(file, text, marker) {
+  const body = text.endsWith(`
+`) ? text : `${text}
+`;
+  return `cat > "$tmp/${file}" <<'${marker}'
+${body}${marker}`;
+}
+function installerScript(hash, files, source = {}) {
+  const registry = quoted(source.registry ?? `https://${REGISTRY_HOST}/`);
+  return [
+    header(hash),
+    'mkdir -p "$runtime" || exit 1',
+    'if [ -f "$runtime/$name/ok" ]; then exit 0; fi',
+    'if ! mkdir "$lock" 2>/dev/null; then',
+    '  if [ -d "$lock" ] && fresh; then exit 0; fi',
+    '  rm -rf "$lock"',
+    '  mkdir "$lock" 2>/dev/null || exit 0',
+    "fi",
+    'date +%s > "$lock/at"',
+    'tmp="$runtime/$name.tmp"',
+    `trap 'rm -rf "$lock" "$tmp"' EXIT`,
+    "trap 'exit 1' HUP INT TERM",
+    "fail() {",
+    `  printf '%s\\n' "$1" > "$runtime/$name.failed.part" && mv "$runtime/$name.failed.part" "$runtime/$name.failed"`,
+    "  exit 1",
+    "}",
+    'rm -rf "$tmp" "$runtime/$name.failed" "$runtime/$name.failed.part"',
+    'if [ -f "$runtime/$name/ok" ]; then exit 0; fi',
+    'mkdir "$tmp" "$tmp/node" "$tmp/cache" || fail unpack',
+    table(source),
+    "get() {",
+    '  date +%s > "$lock/at"',
+    "  if command -v curl >/dev/null 2>&1; then",
+    '    curl -fsSL --max-time 240 -o "$2" "$1" >/dev/null 2>&1',
+    "  else",
+    '    wget -q -T 240 -O "$2" "$1" >/dev/null 2>&1',
+    "  fi",
+    "}",
+    'get "$url" "$tmp/node.tar.xz" || fail reach-nodejs.org',
+    "if command -v sha256sum >/dev/null 2>&1; then",
+    `  printf '%s  %s\\n' "$sum" "$tmp/node.tar.xz" | sha256sum -c - >/dev/null 2>&1 || fail digest`,
+    "else",
+    `  printf '%s  %s\\n' "$sum" "$tmp/node.tar.xz" | shasum -a 256 -c - >/dev/null 2>&1 || fail digest`,
+    "fi",
+    'tar -xJf "$tmp/node.tar.xz" -C "$tmp/node" --strip-components=1 >/dev/null 2>&1 || fail unpack',
+    'rm -f "$tmp/node.tar.xz"',
+    written("package.json", files.packageJson, `MOZAIC_DS9_${hash}_PACKAGE_EOF`),
+    written("package-lock.json", files.lockfile, `MOZAIC_DS9_${hash}_LOCK_EOF`),
+    'cd "$tmp" || fail unpack',
+    'PATH="$tmp/node/bin:$PATH"',
+    'npm_config_cache="$tmp/cache"',
+    "export PATH npm_config_cache",
+    "limit=",
+    "if command -v timeout >/dev/null 2>&1; then limit='timeout 480'; fi",
+    'date +%s > "$lock/at"',
+    "$limit npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1",
+    "code=$?",
+    'if [ "$code" -ne 0 ]; then',
+    '  if [ "$code" -eq 124 ]; then fail timeout; fi',
+    `  get ${registry} "$tmp/ping" || fail reach-registry.npmjs.org`,
+    "  fail npm",
+    "fi",
+    'rm -rf "$tmp/cache" "$tmp/ping"',
+    `[ -f "$tmp/node_modules/${ADAPTER_PACKAGE}/dist/index.js" ] || fail npm`,
+    'rm -rf "$runtime/$name"',
+    'mv "$tmp" "$runtime/$name" || fail unpack',
+    'touch "$runtime/$name/ok"',
+    ""
+  ].join(`
+`);
+}
+function prepareScript(hash, files, source = {}) {
+  const marker = `MOZAIC_DS9_${hash}_INSTALL_EOF`;
+  const installer = installerScript(hash, files, source);
+  return [
+    header(hash),
+    readyCheck,
+    'if [ -d "$lock" ] && fresh; then echo installing; exit 0; fi',
+    'rm -f "$runtime/$name.failed"',
+    'mkdir -p "$base/install" || exit 1',
+    `cat > "$base/install/$name.sh.part" <<'${marker}'`,
+    installer.endsWith(`
+`) ? installer.slice(0, -1) : installer,
+    marker,
+    'mv "$base/install/$name.sh.part" "$base/install/$name.sh" || exit 1',
+    'echo "start $name"',
+    ""
+  ].join(`
+`);
+}
+
+// packages/ds9-carrier/src/sandbox.ts
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+var OUTPUT_CAP = 1024 * 1024;
+var RUN_LIMIT = 120000;
+var outside = () => ({
+  PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
+  HOME: userInfo().homedir
+});
+var cloudFlag = (side) => side === "cloud" ? ["--cloud"] : [];
+var sideFlag = (side) => `--${side}`;
+var isSide = (value) => value === "local" || value === "cloud";
+function run(command, args, input) {
+  return new Promise((done) => {
+    const child = spawn(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
+    child.stdout.on("data", (chunk) => {
+      stdout = keep(stdout, chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = keep(stderr, chunk);
+    });
+    const limit = setTimeout(() => child.kill("SIGKILL"), RUN_LIMIT);
+    let finished = false;
+    const end = (code, extra = "") => {
+      if (finished)
+        return;
+      finished = true;
+      clearTimeout(limit);
+      done({ code, stdout, stderr: stderr + extra });
+    };
+    child.on("error", (error) => end(null, error.message));
+    child.on("close", (code) => end(code));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input ?? "");
+  });
+}
+function saved(state, box) {
+  try {
+    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
+    return typeof value === "object" && value !== null ? value : null;
+  } catch {
+    return null;
+  }
+}
+function savedSide(state, box) {
+  const side = saved(state, box)?.side;
+  return isSide(side) ? side : null;
+}
+function savedState(state, box) {
+  const said = saved(state, box)?.state;
+  return typeof said === "string" ? said : null;
+}
+function savedNetwork(state, box) {
+  const network = saved(state, box)?.network;
+  return typeof network === "string" ? network : null;
+}
+function listedBox(listing, box) {
+  try {
+    const listed = JSON.parse(listing);
+    const row = listed.boxes?.find((found) => found.name === box);
+    if (!row || !isSide(row.where))
+      return null;
+    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
+  } catch {
+    return null;
+  }
+}
+var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
+function uploadScript(dir, files, tag) {
+  const marker = `MOZAIC_DS9_${tag}_EOF`;
+  const writes = Object.entries(files).map(([name, text]) => {
+    const body = text.endsWith(`
+`) ? text : `${text}
+`;
+    return `cat > "$d/${name}.part" <<'${marker}'
+${body}${marker}
+mv "$d/${name}.part" "$d/${name}"`;
+  });
+  return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(`
+`);
+}
+function writeStatus(state, box, preparing) {
+  const file = join(state, "boxes", `${box}.status`);
+  try {
+    if (preparing === null) {
+      rmSync(file, { force: true });
+      return;
+    }
+    mkdirSync(join(state, "boxes"), { recursive: true });
+    const part = `${file}.part-${process.pid}`;
+    writeFileSync(part, JSON.stringify({ preparing }));
+    renameSync(part, file);
+  } catch {}
+}
+
+// packages/ds9-carrier/src/install.ts
+var LAST_POLL = 5000;
+var STOPPED_GRACE = 20000;
+var sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+async function probe(install, script) {
+  const { box, side, sbx } = install;
+  const ran = await run(sbx, [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script);
+  if (ran.code !== 0)
+    return `couldn't check Claude's adapter in ${box} (exit ${ran.code})`;
+  return parseProbe(ran.stdout) ?? `couldn't tell if Claude's adapter is in ${box}`;
+}
+async function launch(install, name) {
+  const { box, side, ds9 } = install;
+  const args = ["exec", box, sideFlag(side), "--detach", "--json", "--", "sh", sandboxInstaller(name)];
+  const started = await run(ds9, args);
+  return started.code === 0 ? null : `couldn't start the install of Claude's adapter in ${box} (exit ${started.code})`;
+}
+async function ensureRuntime(install) {
+  const { box } = install;
+  const began = Date.now();
+  let wait = install.poll;
+  try {
+    let found = await probe(install, prepareScript(install.hash, install.files, install.source));
+    for (;; ) {
+      if (install.ending())
+        return { retry: "ending" };
+      if (typeof found === "string")
+        return { retry: found };
+      switch (found.state) {
+        case "ready": {
+          const dir = sandboxRuntime(found.name);
+          if (found.older > 0)
+            install.log(`${found.older} older runtime folder(s) remain in ${SANDBOX_HOME}/.mozaic/ds9/runtime of ${box}`);
+          return { dir };
+        }
+        case "failed":
+          install.log(`installing Claude's adapter in ${box} failed: ${found.code}`);
+          return { blocked: failureLine(box, found.code) };
+        case "unsupported":
+          return { blocked: unsupportedLine(box) };
+        case "start": {
+          install.say(preparingLine(box));
+          install.log(`installing Node and Claude's adapter in ${box}`);
+          const why = await launch(install, found.name);
+          if (why)
+            return { retry: why };
+          break;
+        }
+        case "installing":
+          install.say(preparingLine(box));
+          break;
+        case "stopped":
+          if (Date.now() - began > STOPPED_GRACE)
+            return { blocked: stoppedLine(box) };
+          break;
+      }
+      if (Date.now() - began > INSTALL_LIMIT)
+        return { blocked: slowLine(box) };
+      await sleep(wait);
+      wait = Math.min(Math.max(wait * 1.5, install.poll), Math.max(LAST_POLL, install.poll));
+      found = await probe(install, pollScript(install.hash));
+    }
+  } finally {
+    install.say(null);
+  }
+}
+
 // packages/ds9-carrier/src/lines.ts
 function eachLine(stream, max, on) {
   let pending = [];
@@ -361,7 +756,7 @@ class Liveness {
 var seconds = (ms) => Math.round(ms / 100) / 10;
 
 // packages/ds9-carrier/src/log.ts
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, mkdirSync as mkdirSync2, renameSync as renameSync2, statSync } from "node:fs";
 import { dirname } from "node:path";
 var LOG_CAP = 1024 * 1024;
 
@@ -374,7 +769,7 @@ class Log {
     this.cap = cap;
     this.#size = sizeOf(path);
     try {
-      mkdirSync(dirname(path), { recursive: true });
+      mkdirSync2(dirname(path), { recursive: true });
     } catch {}
   }
   write(text) {
@@ -383,7 +778,7 @@ class Log {
     const bytes = Buffer.byteLength(line);
     try {
       if (this.#size > 0 && this.#size + bytes > this.cap) {
-        renameSync(this.path, `${this.path}.1`);
+        renameSync2(this.path, `${this.path}.1`);
         this.#size = 0;
       }
       appendFileSync(this.path, line);
@@ -400,7 +795,7 @@ var sizeOf = (path) => {
 };
 
 // packages/ds9-carrier/src/mcp.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 
 // packages/ds9-carrier/src/policy.ts
 var FREE_READS = "catalog_installed,catalog_about";
@@ -844,7 +1239,7 @@ class Reach {
   }
   #start(channel, handshake = false) {
     const { command, args, env } = channel.given;
-    const child = spawn(command, args, {
+    const child = spawn2(command, args, {
       env: { ...process.env, ...env, MOZAIC_MCP_INSTRUCTIONS: SANDBOX_INSTRUCTIONS },
       stdio: ["pipe", "pipe", "ignore"]
     });
@@ -1151,93 +1546,6 @@ class Ring {
   }
 }
 
-// packages/ds9-carrier/src/sandbox.ts
-import { spawn as spawn2 } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { userInfo } from "node:os";
-import { join } from "node:path";
-var OUTPUT_CAP = 1024 * 1024;
-var RUN_LIMIT = 120000;
-var outside = () => ({
-  PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
-  HOME: userInfo().homedir
-});
-var cloudFlag = (side) => side === "cloud" ? ["--cloud"] : [];
-var sideFlag = (side) => `--${side}`;
-var isSide = (value) => value === "local" || value === "cloud";
-function run(command, args, input) {
-  return new Promise((done) => {
-    const child = spawn2(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
-    child.stdout.on("data", (chunk) => {
-      stdout = keep(stdout, chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr = keep(stderr, chunk);
-    });
-    const limit = setTimeout(() => child.kill("SIGKILL"), RUN_LIMIT);
-    let finished = false;
-    const end = (code, extra = "") => {
-      if (finished)
-        return;
-      finished = true;
-      clearTimeout(limit);
-      done({ code, stdout, stderr: stderr + extra });
-    };
-    child.on("error", (error) => end(null, error.message));
-    child.on("close", (code) => end(code));
-    child.stdin.on("error", () => {});
-    child.stdin.end(input ?? "");
-  });
-}
-function saved(state, box) {
-  try {
-    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
-    return typeof value === "object" && value !== null ? value : null;
-  } catch {
-    return null;
-  }
-}
-function savedSide(state, box) {
-  const side = saved(state, box)?.side;
-  return isSide(side) ? side : null;
-}
-function savedState(state, box) {
-  const said = saved(state, box)?.state;
-  return typeof said === "string" ? said : null;
-}
-function savedNetwork(state, box) {
-  const network = saved(state, box)?.network;
-  return typeof network === "string" ? network : null;
-}
-function listedBox(listing, box) {
-  try {
-    const listed = JSON.parse(listing);
-    const row = listed.boxes?.find((found) => found.name === box);
-    if (!row || !isSide(row.where))
-      return null;
-    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
-  } catch {
-    return null;
-  }
-}
-var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
-function uploadScript(dir, files, tag) {
-  const marker = `MOZAIC_DS9_${tag}_EOF`;
-  const writes = Object.entries(files).map(([name, text]) => {
-    const body = text.endsWith(`
-`) ? text : `${text}
-`;
-    return `cat > "$d/${name}.part" <<'${marker}'
-${body}${marker}
-mv "$d/${name}.part" "$d/${name}"`;
-  });
-  return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(`
-`);
-}
-
 // packages/ds9-carrier/src/carrier.ts
 var FIRST_BACKOFF = 500;
 var LAST_BACKOFF = 1e4;
@@ -1248,6 +1556,10 @@ var LINK_FILES = ["holder.mjs", "attach.mjs"];
 var OWN2 = "mozaic-ds9-rehome-";
 var CLOSE_WITHIN = 1500;
 var MAX_WAITING = 4096;
+var RUNTIME_POLL = 1000;
+
+class Blocked extends Error {
+}
 var { values, positionals } = parseArgs({
   options: {
     box: { type: "string" },
@@ -1261,7 +1573,12 @@ var { values, positionals } = parseArgs({
     reads: { type: "string", default: FREE_READS },
     acts: { type: "string", default: "0" },
     "mcp-idle": { type: "string" },
-    "mcp-hold": { type: "string" }
+    "mcp-hold": { type: "string" },
+    runtime: { type: "boolean", default: false },
+    "runtime-node-url": { type: "string" },
+    "runtime-node-sha256": { type: "string" },
+    "runtime-registry": { type: "string" },
+    "runtime-poll": { type: "string" }
   },
   allowPositionals: true
 });
@@ -1276,18 +1593,33 @@ if (!box || !values.state || !values.logs || positionals.length === 0 || !(silen
 `);
   process.exit(64);
 }
+if (values.runtime && positionals[0] !== ADAPTER_COMMAND) {
+  process.stderr.write(`with --runtime the adapter argv starts with ${ADAPTER_COMMAND}
+`);
+  process.exit(64);
+}
 var state = values.state;
 var waits = waitsFrom(values["rehome-waits"]);
 var ds9 = values.ds9 ?? "ds9";
-var adapterArgv = positionals;
+var adapterWords = positionals;
 var terminal = process.env.MOZAIC_STREAM ?? process.env.MOZAIC_TERMINAL;
-var key = terminal ? createHash("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
+var key = terminal ? createHash2("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
 var gen = randomBytes(8).toString("hex");
 var log = new Log(join2(values.logs, `${key}.log`));
 var here = dirname2(fileURLToPath(import.meta.url));
 var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync2(join2(here, name), "utf8")]));
-var hash = createHash("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
+var hash = createHash2("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
 var link = sandboxLink(hash);
+var runtimeFiles = values.runtime ? {
+  packageJson: readFileSync2(join2(here, "runtime", "package.json"), "utf8"),
+  lockfile: readFileSync2(join2(here, "runtime", "package-lock.json"), "utf8")
+} : null;
+var runtimeHash = runtimeFiles ? pinsHash(runtimeFiles) : "";
+var runtimeSource = {
+  nodeUrl: values["runtime-node-url"],
+  nodeSha256: values["runtime-node-sha256"],
+  registry: values["runtime-registry"]
+};
 var ring = new Ring;
 var sideNow = null;
 var reach = new Reach(link, key, {
@@ -1631,6 +1963,8 @@ function giveUp(reason) {
     return;
   }
   log.write(`giving up: ${reason}`);
+  for (const id of waiting)
+    toMozaic(errorReply(JSON.parse(id), reason));
   process.stderr.write(`${reason}
 `);
   end(75);
@@ -1737,12 +2071,45 @@ async function sideOf() {
   const listed = await run(ds9, ["ls", "--json"]);
   return listedSide(listed.stdout, box);
 }
+function installing(side) {
+  if (!runtimeFiles)
+    return null;
+  return {
+    box,
+    side,
+    sbx: values.sbx ?? "sbx",
+    ds9,
+    hash: runtimeHash,
+    files: runtimeFiles,
+    source: runtimeSource,
+    poll: Number(values["runtime-poll"]) > 0 ? Number(values["runtime-poll"]) : RUNTIME_POLL,
+    ending: () => ending,
+    say: (preparing) => writeStatus(state, box, preparing),
+    log: (text) => log.write(text)
+  };
+}
+async function adapterFor(side) {
+  const install = installing(side);
+  if (!install)
+    return adapterWords;
+  const ready = await ensureRuntime(install);
+  if ("retry" in ready)
+    return ready.retry;
+  if ("blocked" in ready)
+    throw new Blocked(ready.blocked);
+  return adapterArgv(ready.dir, adapterWords.slice(1));
+}
 async function startHolder(side) {
   const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash);
   const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script);
   if (prepared.code !== 0)
     return `couldn't put the link files in ${box} (exit ${prepared.code})`;
-  const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapterArgv];
+  const adapter = await adapterFor(side);
+  if (ending)
+    return "ending";
+  if (typeof adapter === "string")
+    return adapter;
+  const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapter];
   const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder]);
   if (started.code !== 0)
     return `couldn't start Claude's holder in ${box} (exit ${started.code})`;
@@ -1784,7 +2151,16 @@ async function needHolder(side, stopped) {
       return failed(`ds9 couldn't start ${box} (exit ${started.code})`);
     log.write(`started ${box}`);
   }
-  const why = await startHolder(side);
+  let why;
+  try {
+    why = await startHolder(side);
+  } catch (error) {
+    if (!(error instanceof Blocked))
+      throw error;
+    if (ending)
+      return;
+    return giveUp(error.message);
+  }
   if (ending)
     return;
   if (why)
@@ -1886,6 +2262,8 @@ function end(code) {
   if (ending)
     return;
   ending = true;
+  if (runtimeFiles)
+    writeStatus(state, box, null);
   clearTimeout(retry);
   liveness?.stop();
   dropCalls();

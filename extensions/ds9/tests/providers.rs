@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use mozaic_agent::{
     CurrentSession, Prompt, PromptReply, Prompted, Provider, ProviderChanged, ProviderReady,
-    SessionFailed, SessionStarted, StreamProvider, TurnFinished,
+    ProviderState, ProviderStatuses, SessionFailed, SessionStarted, StreamProvider, TurnFinished,
 };
 use mozaic_ds9::{
     InUse, SandboxFailed, SandboxLeft, SandboxUsed, SandboxesListed, UseSandbox, UseSandboxReply,
@@ -264,4 +264,98 @@ fn a_terminal_whose_sandbox_session_failed_no_longer_counts_as_using_it() {
     rig.wait_for::<SandboxFailed>(DS9, |failed| failed.terminal == IN_SANDBOX);
     rig.wait_for::<SandboxLeft>(DS9, |left| left.terminal == IN_SANDBOX);
     assert!(rig.query(DS9, &InUse {}).is_empty());
+}
+
+const INSTALLING: &str = "Installing Node and Claude's adapter in ds9-api-k3x9q";
+
+fn state_of(rig: &Rig) -> (ProviderState, Option<String>) {
+    rig.query(AGENT, &ProviderStatuses {})
+        .into_iter()
+        .find(|status| status.provider == format!("ds9/{BOX}"))
+        .map(|status| (status.state, status.detail))
+        .expect("a status")
+}
+
+fn preparing(rig: &Rig, data: &Path) {
+    let file = data.join(format!("boxes/{BOX}.status"));
+    std::fs::write(&file, format!(r#"{{"preparing":"{INSTALLING}"}}"#)).unwrap();
+    rig.wait_for::<ProviderChanged>(AGENT, |changed| {
+        changed.status.provider == format!("ds9/{BOX}")
+            && changed.status.state == ProviderState::Preparing
+            && changed.status.detail.as_deref() == Some(INSTALLING)
+    });
+}
+
+fn wait_ready(rig: &Rig) {
+    let mut waited = 0;
+    while state_of(rig) != (ProviderState::Ready, None) {
+        assert!(waited < 100, "still {:?}", state_of(rig));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        waited += 1;
+    }
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn the_carriers_status_file_says_preparing_with_its_line_and_then_ready() {
+    let rig = started();
+    assert_eq!(
+        rig.request(IN_SANDBOX, &UseSandbox { name: BOX.into() }),
+        UseSandboxReply::Ok { value: () }
+    );
+    prompt(&rig, IN_SANDBOX);
+    let probe = rig.spawned();
+    probe.send_line("/opt/homebrew/bin/node");
+    probe.exit(Some(0));
+    let _carrier = rig.spawned();
+    assert_eq!(state_of(&rig), (ProviderState::Ready, None));
+    let data = data(&rig);
+    preparing(&rig, &data);
+    std::fs::remove_file(data.join(format!("boxes/{BOX}.status"))).unwrap();
+    wait_ready(&rig);
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn a_failed_start_clears_a_preparing_line_its_killed_carrier_left_behind() {
+    let rig = started();
+    assert_eq!(
+        rig.request(IN_SANDBOX, &UseSandbox { name: BOX.into() }),
+        UseSandboxReply::Ok { value: () }
+    );
+    prompt(&rig, IN_SANDBOX);
+    let probe = rig.spawned();
+    probe.send_line("/opt/homebrew/bin/node");
+    probe.exit(Some(0));
+    let _carrier = rig.spawned();
+    let data = data(&rig);
+    rig.log(
+        IN_SANDBOX,
+        &SessionStarted {
+            provider: format!("ds9/{BOX}"),
+            session_id: "s1".into(),
+            cwd: "/home/agent/workspace".into(),
+            agent_version: format!("in {BOX}"),
+            adapter_version: None,
+            mode: None,
+            modes: Vec::new(),
+            steering: false,
+            options: Vec::new(),
+            place: None,
+        },
+    );
+    rig.wait_for::<SandboxUsed>(DS9, |used| used.terminal == IN_SANDBOX);
+    preparing(&rig, &data);
+    rig.log(
+        IN_SANDBOX,
+        &SessionFailed {
+            provider: format!("ds9/{BOX}"),
+            fallback: false,
+            reason: "ds9-api-k3x9q didn't start a session within 30 s".into(),
+            name: None,
+        },
+    );
+    rig.wait_for::<SandboxLeft>(DS9, |left| left.terminal == IN_SANDBOX);
+    wait_ready(&rig);
+    assert!(!data.join(format!("boxes/{BOX}.status")).exists());
 }

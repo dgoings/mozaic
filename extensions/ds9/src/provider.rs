@@ -41,6 +41,7 @@ pub fn args(sandbox: &str, folders: &Folders, settings: &Settings) -> Vec<String
         &settings.reads_without_asking.join(","),
         "--acts",
         acts,
+        "--runtime",
         "--",
         ADAPTER,
     ]
@@ -129,6 +130,7 @@ mod tests {
                 "catalog_installed,catalog_about",
                 "--acts",
                 "0",
+                "--runtime",
                 "--",
                 "claude-agent-acp",
             ]
@@ -191,7 +193,16 @@ mod tests {
         assert_eq!(
             flags,
             [
-                "--box", "--state", "--logs", "--sbx", "--ds9", "--idle", "--reads", "--acts", "--"
+                "--box",
+                "--state",
+                "--logs",
+                "--sbx",
+                "--ds9",
+                "--idle",
+                "--reads",
+                "--acts",
+                "--runtime",
+                "--"
             ]
         );
         assert!(ready.args.iter().all(|arg| !arg.contains('=')));
