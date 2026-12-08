@@ -101,6 +101,7 @@ function Divider({ segment, split, shown, dragging, holder, gap, onPreview, onCo
       node.removeEventListener("pointermove", move)
       node.removeEventListener("pointerup", up)
       node.removeEventListener("pointercancel", cancel)
+      node.removeEventListener("lostpointercapture", cancel)
       window.removeEventListener("keydown", dropped, true)
       if (node.hasPointerCapture(pointer)) node.releasePointerCapture(pointer)
       stop.current = undefined
@@ -119,6 +120,7 @@ function Divider({ segment, split, shown, dragging, holder, gap, onPreview, onCo
     node.addEventListener("pointermove", move)
     node.addEventListener("pointerup", up)
     node.addEventListener("pointercancel", cancel)
+    node.addEventListener("lostpointercapture", cancel)
     window.addEventListener("keydown", dropped, true)
   }
 
