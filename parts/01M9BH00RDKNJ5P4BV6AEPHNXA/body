@@ -1,0 +1,1 @@
+`accept` is sent as {"_tag":"addTodo","value":"..."} or {"_tag":"tellAgent","value":"..."}; the MCP input schema shows `accept` with no properties, so an agent learns the shape only from the doc comment, which now says `add-todo` and `tell-agent`. Worth a schema fix in the MCP bridge (CLI, not covered by the daemon rule).
