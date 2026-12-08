@@ -39,7 +39,7 @@ describe("frames", () => {
     expect(parsed(encoded({ ch: "hello", role: "carrier", key: "k", gen: "g", from: 0 }))).toMatchObject({
       role: "carrier",
     })
-    expect(parsed(encoded({ ch: "hello", gen: "g", got: 2, first: 0 }))).toMatchObject({ got: 2 })
+    expect(parsed(encoded({ ch: "hello", holder: "h", gen: "g", got: 2, first: 0 }))).toMatchObject({ got: 2 })
     expect(parsed('{"v":2,"ch":"hello","role":"carrier","gen":"g","got":2,"first":0}')).toBeNull()
   })
 })

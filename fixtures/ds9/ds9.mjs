@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { rmSync } from "node:fs"
+import { appendFileSync, existsSync, rmSync } from "node:fs"
 import path from "node:path"
 import { boxes, exists, sideDir, sideOf, start, stopped } from "./box.mjs"
 
@@ -22,6 +22,7 @@ if (command === "ls") {
 if (!box || !exists(box, side)) refuse(`No sandbox ${box} on the ${side} side.`)
 
 if (command === "start") {
+  if (existsSync(path.join(sideDir(box, side), "broken"))) refuse(`${box} won't start.`)
   rmSync(path.join(sideDir(box, side), "stopped"), { force: true })
   say({ box, where: side, status: "running" })
   process.exit(0)
@@ -32,6 +33,7 @@ if (command === "exec") {
   if (argv.length === 0) refuse("exec needs a command after --")
   if (!own.includes("--detach")) refuse("the fake ds9 runs only exec --detach")
   const child = start(box, side, argv, { stdio: "ignore", detached: true })
+  if (child.pid) appendFileSync(path.join(sideDir(box, side), "detached"), `${child.pid}\n`)
   child.unref()
   say({ run: `fake-${child.pid}`, box, where: side })
   process.exit(0)

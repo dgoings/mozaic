@@ -61,7 +61,7 @@ var shapes = {
   "mcp-close": { id: "string" }
 };
 var carrierHello = { key: "string", gen: "string", from: "number" };
-var holderHello = { gen: "string", got: "number", first: "number" };
+var holderHello = { holder: "string", gen: "string", got: "number", first: "number" };
 var fits = (value, kind) => {
   if (kind === "string")
     return typeof value === "string";
@@ -264,6 +264,134 @@ var NO_HOLDER = 3;
 var linkIn = (home, hash) => `${home}/.mozaic/ds9/link/${hash}`;
 var sandboxLink = (hash) => linkIn(SANDBOX_HOME, hash);
 
+// packages/ds9-carrier/src/rehome.ts
+var REHOME_WAITS = [5000, 30000, 120000];
+var START_GRACE = 1e4;
+var RESTING_POLL = 2000;
+var CALL_LIMIT = 120000;
+var RESTING = new Set(["moving", "unclear"]);
+var MAX_OPTIONS = 64;
+var MAX_ASKS = 1024;
+var cutTurn = (box) => `${box} stopped while Claude was working. Its files and conversation are kept.`;
+var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var child = (parent, name) => {
+  const found = fields(parent[name]);
+  if (found)
+    return found;
+  const made = {};
+  parent[name] = made;
+  return made;
+};
+var remember = (set, value, cap) => {
+  set.add(value);
+  if (set.size > cap)
+    set.delete(set.values().next().value);
+};
+function waitsFrom(text) {
+  if (!text)
+    return REHOME_WAITS;
+  const waits = text.split(",").map((part) => Number(part) * 1000);
+  return waits.length > 0 && waits.every((wait) => wait >= 0) ? waits : REHOME_WAITS;
+}
+function canResume(initialized) {
+  const caps = fields(fields(initialized.result)?.agentCapabilities);
+  if (fields(caps?.sessionCapabilities)?.resume != null)
+    return "resume";
+  return caps?.loadSession === true ? "load" : null;
+}
+
+class Session {
+  initialize = null;
+  sessionId = null;
+  cwd = SANDBOX_WORKSPACE;
+  #mode = null;
+  #options = new Map;
+  #inits = new Set;
+  #starts = new Map;
+  #asks = new Set;
+  #oldAsks = new Set;
+  fromMozaic(m) {
+    const params = fields(m.params);
+    if (isReply(m)) {
+      this.#asks.delete(idKey(m.id));
+      return;
+    }
+    if (!isRequest(m) || !params)
+      return;
+    const id = idKey(m.id);
+    if (m.method === "initialize") {
+      this.initialize = params;
+      remember(this.#inits, id, MAX_ASKS);
+    }
+    if (m.method === "session/new" || m.method === "session/resume" || m.method === "session/load") {
+      if (typeof params.cwd === "string")
+        this.cwd = params.cwd;
+      const named = typeof params.sessionId === "string" ? params.sessionId : null;
+      this.#starts.set(id, named);
+      if (this.#starts.size > MAX_ASKS)
+        this.#starts.delete(this.#starts.keys().next().value);
+    }
+    if (m.method === "session/set_mode")
+      this.#mode = params;
+    if (m.method === "session/set_config_option" && typeof params.configId === "string") {
+      this.#options.delete(params.configId);
+      this.#options.set(params.configId, params);
+      if (this.#options.size > MAX_OPTIONS)
+        this.#options.delete(this.#options.keys().next().value);
+    }
+  }
+  fromAdapter(m) {
+    if (isRequest(m)) {
+      this.#oldAsks.delete(idKey(m.id));
+      remember(this.#asks, idKey(m.id), MAX_ASKS);
+      return false;
+    }
+    if (!isReply(m))
+      return false;
+    const id = idKey(m.id);
+    if (this.#starts.has(id)) {
+      const named = this.#starts.get(id) ?? null;
+      this.#starts.delete(id);
+      const result = fields(m.result);
+      if (result && typeof result.sessionId === "string")
+        this.sessionId = result.sessionId;
+      else if (result && named)
+        this.sessionId = named;
+    }
+    if (!this.#inits.delete(id))
+      return false;
+    const result = fields(m.result);
+    if (!result)
+      return false;
+    child(child(result, "agentCapabilities"), "sessionCapabilities").close = {};
+    return true;
+  }
+  isOldAsk(m) {
+    return isReply(m) && this.#oldAsks.delete(idKey(m.id));
+  }
+  retire() {
+    for (const id of this.#asks)
+      remember(this.#oldAsks, id, MAX_ASKS);
+    this.#asks = new Set;
+    this.#inits.clear();
+    this.#starts.clear();
+  }
+  resumeCall(how) {
+    if (!this.sessionId)
+      return null;
+    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers: [] } };
+  }
+  replays() {
+    const sessionId = this.sessionId;
+    const calls = [];
+    if (this.#mode)
+      calls.push({ method: "session/set_mode", params: { ...this.#mode, sessionId } });
+    for (const option of this.#options.values())
+      calls.push({ method: "session/set_config_option", params: { ...option, sessionId } });
+    return calls;
+  }
+}
+
 // packages/ds9-carrier/src/ring.ts
 var RING_BYTES = 16 * 1024 * 1024;
 var RING_FRAMES = 50000;
@@ -375,24 +503,34 @@ function run(command, args, input) {
     child.stdin.end(input ?? "");
   });
 }
-function savedSide(state, box) {
+function saved(state, box) {
   try {
-    const saved = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
-    const side = typeof saved === "object" && saved !== null ? saved.side : null;
-    return isSide(side) ? side : null;
+    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
+    return typeof value === "object" && value !== null ? value : null;
   } catch {
     return null;
   }
 }
-function listedSide(listing, box) {
+function savedSide(state, box) {
+  const side = saved(state, box)?.side;
+  return isSide(side) ? side : null;
+}
+function savedState(state, box) {
+  const said = saved(state, box)?.state;
+  return typeof said === "string" ? said : null;
+}
+function listedBox(listing, box) {
   try {
     const listed = JSON.parse(listing);
-    const where = listed.boxes?.find((row) => row.name === box)?.where;
-    return isSide(where) ? where : null;
+    const row = listed.boxes?.find((found) => found.name === box);
+    if (!row || !isSide(row.where))
+      return null;
+    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
   } catch {
     return null;
   }
 }
+var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
 function uploadScript(dir, files, tag) {
   const marker = `MOZAIC_DS9_${tag}_EOF`;
   const writes = Object.entries(files).map(([name, text]) => {
@@ -414,6 +552,9 @@ var ACK_EVERY = 200;
 var WRITE_CAP = 16 * 1024 * 1024;
 var STDERR_TAIL = 4096;
 var LINK_FILES = ["holder.mjs", "attach.mjs"];
+var OWN = "mozaic-ds9-rehome-";
+var CLOSE_WITHIN = 1500;
+var MAX_WAITING = 4096;
 var { values, positionals } = parseArgs({
   options: {
     box: { type: "string" },
@@ -422,7 +563,8 @@ var { values, positionals } = parseArgs({
     sbx: { type: "string", default: "sbx" },
     ds9: { type: "string", default: "ds9" },
     idle: { type: "string", default: "30" },
-    "silent-after": { type: "string" }
+    "silent-after": { type: "string" },
+    "rehome-waits": { type: "string" }
   },
   allowPositionals: true
 });
@@ -434,6 +576,8 @@ if (!box || !values.state || !values.logs || positionals.length === 0 || !(silen
   process.exit(64);
 }
 var state = values.state;
+var waits = waitsFrom(values["rehome-waits"]);
+var ds9 = values.ds9 ?? "ds9";
 var adapterArgv = positionals;
 var terminal = process.env.MOZAIC_TERMINAL;
 var key = terminal ? createHash("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
@@ -446,7 +590,7 @@ var link = sandboxLink(hash);
 var ring = new Ring;
 var prompts = new Set;
 var answeredHere = new Set;
-var child = null;
+var child2 = null;
 var linked = false;
 var liveness = null;
 var received = 0;
@@ -454,6 +598,23 @@ var acked = 0;
 var backoff = FIRST_BACKOFF;
 var retry;
 var ending = false;
+var session = new Session;
+var holderId = null;
+var lostHolder = false;
+var handshaking = false;
+var held = [];
+var heldBytes = 0;
+var loading = false;
+var dropped = 0;
+var calls = new Map;
+var callCount = 0;
+var failures = 0;
+var holderStarted = null;
+var sideNext = null;
+var resting = false;
+var closing = null;
+var lostAt = null;
+var waiting = new Set;
 var lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`;
 var tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`;
 function toMozaic(line) {
@@ -461,7 +622,7 @@ function toMozaic(line) {
 `);
 }
 function write(text) {
-  const to = child;
+  const to = child2;
   if (!to || to.stdin.destroyed)
     return;
   if (to.stdin.writableLength > WRITE_CAP) {
@@ -474,6 +635,15 @@ function write(text) {
 function control(frame) {
   write(encoded(frame));
 }
+function send(text) {
+  const before = ring.dropped;
+  const frame = ring.add((n) => encoded({ ch: "acp", n, line: text }));
+  if (ring.dropped > before)
+    log.write(`dropped ${ring.dropped - before} unsent frames to stay within the buffer`);
+  if (linked)
+    write(frame);
+}
+var heldFull = () => held.length >= RING_FRAMES || heldBytes >= RING_BYTES;
 function sendAck() {
   if (received === acked || !linked)
     return;
@@ -487,6 +657,14 @@ function fromMozaic(line) {
     text = JSON.stringify(m);
   if (m && isRequest(m))
     log.write(`from Mozaic: ${summary(m, text.length)}`);
+  if (m && isRequest(m) && m.method === "session/close") {
+    close(m.id);
+    return;
+  }
+  if (m && session.isOldAsk(m)) {
+    log.write(`dropped Mozaic's ${summary(m, text.length)} to an adapter that's gone`);
+    return;
+  }
   const bytes = Buffer.byteLength(encoded({ ch: "acp", n: ring.next, line: text }));
   if (bytes > MAX_LINE) {
     log.write(`refused a message of ${bytes} bytes, over the 8 MB limit`);
@@ -494,20 +672,28 @@ function fromMozaic(line) {
       toMozaic(errorReply(m.id, `That message is too large to send to ${box}.`));
     return;
   }
+  if (m)
+    session.fromMozaic(m);
   if (m && isRequest(m) && m.method === "session/prompt") {
-    if (!linked && ring.full()) {
+    if (handshaking ? heldFull() : !linked && ring.full()) {
       log.write(`refused a prompt: the link is down and ${ring.size} frames wait`);
       toMozaic(errorReply(m.id, tooFull));
       return;
     }
     prompts.add(idKey(m.id));
   }
-  const before = ring.dropped;
-  const frame = ring.add((n) => encoded({ ch: "acp", n, line: text }));
-  if (ring.dropped > before)
-    log.write(`dropped ${ring.dropped - before} unsent frames to stay within the buffer`);
-  if (linked)
-    write(frame);
+  if (m && isRequest(m))
+    remember(waiting, idKey(m.id), MAX_WAITING);
+  if (!handshaking) {
+    send(text);
+    return;
+  }
+  if (heldFull()) {
+    log.write(`dropped ${summary(m, text.length)}: the buffer is full while the conversation resumes`);
+    return;
+  }
+  held.push(text);
+  heldBytes += Buffer.byteLength(text);
 }
 function fromHolderAcp(seq, line) {
   if (seq === undefined || seq < received)
@@ -522,30 +708,193 @@ function fromHolderAcp(seq, line) {
   const m = message(line);
   if (m && isReply(m)) {
     const id = idKey(m.id);
+    const call = calls.get(id);
+    if (call) {
+      calls.delete(id);
+      call.done(m);
+      return;
+    }
+    waiting.delete(id);
     if (answeredHere.delete(id)) {
       log.write(`dropped the adapter's late ${summary(m, line.length)}`);
       return;
     }
     prompts.delete(id);
   }
+  if (loading && m?.method === "session/update") {
+    dropped += 1;
+    return;
+  }
+  const text = m && session.fromAdapter(m) ? JSON.stringify(m) : line;
   if (m && (isRequest(m) || isReply(m)))
-    log.write(`to Mozaic: ${summary(m, line.length)}`);
-  toMozaic(line);
+    log.write(`to Mozaic: ${summary(m, text.length)}`);
+  toMozaic(text);
 }
-function failPrompts() {
+function failPrompts(why = lost, after = "a gap") {
   for (const id of prompts) {
-    toMozaic(errorReply(JSON.parse(id), lost));
+    toMozaic(errorReply(JSON.parse(id), why));
     answeredHere.add(id);
+    waiting.delete(id);
   }
   if (prompts.size > 0)
-    log.write(`answered ${prompts.size} prompt(s) with an error after a gap`);
+    log.write(`answered ${prompts.size} prompt(s) with an error after ${after}`);
   prompts.clear();
+}
+function noteHolderLost() {
+  if (holderId === null || lostHolder)
+    return;
+  lostHolder = true;
+  lostAt = ring.next;
+  log.write(`the holder in ${box} is gone`);
+  failPrompts(cutTurn(box), "losing the holder");
+}
+function call(method, params) {
+  callCount += 1;
+  const id = `${OWN}${callCount}`;
+  const key = idKey(id);
+  return new Promise((done, fail) => {
+    const limit = setTimeout(() => {
+      calls.delete(key);
+      fail(new Error(`its agent didn't answer ${method}`));
+    }, CALL_LIMIT);
+    const settle = (then) => (value) => {
+      clearTimeout(limit);
+      then(value);
+    };
+    calls.set(key, { done: settle(done), fail: settle(fail) });
+    const text = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+    log.write(`rehoming: ${summary(message(text), text.length)}`);
+    send(text);
+  });
+}
+function dropCalls() {
+  const pending = [...calls.values()];
+  calls.clear();
+  for (const pendingCall of pending)
+    pendingCall.fail(new Error("replaced"));
+}
+function stillQueued() {
+  const lines = [];
+  const since = lostAt ?? ring.next;
+  for (const text of ring.from(ring.first).frames) {
+    const frame = parsed(text);
+    if (frame?.ch !== "acp")
+      continue;
+    const m = message(frame.line);
+    const before = (frame.n ?? 0) < since;
+    if (before && !(m && isRequest(m) && waiting.has(idKey(m.id))))
+      continue;
+    if (m && isRequest(m) && typeof m.id === "string" && m.id.startsWith(OWN))
+      continue;
+    if (m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)))
+      continue;
+    if (m && session.isOldAsk(m))
+      continue;
+    lines.push(frame.line);
+  }
+  return lines;
+}
+function rehomed(token) {
+  log.write(`a new holder in ${box}; resuming the conversation`);
+  received = 0;
+  acked = 0;
+  if (!lostHolder)
+    failPrompts(cutTurn(box), "losing the holder");
+  lostHolder = false;
+  session.retire();
+  answeredHere.clear();
+  dropCalls();
+  held = [...stillQueued(), ...held];
+  lostAt = null;
+  heldBytes = held.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+  ring.clear();
+  handshaking = true;
+  handshake(token);
+}
+async function handshake(token) {
+  try {
+    if (session.initialize) {
+      const initialized = await call("initialize", session.initialize);
+      if (initialized.error !== undefined)
+        throw new Error("its agent didn't start");
+      if (session.sessionId)
+        await resume(initialized);
+    }
+    if (holderId !== token || ending)
+      return;
+    handshaking = false;
+    const lines = held;
+    held = [];
+    heldBytes = 0;
+    log.write(`resumed the conversation; sending ${lines.length} waiting message(s)`);
+    for (const text of lines)
+      send(text);
+  } catch (error) {
+    if (holderId !== token || ending)
+      return;
+    loading = false;
+    giveUp(`Couldn't continue the conversation in ${box}: ${error.message}.`);
+  }
+}
+async function resume(initialized) {
+  const how = canResume(initialized);
+  const resuming = how ? session.resumeCall(how) : null;
+  if (!how || !resuming)
+    throw new Error("its agent can't resume a conversation");
+  loading = how === "load";
+  dropped = 0;
+  const resumed = await call(resuming.method, resuming.params);
+  loading = false;
+  if (how === "load")
+    log.write(`dropped ${dropped} replayed update(s) while loading`);
+  if (resumed.error !== undefined)
+    throw new Error(`its agent couldn't ${how} the conversation`);
+  for (const replay of session.replays()) {
+    const answered = await call(replay.method, replay.params);
+    if (answered.error !== undefined)
+      log.write(`${replay.method} didn't take after rehoming`);
+  }
+}
+function giveUp(reason) {
+  log.write(`giving up: ${reason}`);
+  process.stderr.write(`${reason}
+`);
+  end(75);
+}
+function close(id) {
+  if (ending || closing)
+    return;
+  log.write("Mozaic closed the session; stopping the holder");
+  let done = false;
+  const finish = () => {
+    if (done)
+      return;
+    done = true;
+    toMozaic(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+    end(0);
+  };
+  if (!linked) {
+    finish();
+    return;
+  }
+  closing = finish;
+  setTimeout(finish, CLOSE_WITHIN);
+  control({ ch: "stop" });
 }
 function fromHolder(frame) {
   liveness?.heard();
   if (frame.ch === "hello" && frame.role === undefined) {
+    const fresh = holderId !== null && frame.holder !== holderId;
+    holderId = frame.holder;
     linked = true;
     backoff = FIRST_BACKOFF;
+    failures = 0;
+    holderStarted = null;
+    sideNext = null;
+    if (fresh) {
+      rehomed(frame.holder);
+      return;
+    }
     ring.ack(frame.got);
     const replay = ring.from(frame.got);
     if (replay.gap)
@@ -571,6 +920,10 @@ function fromHolder(frame) {
     ring.ack(frame.got);
     return;
   }
+  if (frame.ch === "stopped") {
+    closing?.();
+    return;
+  }
   if (frame.ch === "exit") {
     if (frame.seq !== undefined && frame.seq >= received)
       received = frame.seq + 1;
@@ -580,7 +933,7 @@ function fromHolder(frame) {
   }
 }
 function replace(why) {
-  const old = child;
+  const old = child2;
   if (!old)
     return;
   log.write(`replacing the link: ${why}`);
@@ -588,45 +941,91 @@ function replace(why) {
   setTimeout(() => old.kill("SIGKILL"), 3000).unref();
 }
 async function sideOf() {
+  if (sideNext)
+    return sideNext;
   const saved = savedSide(state, box);
   if (saved)
     return saved;
-  const listed = await run(values.ds9 ?? "ds9", ["ls", "--json"]);
+  const listed = await run(ds9, ["ls", "--json"]);
   return listedSide(listed.stdout, box);
 }
 async function startHolder(side) {
   const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash);
   const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script);
-  if (prepared.code !== 0) {
-    log.write(`couldn't put the link files in ${box}: exit ${prepared.code}`);
-    return;
-  }
+  if (prepared.code !== 0)
+    return `couldn't put the link files in ${box} (exit ${prepared.code})`;
   const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapterArgv];
-  const started = await run(values.ds9 ?? "ds9", ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder]);
-  log.write(started.code === 0 ? `started a holder in ${box}` : `couldn't start a holder in ${box}: exit ${started.code}`);
+  const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder]);
+  if (started.code !== 0)
+    return `couldn't start Claude's holder in ${box} (exit ${started.code})`;
+  log.write(`started a holder in ${box}`);
+  return null;
 }
 function again() {
-  if (ending)
+  if (ending || closing)
     return;
   clearTimeout(retry);
   retry = setTimeout(() => void connect(), backoff);
   backoff = Math.min(backoff * 2, LAST_BACKOFF);
 }
-async function connect() {
-  if (ending || child)
+function failed(reason) {
+  if (ending)
     return;
+  failures += 1;
+  log.write(`a rehome failed (${failures} of ${waits.length + 1}): ${reason}`);
+  if (failures > waits.length) {
+    giveUp(`Lost ${box} and couldn't bring it back: ${reason}.`);
+    return;
+  }
+  clearTimeout(retry);
+  retry = setTimeout(() => void connect(), waits[failures - 1]);
+}
+async function needHolder(side, stopped) {
+  noteHolderLost();
+  if (holderStarted !== null) {
+    if (!stopped && Date.now() - holderStarted < START_GRACE)
+      return again();
+    holderStarted = null;
+    return failed(`the holder started in ${box} never answered`);
+  }
+  if (stopped) {
+    const started = await run(ds9, ["start", box, sideFlag(side)]);
+    if (ending)
+      return;
+    if (started.code !== 0)
+      return failed(`ds9 couldn't start ${box} (exit ${started.code})`);
+    log.write(`started ${box}`);
+  }
+  const why = await startHolder(side);
+  if (ending)
+    return;
+  if (why)
+    return failed(why);
+  holderStarted = Date.now();
+  again();
+}
+async function connect() {
+  if (ending || closing || child2)
+    return;
+  if (RESTING.has(savedState(state, box) ?? "")) {
+    if (!resting)
+      log.write(`${box} is moving or unclear; waiting`);
+    resting = true;
+    clearTimeout(retry);
+    retry = setTimeout(() => void connect(), RESTING_POLL);
+    return;
+  }
+  resting = false;
   const side = await sideOf();
   if (ending)
     return;
-  if (!side) {
-    log.write(`can't tell where ${box} is`);
-    return again();
-  }
+  if (!side)
+    return failed(`can't tell where ${box} is`);
   const attach = spawn2(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
     env: outside(),
     stdio: ["pipe", "pipe", "pipe"]
   });
-  child = attach;
+  child2 = attach;
   linked = false;
   let errors = "";
   attach.stdin.on("error", () => {});
@@ -635,7 +1034,7 @@ async function connect() {
   });
   eachLine(attach.stdout, MAX_LINE, {
     line: (line) => {
-      if (child !== attach)
+      if (child2 !== attach)
         return;
       const frame = parsed(line, (why) => log.write(why));
       if (frame)
@@ -667,17 +1066,31 @@ async function connect() {
   attach.on("close", closed);
 }
 async function lostLink(attach, code, errors, side) {
-  if (child !== attach)
+  if (child2 !== attach)
     return;
   const wasLinked = linked;
-  child = null;
+  child2 = null;
   linked = false;
   liveness?.stop();
-  if (ending)
+  if (ending || closing)
     return;
   log.write(`the link to ${box} closed (exit ${code})${wasLinked ? "" : " before a holder answered"}`);
-  if (!wasLinked && (code === NO_HOLDER || /Cannot find module/.test(errors)))
-    await startHolder(side);
+  if (wasLinked)
+    return again();
+  if (code === NO_HOLDER || /Cannot find module/.test(errors))
+    return needHolder(side, false);
+  const row = listedBox((await run(ds9, ["ls", "--json"])).stdout, box);
+  if (ending || closing)
+    return;
+  if (!row)
+    return failed(`ds9 doesn't list ${box}`);
+  if (row.where !== side) {
+    log.write(`${box} is on the ${row.where} side now`);
+    sideNext = row.where;
+    return again();
+  }
+  if (row.status === "stopped")
+    return needHolder(side, true);
   again();
 }
 function end(code) {
@@ -686,7 +1099,8 @@ function end(code) {
   ending = true;
   clearTimeout(retry);
   liveness?.stop();
-  const last = child;
+  dropCalls();
+  const last = child2;
   log.write(`exiting ${code}`);
   setTimeout(() => {
     last?.kill("SIGTERM");
@@ -700,6 +1114,6 @@ eachLine(process.stdin, MAX_LINE, {
 });
 process.on("SIGTERM", () => end(0));
 process.on("SIGINT", () => end(0));
-process.on("exit", () => child?.kill("SIGTERM"));
+process.on("exit", () => child2?.kill("SIGTERM"));
 log.write(`starting for ${box}, link ${hash}, generation ${gen}`);
 connect();

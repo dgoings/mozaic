@@ -49,25 +49,39 @@ export function run(command: string, args: string[], input?: string): Promise<Ra
   })
 }
 
-export function savedSide(state: string, box: string): Side | null {
+function saved(state: string, box: string): Record<string, unknown> | null {
   try {
-    const saved: unknown = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"))
-    const side = typeof saved === "object" && saved !== null ? (saved as { side?: unknown }).side : null
-    return isSide(side) ? side : null
+    const value: unknown = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"))
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null
   } catch {
     return null
   }
 }
 
-export function listedSide(listing: string, box: string): Side | null {
+export function savedSide(state: string, box: string): Side | null {
+  const side = saved(state, box)?.side
+  return isSide(side) ? side : null
+}
+
+export function savedState(state: string, box: string): string | null {
+  const said = saved(state, box)?.state
+  return typeof said === "string" ? said : null
+}
+
+export type Listed = { where: Side; status: string }
+
+export function listedBox(listing: string, box: string): Listed | null {
   try {
-    const listed = JSON.parse(listing) as { boxes?: { name?: unknown; where?: unknown }[] }
-    const where = listed.boxes?.find((row) => row.name === box)?.where
-    return isSide(where) ? where : null
+    const listed = JSON.parse(listing) as { boxes?: { name?: unknown; where?: unknown; status?: unknown }[] }
+    const row = listed.boxes?.find((found) => found.name === box)
+    if (!row || !isSide(row.where)) return null
+    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" }
   } catch {
     return null
   }
 }
+
+export const listedSide = (listing: string, box: string): Side | null => listedBox(listing, box)?.where ?? null
 
 export function uploadScript(dir: string, files: Record<string, string>, tag: string): string {
   const marker = `MOZAIC_DS9_${tag}_EOF`

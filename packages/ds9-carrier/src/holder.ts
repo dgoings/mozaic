@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { connect, createServer, type Socket } from "node:net"
 import { homedir } from "node:os"
@@ -33,6 +34,7 @@ const sessions = sessionsIn(home)
 const socketPath = socketName(key)
 const log = new Log(holderLogIn(home, key))
 const ring = new Ring()
+const instance = randomBytes(8).toString("hex")
 
 let got = 0
 let gen: string | null = null
@@ -143,7 +145,7 @@ async function attach(socket: Socket, hello: CarrierHello): Promise<void> {
     `a carrier attached from ${hello.from}; replaying ${replay.frames.length}${replay.gap ? ", after a gap" : ""}`,
   )
   greeted = socket
-  send(socket, encoded({ ch: "hello", gen, got, first: replay.first }))
+  send(socket, encoded({ ch: "hello", holder: instance, gen, got, first: replay.first }))
   if (replay.gap) send(socket, encoded({ ch: "gap", first: replay.first }))
   for (const text of replay.frames) send(socket, text)
   liveness?.stop()

@@ -1,5 +1,6 @@
 // packages/ds9-carrier/src/holder.ts
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync as mkdirSync2, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
@@ -44,7 +45,7 @@ var shapes = {
   "mcp-close": { id: "string" }
 };
 var carrierHello = { key: "string", gen: "string", from: "number" };
-var holderHello = { gen: "string", got: "number", first: "number" };
+var holderHello = { holder: "string", gen: "string", got: "number", first: "number" };
 var fits = (value, kind) => {
   if (kind === "string")
     return typeof value === "string";
@@ -341,6 +342,7 @@ var sessions = sessionsIn(home);
 var socketPath = socketName(key);
 var log = new Log(holderLogIn(home, key));
 var ring = new Ring;
+var instance = randomBytes(8).toString("hex");
 var got = 0;
 var gen = null;
 var carrier = null;
@@ -450,7 +452,7 @@ async function attach(socket, hello) {
   const replay = ring.from(hello.from);
   log.write(`a carrier attached from ${hello.from}; replaying ${replay.frames.length}${replay.gap ? ", after a gap" : ""}`);
   greeted = socket;
-  send(socket, encoded({ ch: "hello", gen, got, first: replay.first }));
+  send(socket, encoded({ ch: "hello", holder: instance, gen, got, first: replay.first }));
   if (replay.gap)
     send(socket, encoded({ ch: "gap", first: replay.first }));
   for (const text of replay.frames)
