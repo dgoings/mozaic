@@ -1,0 +1,1 @@
+Reading /var/db/timezone/zoneinfo/... from the reactor fails with PermissionDenied because that path is an absolute symlink; the versioned folder under /var/db/timezone/tz works.
