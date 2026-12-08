@@ -1,0 +1,1 @@
+Border radius cannot be a variable because cornerCap.test.ts scans every border-radius, so square lamps set border-radius 0 in a separate rule.
