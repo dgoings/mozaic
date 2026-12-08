@@ -380,6 +380,13 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
         view.classList.remove("panning")
         if (!still(by)) look(panned(from, by))
       },
+      {
+        escape: false,
+        cancel: () => {
+          view.classList.remove("panning")
+          store.set(from)
+        },
+      },
     )
   }
 
@@ -451,6 +458,13 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
         const camera = current()
         if (!still(by)) gather(between(toWorld(camera, from), toWorld(camera, to(by))))
       },
+      {
+        escape: false,
+        cancel: () => {
+          view.classList.remove("selecting")
+          setBox(undefined)
+        },
+      },
     )
   }
 
@@ -480,6 +494,15 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
       (by) => setOverrides((current) => new Map([...current, ...shifted(by)])),
       (by) => {
         if (!still(by)) placeAll(laying, id, shifted(by)).catch(failed)
+      },
+      {
+        escape: false,
+        cancel: () =>
+          setOverrides((current) => {
+            const rest = new Map(current)
+            for (const panel of members.keys()) rest.delete(panel)
+            return rest
+          }),
       },
     )
   }
