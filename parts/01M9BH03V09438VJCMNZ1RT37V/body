@@ -1,0 +1,1 @@
+As in C2, Accept on a tell-agent suggestion reaches the agent extension's `prompt` and returns Ok, so Agenda records it; nothing in the harness shows an agent acting on it.
