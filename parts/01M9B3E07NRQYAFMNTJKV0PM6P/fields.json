@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p mozaicd --test daemon workspaces:: -- --include-ignored","load":"3.95","result":"passed","seconds":1.9,"title":"daemon workspace tests","where":"laptop"}}
