@@ -1,0 +1,1 @@
+It is still a real Python server started for the terminal, so the test checks the same thing. It now listens at once and ends by itself instead of running until it is killed.
