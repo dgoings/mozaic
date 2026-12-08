@@ -1,0 +1,1 @@
+drag redrew in about 180 ms; calls logged: update, then update+move, show, refused update with banner
