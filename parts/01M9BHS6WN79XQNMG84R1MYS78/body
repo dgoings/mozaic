@@ -1,0 +1,1 @@
+With a scratch ACP driver: one turn in a throwaway folder, the adapter's process group SIGKILLed while idle, then a new adapter answered session/resume for the same session id with its models, modes and options, a threadStatus idle and the last usage_update (23005 of 258400). Codex keeps the thread under its own home, so A7 can rely on it.
