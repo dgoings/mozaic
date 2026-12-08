@@ -1,0 +1,1 @@
+Each message into a reactor resets fuel to call_fuel (default 100M). Spawned tasks run inside that message, so work between awaits counts against one budget. A sleep(1) between slices gives the next slice a fresh budget.

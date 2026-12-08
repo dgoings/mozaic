@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaic-host/src/loaded.rs:48","crates/mozaic-host/src/reactors.rs:660"],"kind":"codebase","title":"Reactor fuel is 100,000,000 per handled event, and extensions can raise it in their own mozaic.toml"}}
