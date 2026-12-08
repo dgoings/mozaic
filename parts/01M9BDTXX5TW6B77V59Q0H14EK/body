@@ -1,0 +1,1 @@
+The new arrange() path sent set-tabs and set-split but skipped the canvas focus that change() sets when the last tab closes, so the canvas stayed where it was. Fixed in the review commit 3bc4981. A failure of set-tabs skips set-split and resets both optimistic states; a failure of set-split leaves a loose tab or an empty pane, never a lost tab.

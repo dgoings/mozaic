@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/WorkspaceView.tsx"],"title":"Closing the last tab of a shown split did not move the canvas focus"}}
