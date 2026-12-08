@@ -213,3 +213,120 @@ export const returned = (split: TabSplit, active: string | null): TabSplit => {
   const at = active === null ? undefined : placed(split, active)
   return { ...(at === undefined ? split : focused(split, at)), shown: true }
 }
+
+export type Segment = {
+  readonly vertical: boolean
+  readonly at: number
+  readonly start: number
+  readonly end: number
+  readonly before: readonly number[]
+  readonly after: readonly number[]
+}
+
+const SNAPS: ReadonlyMap<number, string> = new Map([
+  [6, "1/4"],
+  [8, "1/3"],
+  [12, "1/2"],
+  [16, "2/3"],
+  [18, "3/4"],
+])
+
+export const snapLabel = (at: number): string | undefined => SNAPS.get(at)
+
+const owners = (split: TabSplit) => {
+  const owned = Array.from({ length: GRID }, () => Array<number | undefined>(GRID).fill(undefined))
+  split.panes.forEach((each, at) => {
+    for (let row = each.row; row < each.row + each.rows; row += 1)
+      for (let column = each.column; column < each.column + each.columns; column += 1) {
+        const line = owned[row]
+        if (line) line[column] = at
+      }
+  })
+  return owned
+}
+
+const lines = (owned: readonly (readonly (number | undefined)[])[], vertical: boolean): Segment[] => {
+  const side = (line: number, along: number) => (vertical ? owned[along]?.[line] : owned[line]?.[along])
+  const found: Segment[] = []
+  for (let at = 1; at < GRID; at += 1) {
+    let run: { start: number; before: Set<number>; after: Set<number> } | undefined
+    const close = (end: number) => {
+      if (run) found.push({ vertical, at, start: run.start, end, before: [...run.before], after: [...run.after] })
+      run = undefined
+    }
+    for (let along = 0; along < GRID; along += 1) {
+      const before = side(at - 1, along)
+      const after = side(at, along)
+      if (before === undefined || after === undefined || before === after) {
+        close(along)
+        continue
+      }
+      run ??= { start: along, before: new Set(), after: new Set() }
+      run.before.add(before)
+      run.after.add(after)
+    }
+    close(GRID)
+  }
+  return found
+}
+
+export const dividers = (split: TabSplit): readonly Segment[] => {
+  const owned = owners(split)
+  return [...lines(owned, true), ...lines(owned, false)]
+}
+
+const startOf = (each: Pane, vertical: boolean) => (vertical ? each.column : each.row)
+const sizeOf = (each: Pane, vertical: boolean) => (vertical ? each.columns : each.rows)
+
+const sides = (split: TabSplit, { before, after }: Segment) => ({
+  before: before.flatMap((at) => split.panes[at] ?? []),
+  after: after.flatMap((at) => split.panes[at] ?? []),
+})
+
+export const reach = (split: TabSplit, segment: Segment) => {
+  const { before, after } = sides(split, segment)
+  const { vertical } = segment
+  return {
+    least: Math.max(...before.map((each) => startOf(each, vertical) + LEAST)),
+    most: Math.min(...after.map((each) => startOf(each, vertical) + sizeOf(each, vertical) - LEAST)),
+  }
+}
+
+const stuck = (cell: number) => {
+  const near = [...SNAPS.keys()].filter((snap) => Math.abs(snap - cell) <= 1)
+  const [first, ...rest] = near
+  if (first === undefined) return cell
+  return rest.reduce((best, snap) => (Math.abs(snap - cell) <= Math.abs(best - cell) ? snap : best), first)
+}
+
+export const dragged = (split: TabSplit, segment: Segment, cell: number, free: boolean): TabSplit => {
+  const { vertical } = segment
+  const { least, most } = reach(split, segment)
+  const whole = Math.round(cell)
+  const target = Math.min(most, Math.max(least, free ? whole : stuck(whole)))
+  if (target === segment.at) return split
+  const moved = (each: Pane, at: number): Pane => {
+    const start = startOf(each, vertical)
+    const size = sizeOf(each, vertical)
+    if (segment.before.includes(at))
+      return vertical ? { ...each, columns: target - start } : { ...each, rows: target - start }
+    if (segment.after.includes(at))
+      return vertical
+        ? { ...each, column: target, columns: start + size - target }
+        : { ...each, row: target, rows: start + size - target }
+    return each
+  }
+  return { ...split, panes: split.panes.map(moved) }
+}
+
+export const middled = (split: TabSplit, segment: Segment): TabSplit => {
+  const { least, most } = reach(split, segment)
+  return dragged(split, segment, (least - LEAST + most + LEAST) / 2, true)
+}
+
+export const lineAt = (split: TabSplit, segment: Segment): number => {
+  const first = split.panes[segment.after[0] ?? 0]
+  return first ? startOf(first, segment.vertical) : segment.at
+}
+
+export const cellAt = (offset: number, size: number, gap: number): number => (offset - gap / 2) / ((size - gap) / GRID)

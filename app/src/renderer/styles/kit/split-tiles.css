@@ -48,3 +48,61 @@
     display: none;
   }
 }
+
+.split-tiles .split-divider {
+  --unit: calc((100% - var(--gap)) / 24);
+  --hit: max(var(--gap), 8px);
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+  outline: none;
+  cursor: row-resize;
+  left: calc(var(--gap) + var(--from) * var(--unit));
+  width: calc((var(--to) - var(--from)) * var(--unit) - var(--gap));
+  top: calc(var(--at) * var(--unit) + var(--gap) / 2 - var(--hit) / 2);
+  height: var(--hit);
+}
+
+.split-tiles .split-divider[data-vertical] {
+  cursor: col-resize;
+  left: calc(var(--at) * var(--unit) + var(--gap) / 2 - var(--hit) / 2);
+  width: var(--hit);
+  top: calc(var(--gap) + var(--from) * var(--unit));
+  height: calc((var(--to) - var(--from)) * var(--unit) - var(--gap));
+}
+
+.split-tiles .split-divider::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.split-tiles .split-divider:not([data-vertical])::after {
+  height: 3px;
+}
+
+.split-tiles .split-divider[data-vertical]::after {
+  width: 3px;
+}
+
+.split-tiles .split-divider:hover::after,
+.split-tiles .split-divider:focus-visible::after,
+.split-tiles .split-divider[data-dragging]::after {
+  background: var(--accent);
+}
+
+.split-tiles .split-label {
+  position: absolute;
+  z-index: 4;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
