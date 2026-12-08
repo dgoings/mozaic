@@ -1,0 +1,1 @@
+Followed mozaic:file's preview setting: a field in the settings record plus a default under [settings] in mozaic.toml; settings.toml values layer over the manifest, so a stored value without the field loads with the default (no files).
