@@ -1,0 +1,1 @@
+MONOSPACE is read from --font-mono once at module load, before applyTheme runs.
