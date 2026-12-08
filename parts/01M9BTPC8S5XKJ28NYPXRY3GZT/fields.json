@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p agent-extension -- --include-ignored","load":"8.01","result":"passed","seconds":15.4,"title":"agent extension tier","where":"laptop"}}
