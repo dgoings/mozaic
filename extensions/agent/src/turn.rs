@@ -269,15 +269,6 @@ const OTHER_FIELD: &str = "_custom";
 
 pub const TERMINAL: &str = mozaic_terminal::PACKAGE;
 
-pub fn chosen(wanted: &str, current: Option<Provider>, offered: Vec<Provider>) -> Option<Provider> {
-    if wanted.is_empty() {
-        return current;
-    }
-    offered
-        .into_iter()
-        .find(|provider| provider.provider == wanted)
-}
-
 pub fn unavailable(wanted: &str, statuses: &[ProviderStatus]) -> Option<String> {
     let mine: Vec<&ProviderStatus> = statuses
         .iter()
@@ -1518,16 +1509,6 @@ mod tests {
             start_mode: None,
             fallback: false,
         }
-    }
-
-    #[test]
-    fn the_provider_setting_picks_one_by_id_and_empty_takes_the_latest() {
-        let both = vec![offered("claude"), offered("codex")];
-        let latest = Some(offered("codex"));
-        let pick = |wanted: &str| chosen(wanted, latest.clone(), both.clone()).map(|p| p.provider);
-        assert_eq!(pick("").as_deref(), Some("codex"));
-        assert_eq!(pick("claude").as_deref(), Some("claude"));
-        assert_eq!(pick("gemini"), None);
     }
 
     #[test]

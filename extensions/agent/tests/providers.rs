@@ -1,0 +1,215 @@
+use std::path::Path;
+
+use mozaic_agent::{
+    ChooseProvider, ChooseProviderReply, CurrentSession, Prompt, PromptReply, Prompted, Provider,
+    ProviderReady, ResumeWanted, ResumeWantedReply, SessionEnded, SessionStarted, StreamProvider,
+    TurnFinished, TurnStarted,
+};
+use mozaic_test::{Line, Player, Rig, Spawned, Transcript};
+use serde_json::json;
+
+const PROVIDERS: &str = "mozaic:agent";
+const FIRST: &str = "terminal:a";
+const SECOND: &str = "terminal:b";
+const CLAUDE: &str = "claude-agent-acp";
+const FIXTURE_B: &str = "fixture-b";
+
+fn transcript(name: &str) -> Transcript {
+    Transcript::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/transcripts/{name}.jsonl")),
+    )
+}
+
+fn started() -> Rig {
+    let rig = Rig::new(&[
+        "extensions/agent",
+        "extensions/terminal",
+        "fixtures/extensions/provider",
+    ]);
+    rig.log(
+        PROVIDERS,
+        &ProviderReady {
+            provider: Provider {
+                provider: "claude".into(),
+                name: "Claude".into(),
+                program: CLAUDE.into(),
+                args: Vec::new(),
+                env: Vec::new(),
+                agent_version: "2.1.308".into(),
+                adapter_version: Some("0.94.0".into()),
+                adapter: None,
+                meta: None,
+                sign_in: None,
+                start_mode: None,
+                fallback: false,
+            },
+        },
+    );
+    rig
+}
+
+fn choose(rig: &Rig, stream: &str, provider: &str) {
+    let reply = rig.request(
+        stream,
+        &ChooseProvider {
+            provider: provider.into(),
+        },
+    );
+    assert_eq!(reply, ChooseProviderReply::Ok { value: () });
+}
+
+fn prompt(rig: &Rig, stream: &str) {
+    let asked = Prompt {
+        text: "What does hello.txt say?".into(),
+        cwd: "/work".into(),
+        attachment: None,
+        excerpts: Vec::new(),
+    };
+    match rig.request(stream, &asked) {
+        PromptReply::Ok { value } => assert_eq!(value, Prompted::Queued),
+        PromptReply::Err { value } => panic!("the prompt was refused: {value}"),
+    }
+}
+
+fn answered(rig: &Rig, stream: &str, program: &str) -> Player {
+    let spawned: Spawned = rig.spawned();
+    assert_eq!(spawned.program, program);
+    let mut player = spawned.play(transcript("read-file"));
+    rig.wait_for::<TurnFinished>(stream, |_| true);
+    player.finished().unwrap();
+    player
+}
+
+fn session_provider(rig: &Rig, stream: &str) -> String {
+    let session = rig.query(stream, &CurrentSession {}).expect("a session");
+    assert_eq!(session.ended, None);
+    session.provider
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn two_terminals_run_their_own_providers_side_by_side() {
+    let rig = started();
+    prompt(&rig, FIRST);
+    let _first = answered(&rig, FIRST, CLAUDE);
+    choose(&rig, SECOND, FIXTURE_B);
+    assert_eq!(rig.query(SECOND, &StreamProvider {}), FIXTURE_B);
+    prompt(&rig, SECOND);
+    let _second = answered(&rig, SECOND, FIXTURE_B);
+    assert_eq!(session_provider(&rig, FIRST), "claude");
+    assert_eq!(session_provider(&rig, SECOND), FIXTURE_B);
+    assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn automatic_keeps_the_first_provider_once_another_is_offered_for_a_terminal_that_chose_it() {
+    let rig = started();
+    choose(&rig, SECOND, FIXTURE_B);
+    prompt(&rig, SECOND);
+    let _second = answered(&rig, SECOND, FIXTURE_B);
+    prompt(&rig, FIRST);
+    let _first = answered(&rig, FIRST, CLAUDE);
+    assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn choosing_another_provider_ends_an_idle_session_so_the_next_prompt_starts_with_it() {
+    let rig = started();
+    prompt(&rig, FIRST);
+    let first = answered(&rig, FIRST, CLAUDE);
+    choose(&rig, FIRST, FIXTURE_B);
+    let ended = rig.wait_for::<SessionEnded>(FIRST, |_| true);
+    assert_eq!(ended.reason, "switched to fixture-b");
+    assert!(first.process().killed());
+    prompt(&rig, FIRST);
+    let _again = answered(&rig, FIRST, FIXTURE_B);
+    assert_eq!(session_provider(&rig, FIRST), FIXTURE_B);
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn choosing_another_provider_mid_turn_is_refused_and_keeps_the_turn() {
+    let rig = started();
+    prompt(&rig, FIRST);
+    let spawned = rig.spawned();
+    let lines = transcript("read-file");
+    let asked = lines
+        .position(
+            |line| matches!(line, Line::Client(message) if message["method"] == "session/prompt"),
+        )
+        .expect("the transcript prompts");
+    let mut player = spawned.play(lines.through(asked + 1));
+    player.finished().unwrap();
+    rig.wait_for::<TurnStarted>(FIRST, |_| true);
+    let reply = rig.request(
+        FIRST,
+        &ChooseProvider {
+            provider: FIXTURE_B.into(),
+        },
+    );
+    assert_eq!(
+        reply,
+        ChooseProviderReply::Err {
+            value: "Stop Claude's turn first".into()
+        }
+    );
+    assert!(!player.process().killed());
+    assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
+}
+
+fn logged_session(rig: &Rig, stream: &str, provider: &str) {
+    rig.log(
+        stream,
+        &SessionStarted {
+            provider: provider.into(),
+            session_id: format!("{stream}-session"),
+            cwd: "/work".into(),
+            agent_version: "1.0.0".into(),
+            adapter_version: None,
+            mode: Some("default".into()),
+            modes: vec!["default".into()],
+            steering: true,
+            options: Vec::new(),
+        },
+    );
+}
+
+fn resumed() -> Transcript {
+    let mut lines = transcript("read-file").through(2);
+    lines.lines.extend([
+        Line::Client(json!({"jsonrpc": "2.0", "id": "r1", "method": "session/resume"})),
+        Line::Agent(json!({"jsonrpc": "2.0", "id": "r1", "result": {
+            "modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Manual"}]},
+            "configOptions": [],
+        }})),
+    ]);
+    lines
+}
+
+fn resume(rig: &Rig, stream: &str, program: &str) {
+    let reply = rig.request(stream, &ResumeWanted {});
+    assert!(matches!(reply, ResumeWantedReply::Ok { .. }));
+    let spawned = rig.spawned();
+    assert_eq!(spawned.program, program);
+    let mut player = spawned.play(resumed());
+    player.finished().unwrap();
+    let sent = player.sent("session/resume");
+    assert_eq!(sent[0]["params"]["sessionId"], format!("{stream}-session"));
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_restart_resumes_each_terminal_with_the_provider_that_started_it() {
+    let rig = started();
+    logged_session(&rig, FIRST, "claude");
+    choose(&rig, FIRST, FIXTURE_B);
+    choose(&rig, SECOND, FIXTURE_B);
+    logged_session(&rig, SECOND, FIXTURE_B);
+    choose(&rig, SECOND, "");
+    resume(&rig, FIRST, CLAUDE);
+    resume(&rig, SECOND, FIXTURE_B);
+    assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
+    assert_eq!(rig.query(SECOND, &StreamProvider {}), FIXTURE_B);
+}

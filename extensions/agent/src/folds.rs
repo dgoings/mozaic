@@ -5,22 +5,23 @@ use std::collections::{HashMap, HashSet};
 use crate::mozaic_agent::{
     Adapter, Answer, AnswerChanged, Ask, AskOption, AskedQuestionReply, AttachedExcerpt,
     AttachedExcerptsReply, AttachedReply, Attachment, AttachmentsSent, BusyReply, CarryOnCancelled,
-    CarryOnDismissed, CarryOnPlanned, CarryOnSent, CarryingOnReply, ClaudeStateReply,
-    ClaudeUsageReply, CommandFinished, CommandStarted, CommandsRunningReply, ContentRef, Cost,
-    CurrentProviderReply, CurrentSessionReply, Excerpt, ExcerptAttached, ExcerptDetached,
-    FieldAttachment, Fold, ItemsReply, LastTurnsReply, LatestSaidReply, LimitRead, LimitReset,
-    ModeChanged, OpenedSeen, OptionsChanged, PanelOpened, Part, PermissionAnswered,
-    PermissionAsked, PlanReply, PlanUpdated, Prompt, PromptQueued, PromptsReply, Provider,
-    ProviderChanged, ProviderReady, ProviderState, ProviderStatus, ProviderStatusesReply,
-    ProviderWanted, ProvidersReply, QuestionAnswer, QuestionAnswered, QuestionAsked,
-    QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session, SessionBarReply,
-    SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted, SessionStarted,
-    Steered, Subagent, SubagentBegan, SubagentChanged, SubagentCost, SubagentProgressed,
-    SubagentStarted, SubagentState, SubagentsReply, TextAdded, ThoughtHeard, Tool, ToolCall,
-    ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished, TurnInterrupted, TurnOpened,
-    TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage, UsageChanged, UsageLimitsReply,
-    UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_7_0,
-    v0_8_0, v0_9_0, v0_10_0, v0_11_0,
+    CarryOnDismissed, CarryOnPlanned, CarryOnSent, CarryingOnReply, ChosenProviderReply,
+    ClaudeStateReply, ClaudeUsageReply, CommandFinished, CommandStarted, CommandsRunningReply,
+    ContentRef, Cost, CurrentProviderReply, CurrentSessionReply, DefaultProvider, Excerpt,
+    ExcerptAttached, ExcerptDetached, FieldAttachment, Fold, ItemsReply, LastTurnsReply,
+    LatestSaidReply, LimitRead, LimitReset, ModeChanged, OpenedSeen, OptionsChanged, PanelOpened,
+    Part, PermissionAnswered, PermissionAsked, PlanReply, PlanUpdated, Prompt, PromptQueued,
+    PromptsReply, Provider, ProviderChanged, ProviderChosen, ProviderReady, ProviderState,
+    ProviderStatus, ProviderStatusesReply, ProviderWanted, ProvidersReply, QuestionAnswer,
+    QuestionAnswered, QuestionAsked, QueuedPromptsReply, RunStepsReply, RunningReply, Said,
+    SaidAtReply, Session, SessionBarReply, SessionEnded, SessionFailed, SessionLost, SessionMeta,
+    SessionRestarted, SessionStarted, Steered, StreamProviderReply, Subagent, SubagentBegan,
+    SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted, SubagentState,
+    SubagentsReply, TextAdded, ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply,
+    ToolUpdated, Turn, TurnFinished, TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted,
+    TurnStatus, Upcasters, Usage, UsageChanged, UsageLimitsReply, UsageStatusReply, Variable,
+    WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0,
+    v0_11_0,
 };
 use mozaic_wit_json::{Event, U64};
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,10 @@ pub struct Agent {
     opened: Opened,
     #[serde(default)]
     restarts: Restarts,
+    #[serde(default)]
+    chosen: String,
+    #[serde(default)]
+    default: String,
     changed: stream::Changed,
 }
 
@@ -309,6 +314,16 @@ impl Fold for Agent {
         self.statuses
             .retain(|each| each.provider != status.provider);
         self.statuses.push(status);
+        Ok(())
+    }
+
+    fn provider_chosen(&mut self, event: Event<ProviderChosen>) -> Result<(), String> {
+        self.chosen = event.payload.provider;
+        Ok(())
+    }
+
+    fn default_provider(&mut self, event: Event<DefaultProvider>) -> Result<(), String> {
+        self.default = event.payload.provider;
         Ok(())
     }
 
@@ -855,6 +870,20 @@ impl Fold for Agent {
 
     fn provider_statuses(&self) -> ProviderStatusesReply {
         self.statuses.clone()
+    }
+
+    fn stream_provider(&self) -> StreamProviderReply {
+        let open = self
+            .session
+            .as_ref()
+            .filter(|session| session.ended.is_none())
+            .map(|session| &session.provider);
+        let chosen = Some(&self.chosen).filter(|chosen| !chosen.is_empty());
+        open.or(chosen).unwrap_or(&self.default).clone()
+    }
+
+    fn chosen_provider(&self) -> ChosenProviderReply {
+        self.chosen.clone()
     }
 
     fn current_session(&self) -> CurrentSessionReply {
@@ -2277,6 +2306,35 @@ mod tests {
             provider["env"],
             json!([{"name": "CLAUDE_CODE_EXECUTABLE", "value": "/bin/claude"}])
         );
+    }
+
+    fn stream_provider(folded: &Folded<Agent>) -> Value {
+        folded.ask("stream-provider", json!({}))
+    }
+
+    #[test]
+    fn a_terminals_provider_is_its_choice_else_the_default_and_empty_for_automatic() {
+        let mut folded = folded();
+        assert_eq!(stream_provider(&folded), json!(""));
+        folded.fold("default-provider", json!({"provider": "claude"}));
+        assert_eq!(stream_provider(&folded), json!("claude"));
+        folded.fold("provider-chosen", json!({"provider": "fixture-b"}));
+        assert_eq!(stream_provider(&folded), json!("fixture-b"));
+        assert_eq!(folded.ask("chosen-provider", json!({})), json!("fixture-b"));
+        folded.fold("provider-chosen", json!({"provider": ""}));
+        assert_eq!(stream_provider(&folded), json!("claude"));
+        folded.fold("default-provider", json!({"provider": ""}));
+        assert_eq!(stream_provider(&folded), json!(""));
+    }
+
+    #[test]
+    fn an_open_session_answers_its_own_provider_until_it_ends() {
+        let mut folded = folded();
+        folded.fold("provider-chosen", json!({"provider": "fixture-b"}));
+        session_started(&mut folded);
+        assert_eq!(stream_provider(&folded), json!("claude"));
+        folded.fold("session-ended", json!({"reason": "switched to Fixture B"}));
+        assert_eq!(stream_provider(&folded), json!("fixture-b"));
     }
 
     #[test]
