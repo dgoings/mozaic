@@ -1,0 +1,1 @@
+The payload carries the flag as {"done":false} or {"done":true} on the pick-list's sent. A window drawn before another todo was ticked could reopen that one when untick is used; the window redraws on each fact.
