@@ -1,0 +1,1 @@
+At confirm the folder is looked at again; if it changed between clone and upload since the form opened, the confirm is refused so nothing uploads unwarned.
