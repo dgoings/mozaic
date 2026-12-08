@@ -1,0 +1,1 @@
+drag() returns a stop function; Panel calls it on unmount so no window listener or guide remains.
