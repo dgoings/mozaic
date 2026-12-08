@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/claude/src/keyed.rs","extensions/codex/src/keyed.rs","crates/mozaicd/src/bin/mozaic/key.rs"],"title":"A key in the Keychain can be read by anything running as you, including an agent's own tool command"}}
