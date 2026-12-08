@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/canvas/wit/canvas.wit:53-61","extensions/canvas/src/folds.rs:92-106","extensions/canvas/src/reactor.rs:100-130","wit/ui.wit:1762-1847","extensions/canvas/mozaic.toml:52-63"],"needs":[],"title":"The canvas keeps a split, so a workspace's panes survive a restart"}}

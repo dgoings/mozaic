@@ -1,0 +1,7 @@
+Tests first: the radius-cap scan and the `applyTheme` set-and-remove test.
+
+Then: `faces`, `corners`, `chrome` on the `mozaic:ui` theme; `--font-frame`, `--font-readout`, `--corner-max` in `base.css`; every radius wrapped in `min(R, var(--corner-max))` except `50%` and `0`; `applyTheme` sets and clears them and `data-chrome`. Regenerate types and goldens (again after rebasing past A3).
+
+Checks: the wit tier, the window tier, `scripts/window` screenshots of Frappé and Latte before and after.
+
+Must not change: how any shipped theme looks.

@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/tabs.ts:40-51","app/src/renderer/WorkspaceView.tsx:440-442"],"needs":["Pick Split in Tile tabs, split a pane right or down, and fill an empty pane"],"title":"Tabs open into and close out of panes, Show alone has Back to split, and Overview leaves the split as it was"}}

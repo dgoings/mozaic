@@ -1,0 +1,5 @@
+Tests first: `dividers` and `dragged` (stick at 6, 8, 12, 16, 18 within one cell, `free` skips it, 3-cell floor).
+
+Then: separators over the gaps modelled on `SidebarEdge`, live preview in local state, a label at snap sizes, ⌥ for free, one `set-split` on release, arrows one cell, double-click to the middle.
+
+Checks: the window tier, `scripts/window` with a screenshot.

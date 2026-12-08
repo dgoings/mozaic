@@ -1,0 +1,7 @@
+Tests first: every file `fonts.css` names exists and each family has its `OFL.txt`.
+
+Then: the woff2 files and licenses under `app/src/renderer/fonts/`, `styles/fonts.css`, `build.ts` copies the folder; check `scripts/package`.
+
+Checks: the window tier, `scripts/window` with fonts not installed.
+
+Must not change: the CSP; the default theme downloads no font.

@@ -1,0 +1,7 @@
+Tests first: `neighbour`; the shortcuts list has `split-right` and `split-down`.
+
+Then: the two new Window menu commands (⌘D, ⇧⌘D if free), `move-<way>` moves focus and `resize-<way>` steps the nearest divider while a split is shown, ⌃Tab cycles panes in reading order. Every key has a visible control.
+
+Checks: the window tier, `scripts/window` driven by keys.
+
+Must not change: what those keys do on the canvas and in the four tilings.

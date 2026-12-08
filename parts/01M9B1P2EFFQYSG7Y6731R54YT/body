@@ -1,0 +1,7 @@
+Tests first: `filled`, `placed` and `inFront` in Split.
+
+Then: every way of opening a tab lands in a pane while Split is shown; closing a tab closes its pane; tabs not in a pane draw as not shown in the strip; Show alone sends `shown: false` and the header offers Back to split; Overview leaves the split alone.
+
+Checks: the window tier, `scripts/window` with a screenshot.
+
+Must not change: closing a tab never closes its panel; tabs outside Split.

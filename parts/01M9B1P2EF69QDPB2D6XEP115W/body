@@ -1,0 +1,7 @@
+Tests first: every rule in `machined.css` is scoped to `:root[data-chrome="machined"]`; no infinite animation.
+
+Then: `app/src/renderer/styles/chrome/machined.css` for the frame only, with Deckard's steel, face, accent and readout values.
+
+Checks: the window tier, `scripts/window` with a machined test theme and with Frappé.
+
+Must not change: panel bodies; any theme without `chrome`.

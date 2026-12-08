@@ -1,0 +1,7 @@
+Tests first: reactor tests that `set-split` refuses a hole, an overlap, a 2-cell pane and a repeated panel; a `folded!` test that `layout` answers the last `split-changed`.
+
+Then: `pane` and `split` in canvas's `interface types`, `arrangement.split`, the `split-changed` fact, the `set-split` request (`reactor.rs`, beside `set_tabs`, bounded at 64 panes), the fold field with `#[serde(default)]`. In `wit/ui.wit` `interface layout`: the same records, `arrangement.split`, `layout.split: option<request-name>`. Canvas's `[[layout]]` gains `split = "set-split"`. Regenerate the window types and goldens.
+
+Checks: `cargo test -p canvas-extension`, `scripts/build-wasm`, the wit tier, the window tier.
+
+Must not change: `tabs-changed`, the `tiling` enum, the canvas package version, any existing request.

@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/Sidebar.tsx:356-386"],"needs":["Tabs open into and close out of panes, Show alone has Back to split, and Overview leaves the split as it was"],"title":"Drag a divider between panes and it sticks to 1/4, 1/3, 1/2, 2/3 and 3/4"}}

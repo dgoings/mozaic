@@ -1,0 +1,20 @@
+The window feature is one stack of stacked pull requests on the fork (X-2), in this order:
+
+1. W1 the canvas keeps a split (canvas WIT and `wit/ui.wit`).
+2. W2a draw Split; W2b tabs and panes, Back to split.
+3. W3a dividers; W3b keys.
+4. W4 canvas snapping (independent; it sits in the stack here but needs nothing earlier).
+5. W5a theme faces, corners and chrome (`wit/ui.wit`); W5b bundled fonts.
+6. W6 the machined chrome.
+7. W7 the Deckard theme extension.
+
+Shared files:
+
+- `wit/ui.wit` is changed by W1 and W5a here and by the agent feature's A3 (agent-name fields on `progress`, `opened`, `made`). They land one after another; whichever lands later rebases and regenerates `app/src/generated` and the goldens (`cargo run -q -p mozaic-witgen -- wit/ui.wit --rs /tmp/witgen-out --ts app/src/generated`, `UPDATE_GOLDEN=1 cargo test -p mozaic-witgen`, `UPDATE_GOLDEN=1 cargo test -p mozaicd --test daemon the_app_has_the_generated_types_for_each_protocol`). Neither W1 nor W5a waits for A3.
+- `extensions/canvas/wit/canvas.wit` and `extensions/canvas/mozaic.toml`: W1 and W4.
+- Root `Cargo.toml` (`exclude`): W7.
+- `app/src/renderer/WorkspaceView.tsx` and `split.ts`: W2a to W3b, in order.
+
+Other features that wait on this one: the components feature's C8 (the Deckard preset) picks Split and the Deckard theme, so it waits for W2b and W7.
+
+Every window story looks at the changed UI with `scripts/window <steps.ts>` and names a screenshot path in its pull request, keeps each block's styles in its own file under `app/src/renderer/styles/`, keeps extension names out of window code except `hosts.ts`, and lists unsettled visible choices with options and a recommendation.

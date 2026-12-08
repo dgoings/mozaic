@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/main/shortcuts.ts:35-45","app/src/renderer/menu.ts:18-21"],"needs":["Drag a divider between panes and it sticks to 1/4, 1/3, 1/2, 2/3 and 3/4"],"title":"Split, move focus between panes and step a divider from the keyboard"}}

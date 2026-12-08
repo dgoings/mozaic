@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/canvas/wit/canvas.wit:205-244","app/src/renderer/canvas.ts:237-247","app/src/renderer/Canvas.tsx:778-790"],"needs":[],"title":"Canvas panels snap to their neighbours' edges when Snap is set to Edges"}}

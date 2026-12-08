@@ -1,0 +1,7 @@
+Tests first: `snapped` in `app/test/canvas.test.ts`.
+
+Then: `enum canvas-snap { off, edges }` and the `canvas-snap` setting in canvas's WIT, default `off` in `mozaic.toml`, read in `atoms.ts`, applied in `reshape` with a guide line and ⌥ to skip. Guide styles in `styles/kit/snap-guide.css`. Run `mozaic lint extensions/canvas` (see q-settings-lint).
+
+Checks: `cargo test -p canvas-extension`, `scripts/build-wasm`, the window tier, `scripts/window` with a screenshot.
+
+Must not change: canvas behaviour with `off`; keyboard nudges.

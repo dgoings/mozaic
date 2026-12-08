@@ -1,0 +1,7 @@
+Tests first: both contrast tests read every extension's `[[theme]]` (the Catppuccin id check stays on canvas).
+
+Then: `extensions/deckard-theme` from `templates/theme`, with the palette, roles, terminal and syntax colors mapped from `tokens.json`, `faces`, `corners = "2px"`, `chrome = "machined"`, `ABOUT.md` and a screenshot; add the folder to the root `Cargo.toml` `exclude`.
+
+Checks: `scripts/build-wasm`, the window tier, `scripts/window` with Deckard picked.
+
+Must not change: canvas's four themes.

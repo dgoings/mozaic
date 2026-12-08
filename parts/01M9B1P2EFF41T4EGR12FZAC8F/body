@@ -1,0 +1,7 @@
+Tests first: `app/test/split.test.ts` for `fromTiling`, `splitPane`, `closePane`.
+
+Then: `app/src/renderer/split.ts`, `SplitTiles.tsx` drawn in place of `Tiles` while `arrangement.split?.shown`, the Split entry in Tile tabs (only when `[[layout]]` names `split`), Split right and Split down in the pane header, the empty pane with "+ Add a panel" and x. Styles in `styles/kit/split-tiles.css`.
+
+Checks: the window tier, `scripts/window` with a screenshot.
+
+Must not change: the four tilings, `tiled()` and its tests, Show alone while no split is shown.
