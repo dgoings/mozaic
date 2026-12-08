@@ -1,0 +1,1 @@
+At about 300px the prompt wraps a few pixels past the composer box. This is likely the terminal's column count, not the split.
