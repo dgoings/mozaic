@@ -131,9 +131,9 @@ fn card(event: &AgendaEvent, stands: Stands, offset: i32) -> Vec<Block> {
     let mut blocks = vec![Block::Card(Card {
         holds: u32::try_from(inside.len()).unwrap_or(u32::MAX),
         person: None,
-        title: Some(event.title.clone()),
+        title: Some(format!("{} · {}", times(event, offset), event.title)),
         path: None,
-        said: Some(times(event, offset)),
+        said: None,
         badges,
         label: None,
         color: None,
@@ -321,7 +321,8 @@ mod tests {
                     .iter()
                     .map(|badge| badge["text"].as_str().unwrap().to_owned())
                     .collect();
-                (block["title"].as_str().unwrap().to_owned(), badges)
+                let title = block["title"].as_str().unwrap();
+                (title.split(" · ").nth(1).unwrap().to_owned(), badges)
             })
             .collect()
     }
@@ -350,7 +351,7 @@ mod tests {
             ]
         );
         let first = &blocks[1];
-        assert_eq!(first["said"], "08:00 – 08:30");
+        assert_eq!(first["title"], "08:00 – 08:30 · Event past");
         assert_eq!(first["rail"], true);
         let before = drawn(moment(7, 0), &day(), &[]);
         assert_eq!(marks(&before)[0].1, ["Next"]);
@@ -398,7 +399,7 @@ mod tests {
         detailed.prep = Some("Read the draft".to_owned());
         detailed.link = Some("https://meet.example.com/x".to_owned());
         let blocks = drawn(moment(9, 0), &[all_day, detailed], &[]);
-        assert_eq!(blocks[1]["said"], "All day");
+        assert_eq!(blocks[1]["title"], "All day · Event trip");
         assert_eq!(blocks[1]["badges"], json!([]));
         assert_eq!(blocks[1]["holds"], 0);
         assert_eq!(blocks[2]["holds"], 3);
