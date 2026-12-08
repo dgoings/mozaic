@@ -29,6 +29,7 @@ const bar = (overrides: Partial<MadeBar>): MadeBar => ({
   live: true,
   revision: "r1",
   actions: [],
+  agentName: null,
   ...overrides,
 })
 
@@ -93,5 +94,12 @@ describe("a sketch's bar", () => {
 
   it("names the terminal Claude made it in", () => {
     expect(makerSaid("mozaic")).toBe("Claude in mozaic")
+  })
+
+  it("names another agent, with a plain agent icon, when the bar says which made it", () => {
+    expect(makerSaid("mozaic", "Codex")).toBe("Codex in mozaic")
+    const { host } = draw(bar({ maker: "terminal:gone", agentName: "Codex" }))
+    expect(host.querySelector(".sk-source svg[data-icon='agent']")).not.toBeNull()
+    expect(host.querySelector(".sk-source svg[data-icon='claude']")).toBeNull()
   })
 })

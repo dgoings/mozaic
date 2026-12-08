@@ -508,6 +508,8 @@ interface section {
     open: bool,
     /// Panels this step opened beside the window's terminal, by id, each a quiet button that shows it. One that has since closed is left out.
     opened: option<list<string>>,
+    /// What the agent that ran the step is called, such as Codex, where its panel buttons say it. Left out, Claude.
+    agent-name: option<string>,
   }
 
   /// Every step of a run, or only the last with the rest folded. A folded run shows as its one line until it's opened, or opened from the start with `all`.
@@ -865,6 +867,8 @@ interface section {
     /// What the drawing was made from, which changes each time it draws again.
     revision: option<string>,
     actions: list<action>,
+    /// What the agent that made the drawing is called, such as Codex, where the bar says it. Left out, Claude.
+    agent-name: option<string>,
   }
 
   /// How dense a terminal's stream is: Detailed, Compact with lighter blocks, or Raw like a plain terminal.
@@ -1016,6 +1020,8 @@ interface section {
     plan: option<string>,
     /// When it will carry on by itself, in milliseconds since 1970. While it's set the line says the label and reason in amber and counts down to it, so the line and a card counting to the same moment agree.
     counts-to: option<u64>,
+    /// What the agent the line is about is called, such as Codex, where the line says it. Left out, Claude.
+    agent-name: option<string>,
   }
 
   /// How a picture is stored, which says how the window draws it. An SVG is drawn as an image, never as markup, so it can't run script.
@@ -1054,6 +1060,8 @@ interface section {
     floating: bool,
     /// Sent when the notice is clicked or dismissed, to clear it.
     seen: sent,
+    /// What the agent that opened the panels is called, such as Codex, where the notice says it. Left out, Claude.
+    agent-name: option<string>,
   }
 
   /// How much of something is used, drawn as a bar under its label and value, such as a usage limit. The bar is amber from `warn-at` and red from `alarm-at`.

@@ -387,6 +387,7 @@ fn subagent_step(turn: &Turn, subagent: &Subagent, ask: Option<&Ask>) -> Step {
         answers: ask.map(answers).unwrap_or_default(),
         open: false,
         opened: None,
+        agent_name: None,
     }
 }
 
@@ -427,6 +428,7 @@ fn step(turn: &Turn, tool: &Tool, ask: Option<&Ask>) -> Step {
         answers: ask.map(answers).unwrap_or_default(),
         open: false,
         opened: None,
+        agent_name: None,
     }
 }
 
@@ -444,6 +446,7 @@ fn asked(ask: &Ask) -> Step {
         answers: answers(ask),
         open: false,
         opened: None,
+        agent_name: None,
     }
 }
 
@@ -809,23 +812,23 @@ fn turn_action(label: &str, request: &str, turn: u32) -> Action {
     question_button(label, request, &json!({ "turn": turn }))
 }
 
-fn restart_banner(mark: &Mark, failure: &Failure) -> Block {
+fn restart_banner(mark: &Mark, failure: &Failure, agent: &str) -> Block {
     let (title, detail, output) = match failure {
         Failure::Lost(reason) => (
-            "Claude's conversation couldn't be resumed",
-            "It didn't survive the restart. Continue starts a new one and tells it what you asked and what the cut-off turn did; Start fresh leaves it told nothing.",
+            format!("{agent}'s conversation couldn't be resumed"),
+            "It didn't survive the restart. Continue starts a new one and tells it what you asked and what the cut-off turn did; Start fresh leaves it told nothing.".to_owned(),
             reason,
         ),
         Failure::Adapter(reason) => (
-            "Claude couldn't start again",
-            "The Claude adapter stopped as it started. Continue tries again and carries on if it comes back; Start fresh tries a new conversation instead.",
+            format!("{agent} couldn't start again"),
+            format!("The {agent} adapter stopped as it started. Continue tries again and carries on if it comes back; Start fresh tries a new conversation instead."),
             reason,
         ),
     };
     Block::Banner(Banner {
         tone: Tone::Bad,
-        title: title.to_owned(),
-        detail: Some(detail.to_owned()),
+        title,
+        detail: Some(detail),
         output: Some(output.clone()),
         primary: Some(turn_action("Continue", CARRY_ON_NOW, mark.turn)),
         actions: vec![turn_action("Start fresh", START_FRESH, mark.turn)],
@@ -866,7 +869,7 @@ pub fn start_failed(failure: &StartFailure) -> StreamItem {
     })
 }
 
-fn restart_divider(mark: &Mark) -> StreamItem {
+fn restart_divider(mark: &Mark, agent: &str) -> StreamItem {
     let cause = restart::cause(&mark.reason);
     let (glyph, tone, then) = match &mark.failure {
         None => ("↻", Tone::Warn, String::new()),
@@ -874,12 +877,12 @@ fn restart_divider(mark: &Mark) -> StreamItem {
         Some(Failure::Adapter(_)) => (
             "✕",
             Tone::Bad,
-            ", and Claude couldn't start again".to_owned(),
+            format!(", and {agent} couldn't start again"),
         ),
     };
     StreamItem::Divider(StreamDivider {
         started_at: U64(mark.at),
-        label: format!("{glyph} Claude restarted: {}{then}", cause.said),
+        label: format!("{glyph} {agent} restarted: {}{then}", cause.said),
         clears: false,
         tone: Some(tone),
         hover: Some(cause.hover),
@@ -915,8 +918,8 @@ fn carry_on_card(mark: &Mark, until: u64, queued: &[&str]) -> StreamItem {
     })
 }
 
-fn restarted_items(mark: &Mark, queued: &[&str]) -> Vec<StreamItem> {
-    let mut items = vec![restart_divider(mark)];
+fn restarted_items(mark: &Mark, queued: &[&str], agent: &str) -> Vec<StreamItem> {
+    let mut items = vec![restart_divider(mark, agent)];
     if let Some(until) = mark.counting() {
         items.push(carry_on_card(mark, until, queued));
     }
@@ -989,7 +992,7 @@ fn entry(
         if !mark.settled {
             match &mark.failure {
                 Some(failure) => {
-                    body.push(restart_banner(mark, failure));
+                    body.push(restart_banner(mark, failure, notes.agent()));
                     opens = Opening::Held;
                 }
                 None if mark.counting().is_none() => {
@@ -1035,18 +1038,19 @@ pub fn items<'a>(
         .enumerate()
         .flat_map(|(at, turn)| {
             let queued = if at == last { queued } else { &[] };
+            let noted = notes(turn);
             let shown = StreamItem::Entry(entry(
                 turn,
                 &kept(turn),
                 own(turn),
                 queued,
                 changed,
-                &notes(turn),
+                &noted,
                 restarts,
             ));
             let after = restarts
                 .of(turn.turn)
-                .map(|mark| restarted_items(mark, queued))
+                .map(|mark| restarted_items(mark, queued, noted.agent()))
                 .unwrap_or_default();
             std::iter::once(shown).chain(after)
         })

@@ -130,6 +130,13 @@ export const ProviderStatus = Schema.Struct({
 })
 export type ProviderStatus = typeof ProviderStatus.Type
 
+export const ProviderPick = Schema.Struct({
+  provider: WitString,
+  name: WitString,
+  place: OptionalField(WitString),
+})
+export type ProviderPick = typeof ProviderPick.Type
+
 export const Session = Schema.Struct({
   provider: WitString,
   sessionId: WitString,
@@ -617,6 +624,12 @@ export const DefaultProvider = Schema.Struct({
 })
 export type DefaultProvider = typeof DefaultProvider.Type
 
+export const ProvidersListed = Schema.Struct({
+  providers: Schema.Array(ProviderPick),
+  automatic: OptionalField(WitString),
+})
+export type ProvidersListed = typeof ProvidersListed.Type
+
 export const AutomaticPicked = Schema.Struct({
   provider: WitString,
 })
@@ -935,6 +948,12 @@ export type ProviderChoices = typeof ProviderChoices.Type
 export const ProviderChoicesReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Array(ChoiceOption) }), Schema.TaggedStruct("err", { value: WitString })])
 export type ProviderChoicesReply = typeof ProviderChoicesReply.Type
 
+export const ProviderPicks = Schema.Struct({})
+export type ProviderPicks = typeof ProviderPicks.Type
+
+export const ProviderPicksReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Array(Entry) }), Schema.TaggedStruct("err", { value: WitString })])
+export type ProviderPicksReply = typeof ProviderPicksReply.Type
+
 export const Claudes = Schema.Struct({
   args: Schema.Array(WitString),
   cwd: WitString,
@@ -1184,6 +1203,7 @@ export const facts = {
   "mozaic:agent/command-finished": CommandFinished,
   "mozaic:agent/provider-chosen": ProviderChosen,
   "mozaic:agent/default-provider": DefaultProvider,
+  "mozaic:agent/providers-listed": ProvidersListed,
   "mozaic:agent/automatic-picked": AutomaticPicked,
   "mozaic:agent/subagent-began": SubagentBegan,
   "mozaic:agent/limit-read": LimitRead,
@@ -1226,6 +1246,7 @@ export const requests = {
   "mozaic:agent/recent-prompts": { payload: RecentPrompts, reply: RecentPromptsReply },
   "mozaic:agent/session-options": { payload: SessionOptions, reply: SessionOptionsReply },
   "mozaic:agent/provider-choices": { payload: ProviderChoices, reply: ProviderChoicesReply },
+  "mozaic:agent/provider-picks": { payload: ProviderPicks, reply: ProviderPicksReply },
   "mozaic:agent/claudes": { payload: Claudes, reply: ClaudesReply },
 } as const
 

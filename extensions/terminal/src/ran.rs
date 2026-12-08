@@ -29,6 +29,7 @@ fn standing(state: RunState, label: &str, reason: Option<String>, block: &Block)
         step: None,
         plan: None,
         counts_to: None,
+        agent_name: None,
     }
 }
 

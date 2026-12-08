@@ -185,6 +185,7 @@ fn progress(state: RunState, label: &str) -> Progress {
         step: None,
         plan: None,
         counts_to: None,
+        agent_name: None,
     }
 }
 

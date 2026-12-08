@@ -109,7 +109,7 @@ interface types {
     fallback: bool,
     /// The folder its sessions work in, sent as ACP's `cwd` in place of the terminal's, for an agent that runs somewhere else. Its process still starts in the terminal's folder.
     folder: option<string>,
-    /// Where its sessions run, in a few words such as `sandbox ds9-x, cloud`, shown while one starts.
+    /// Where its sessions run, in a few words such as `sandbox ds9-x, cloud`, shown while its session is idle.
     place: option<string>,
   }
 
@@ -126,6 +126,13 @@ interface types {
     state: provider-state,
     /// Why it's unavailable, or what it's doing.
     detail: option<string>,
+  }
+
+  /// An offered provider as a terminal lists it: enough to name it and say where it runs.
+  record provider-pick {
+    provider: string,
+    name: string,
+    place: option<string>,
   }
 
   record session {
@@ -411,7 +418,7 @@ interface types {
 }
 
 interface facts {
-  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
+  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-pick, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
 
   /// An agent provider was offered, such as Claude, with how to start it.
   record provider-ready {
@@ -685,6 +692,12 @@ interface facts {
     provider: string,
   }
 
+  /// The providers offered, as this terminal last saw them, and the id of the one Automatic picks, so its session bar can name its provider and offer the others.
+  record providers-listed {
+    providers: list<provider-pick>,
+    automatic: option<string>,
+  }
+
   /// The provider Automatic now picks: the one offered last for a terminal that didn't name one. Logged on `mozaic:agent` when it changes, so a restart picks the same.
   record automatic-picked {
     provider: string,
@@ -790,6 +803,8 @@ interface requests {
   session-options: func() -> result<list<choice-option>, string>;
   /// The providers you can choose to run the agent, each named with how it last said it was, after an automatic choice that takes the one offered last.
   provider-choices: func() -> result<list<choice-option>, string>;
+  /// The providers you can run this terminal's agent with, each a menu entry that chooses it in the terminal, marking the one in use: the session bar's provider menu and ⌘P's Use a provider in this terminal.
+  provider-picks: func() -> result<list<entry>, string>;
   /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
 }
@@ -802,7 +817,7 @@ interface folds {
     permission-asked, permission-answered, question-asked, question-answered, answer-changed, turn-finished, turn-interrupted,
     excerpt-attached, excerpt-detached, attachments-sent,
     subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
-    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked
+    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed
   };
 }
 
@@ -834,7 +849,7 @@ interface queries {
   items: func(count: u32) -> list<stream-item>;
   /// Every tool call in the `run`th run of the turn that started at `seq` in the log, counted from 0, drawn as steps, at most its latest 100: what a run shows once you open it.
   run-steps: func(seq: u64, run: u32) -> list<step>;
-  /// The session bar over Claude's field while the terminal has a session: its options, by id, then the running chip while anything runs, then the context meter.
+  /// The session bar over Claude's field: its provider first when more than one is offered, then, while the terminal has a session, its options, by id, the running chip while anything runs, and the context meter.
   session-bar: func() -> list<bar-item>;
   /// What's attached to this terminal's Claude field.
   attached: func() -> list<field-attachment>;

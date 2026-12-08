@@ -26,6 +26,7 @@ const base: Progress = {
   step: null,
   plan: null,
   countsTo: null,
+  agentName: null,
 }
 
 const at = (ms: number): never => BigInt(ms) as never
@@ -224,6 +225,14 @@ describe("the line drawn", () => {
     const button = planned.querySelector("button.progress-step")
     expect(button?.getAttribute("aria-haspopup")).toBe("dialog")
     expect(button?.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("names Claude's plan unless another agent is named", () => {
+    const planned = { ...base, step: "Step 1 of 2: Read", plan: "plan" }
+    const claude = line(planned).querySelector("button.progress-step")
+    expect(claude?.getAttribute("title")).toBe("Show Claude's plan")
+    const codex = line({ ...planned, agentName: "Codex" }).querySelector("button.progress-step")
+    expect(codex?.getAttribute("title")).toBe("Show Codex's plan")
   })
 
   it("stops ticking once it's idle", () => {

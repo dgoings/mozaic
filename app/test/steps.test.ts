@@ -15,6 +15,7 @@ const step = (id: string): Step => ({
   answers: [],
   open: false,
   opened: null,
+  agentName: null,
 })
 
 const folded: FoldedRun = {

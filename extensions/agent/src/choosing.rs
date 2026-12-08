@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-use crate::mozaic_agent::Provider;
+use crate::mozaic_agent::{Provider, ProviderPick};
 
 const ASKED: usize = 32;
 const AUTOMATIC: &str = "Automatic";
@@ -56,6 +56,20 @@ impl Offers {
             },
             |provider| provider.name,
         )
+    }
+
+    pub fn listing(&self) -> (Vec<ProviderPick>, Option<String>) {
+        let mut picks: Vec<ProviderPick> = self
+            .offered
+            .values()
+            .map(|provider| ProviderPick {
+                provider: provider.provider.clone(),
+                name: provider.name.clone(),
+                place: provider.place.clone(),
+            })
+            .collect();
+        picks.sort_by(|a, b| a.provider.cmp(&b.provider));
+        (picks, self.automatic.clone())
     }
 
     pub fn seed(
@@ -200,6 +214,39 @@ mod tests {
         offers.offer(offered("claude"), Some("want-1"));
         assert_eq!(picked(None, "", "", &offers).as_deref(), Some("claude"));
         assert_eq!(picked(None, "codex", "", &offers).as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn the_listing_names_each_offered_provider_by_id_and_says_what_automatic_picks() {
+        let mut offers = Offers::default();
+        assert_eq!(offers.listing(), (Vec::new(), None));
+        offers.offer(
+            Provider {
+                place: Some("sandbox".to_owned()),
+                ..offered("codex")
+            },
+            None,
+        );
+        offers.offer(offered("claude"), Some("nobody"));
+        let (picks, automatic) = offers.listing();
+        let seen: Vec<(&str, &str, Option<&str>)> = picks
+            .iter()
+            .map(|pick| {
+                (
+                    pick.provider.as_str(),
+                    pick.name.as_str(),
+                    pick.place.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("claude", "CLAUDE", None),
+                ("codex", "CODEX", Some("sandbox"))
+            ]
+        );
+        assert_eq!(automatic.as_deref(), Some("claude"));
     }
 
     #[test]

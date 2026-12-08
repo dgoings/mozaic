@@ -50,5 +50,6 @@ pub fn bar(opened: &SketchOpened, drawing: &Drawing) -> Block {
         live: true,
         revision: Some(drawing.revision.clone()),
         actions: keeping(opened).into_iter().collect(),
+        agent_name: None,
     })
 }
