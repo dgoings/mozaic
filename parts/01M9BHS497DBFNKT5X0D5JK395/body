@@ -1,0 +1,1 @@
+npm view lists 2.13.0 as latest (2.13.1-preview.8 is the preview tag). Installed into a scratch folder in 4.6 s (400 MB with the bundled @openai/codex 0.172.0 and its darwin-arm64 binary, which is an optional dependency, so the install must not pass --omit=optional as claude's does). The entry is node_modules/@agentclientprotocol/codex-acp/dist/index.js as the story says.
