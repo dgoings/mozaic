@@ -1,0 +1,1 @@
+Removing a file from the setting stops its watch and records empty day-sets for each day it filled; a file removed while Mozaic was off is cleared at start through the files-kept query.
