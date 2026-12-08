@@ -1,0 +1,1 @@
+A hand-run Workbook sync pushes with git, so lefthook's pre-push banner lands in the output Workbook parses and the push of relics fails with "malformed push porcelain record". The running sync watcher publishes tasks and relics every few seconds without that problem, so every Workbook change in this work is made with --no-sync and left to the watcher.
