@@ -3,7 +3,7 @@ use mozaic_catalog::Extension;
 use crate::limits::{MOST_ID, MOST_NAME, MOST_STEPS, MOST_TEXT};
 #[cfg(test)]
 use crate::mozaic_workflows::ScheduleTrigger;
-use crate::mozaic_workflows::{RequestStep, SignalStep, Step, Trigger, Workflow};
+use crate::mozaic_workflows::{PACKAGE, RequestStep, SignalStep, Step, Trigger, Workflow};
 use crate::template;
 
 pub fn cut(text: &str, most: usize) -> String {
@@ -64,6 +64,31 @@ pub fn offers(installed: &[Extension], request: &str) -> bool {
     })
 }
 
+const KEPT_REPLIES: [&str; 2] = [PACKAGE, mozaic_attention::PACKAGE];
+
+fn package_of(request: &str) -> &str {
+    request
+        .split_once('/')
+        .map_or(request, |(package, _)| package)
+}
+
+pub fn sendable(request: &str) -> Result<(), String> {
+    let request = request.trim();
+    if package_of(request) == PACKAGE && request != format!("{PACKAGE}/run-now") {
+        return Err(format!(
+            "a workflow can run another with {PACKAGE}/run-now, but only you can save, switch, remove, restore or import one, so it can't send {request}"
+        ));
+    }
+    Ok(())
+}
+
+pub fn kept_reply(request: &str, reply: &str) -> String {
+    if KEPT_REPLIES.contains(&package_of(request.trim())) {
+        return reply.to_owned();
+    }
+    format!("answered {} bytes, not kept", reply.len())
+}
+
 fn request_step(step: &RequestStep, number: usize, installed: &[Extension]) -> Result<(), String> {
     let at = format!("Step {number}");
     if step.r#stream.trim().is_empty() {
@@ -71,6 +96,7 @@ fn request_step(step: &RequestStep, number: usize, installed: &[Extension]) -> R
     }
     text(&step.r#stream, &format!("{at}'s stream"))?;
     template::check_static(&step.r#type, &format!("{at}'s request type"))?;
+    sendable(&step.r#type).map_err(|reason| format!("{at}: {reason}"))?;
     if !offers(installed, step.r#type.trim()) {
         return Err(format!(
             "{at} sends {}, which no installed extension offers; ask the catalog's installed query for the requests there are, written as mozaic:<extension>/<request>",
@@ -249,6 +275,37 @@ mod tests {
         assert!(refused("mozaic:missing/add").contains("no installed extension offers"));
         assert!(refused("add").contains("no installed extension offers"));
         assert!(refused("mozaic:todo/{{fact.x}}").contains("can't hold a placeholder"));
+    }
+
+    #[test]
+    fn a_workflow_may_run_a_workflow_but_not_switch_save_or_remove_one() {
+        assert!(sendable("mozaic:workflows/run-now").is_ok());
+        assert!(sendable("mozaic:todo/add").is_ok());
+        for request in [
+            "mozaic:workflows/switch",
+            "mozaic:workflows/save",
+            "mozaic:workflows/remove",
+            "mozaic:workflows/restore",
+            "mozaic:workflows/import",
+        ] {
+            assert!(sendable(request).unwrap_err().contains("only you can"));
+        }
+        let switching = request("mozaic:workflows/switch", r#"{"id":"w","on":true}"#);
+        assert!(
+            workflow(manual(json!([switching])), &installed())
+                .unwrap_err()
+                .contains("only you can")
+        );
+    }
+
+    #[test]
+    fn only_replies_from_workflows_and_the_inbox_are_kept_in_a_run() {
+        assert_eq!(kept_reply("mozaic:attention/raise", "{}"), "{}");
+        assert_eq!(kept_reply("mozaic:workflows/run-now", "\"r1\""), "\"r1\"");
+        assert_eq!(
+            kept_reply("mozaic:memory/recall", "my private note"),
+            "answered 15 bytes, not kept"
+        );
     }
 
     #[test]

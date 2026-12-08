@@ -157,7 +157,7 @@ interface facts {
     trigger: option<string>,
   }
 
-  /// A step of the run finished: `ok` says whether it worked, and `reply` is what it answered, cut to 1 KB.
+  /// A step of the run finished: `ok` says whether it worked, and `reply` is what it answered, cut to 1 KB. A request to another extension than Workflows or attention keeps only its size here, such as `answered 120 bytes, not kept`, so what it answered, such as a memory or a file, isn't copied into a fact.
   record step-finished {
     run: string,
     step: u32,

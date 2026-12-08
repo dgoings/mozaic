@@ -5,7 +5,7 @@ use mozaic_attention::{Raise, Severity as Level};
 use mozaic_wit_json::WitResult;
 use serde_json::Value;
 
-use crate::clean::cut;
+use crate::clean::{self, cut};
 use crate::guard::{Admit, Guard};
 use crate::limits::MOST_REPLY;
 use crate::mozaic_workflows::{
@@ -113,6 +113,7 @@ async fn perform(
             }
         }
         Step::Request(step) => {
+            clean::sendable(&step.r#type)?;
             let stream = template::render(&step.r#stream, context)?;
             let payload = template::render_args(&step.args, context)?;
             let reply = mozaic_reactor::request_named(&stream, &step.r#type, &payload).await?;
@@ -147,12 +148,16 @@ async fn run_one(queued: Queued) {
             Ok(reply) => (true, reply.clone()),
             Err(reason) => (false, reason.clone()),
         };
+        let kept = match step {
+            Step::Request(step) if ok => clean::kept_reply(&step.r#type, &reply),
+            _ => reply.clone(),
+        };
         record(
             &StepFinished {
                 run: run.clone(),
                 step: u32::try_from(number).unwrap_or(u32::MAX),
                 ok,
-                reply: cut(&reply, MOST_REPLY),
+                reply: cut(&kept, MOST_REPLY),
             },
             &run,
         );
