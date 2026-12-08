@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/workflows/tests/workflows.rs"],"kind":"testing","title":"Rig can log a fact only when an extension publishes it"}}
