@@ -1,0 +1,1 @@
+Whether claude-agent-acp starts stdio servers given in session/resume after a rehome, and whether mozaic mcp reads takes a replayed initialize after a restart. The fakes do both.
