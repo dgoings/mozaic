@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run typecheck; bun run check; bun x vitest run test/split.test.ts","result":"passed","seconds":8,"title":"W3a review: split tests after the fix","where":"laptop"}}
