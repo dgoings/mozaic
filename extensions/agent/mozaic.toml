@@ -146,6 +146,8 @@ carry-on-a-cut-off-turn = true
 carry-on-after = 5
 stop-idle-after = 0
 resume-at-start = "all"
+live-sessions = 0
+stop-under-pressure = "off"
 
 [settings.usage-warnings]
 warn-at = 75
@@ -326,6 +328,17 @@ tool-calls = "all"
 expand-edits = true
 explain-tools = true
 
+[[preset]]
+id = "light"
+name = "Light on memory"
+description = "Idle sessions stop after 15 minutes or when memory runs low, at most four run at once, and only those a restart cut off start with Mozaic. Each picks up again when you type."
+
+[preset.settings]
+stop-idle-after = 900
+resume-at-start = "cut-off"
+live-sessions = 4
+stop-under-pressure = "warning"
+
 [[settings-tab]]
 title = "Your agent"
 order = 40
@@ -343,7 +356,7 @@ order = 20
 
 [[setting-group]]
 title = "Sessions"
-settings = ["when-shell-moves", "inside-containers", "carry-on-a-cut-off-turn", "carry-on-after", "stop-idle-after", "resume-at-start"]
+settings = ["when-shell-moves", "inside-containers", "carry-on-a-cut-off-turn", "carry-on-after", "stop-idle-after", "resume-at-start", "live-sessions", "stop-under-pressure"]
 order = 30
 
 [[setting-row]]
