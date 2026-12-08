@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p canvas-extension -- --include-ignored","load":"4.50","result":"passed","seconds":0.6,"title":"canvas-extension tests including the Rig test","where":"laptop"}}
