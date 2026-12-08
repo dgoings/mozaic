@@ -19,7 +19,7 @@ use crate::mozaic_agent::{
     ProviderChosen, ProviderPick, ProviderPicks, ProviderPicksReply, ProviderReady,
     ProviderStatuses, ProviderWanted, Providers, ProvidersListed, Question, QuestionAnswer,
     Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply, RetryStart,
-    RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SessionState,
+    RetryStartReply, SaidAt, SessionDownHow, SessionEnded, SessionOptions, SessionOptionsReply,
     Sessions, SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply, Settings,
     StartFresh, StartFreshReply, StreamProvider, SubagentPart, SubagentText, SubagentTextReply,
     TellClaude, TellClaudeReply, ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
@@ -58,6 +58,7 @@ const NO_TERMINAL: &str = "There's no terminal in this workspace to ask";
 const CLOSED: &str = "the terminal closed";
 const SET_WITHIN: Duration = Duration::from_secs(10);
 const ENDED: &str = "this terminal's agent session has ended";
+const NOT_RESUMED: &str = "it wasn't running when agent restarted";
 const PREFIX: &str = "@";
 const UNNAMED: &str = "your agent";
 const PIPED: &str = "piped-output";
@@ -240,6 +241,13 @@ fn terminal_cwd(terminal: &str) -> Option<String> {
 
 fn terminal_name(terminal: &str) -> String {
     terminal_cwd(terminal).map_or_else(|| "terminal".to_owned(), |cwd| folder_name(&cwd, &home()))
+}
+
+fn shell_open(terminal: &str) -> bool {
+    mozaic_reactor::query(terminal, &mozaic_terminal::CurrentSession {})
+        .ok()
+        .flatten()
+        .is_some_and(|session| !session.ended)
 }
 
 pub fn panel_name(terminal: &str) -> String {
@@ -1663,18 +1671,20 @@ impl Restarted for Agent {
             .filter(|panel| panel.kind == TERMINAL)
             .map(|panel| panel.panel)
             .collect();
-        let live = mozaic_reactor::query(PROVIDERS, &Sessions {}).unwrap_or_default();
-        for row in live
-            .into_iter()
-            .filter(|row| row.state == SessionState::Live)
-        {
-            if !terminals.contains(&row.strm) {
-                terminals.push(row.strm);
+        let live =
+            sessions::live(mozaic_reactor::query(PROVIDERS, &Sessions {}).unwrap_or_default());
+        for strm in &live {
+            if !terminals.contains(strm) && shell_open(strm) {
+                terminals.push(strm.clone());
             }
         }
         for terminal in terminals {
             self.resume(&terminal, reason);
             self.rewatch(&terminal);
+        }
+        let running = |strm: &str| self.streams.get(strm).is_some_and(Stream::alive);
+        for strm in sessions::not_running(&live, running) {
+            session::log_down(&strm, SessionDownHow::Ended, NOT_RESUMED);
         }
         Ok(())
     }

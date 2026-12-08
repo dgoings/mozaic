@@ -15,6 +15,17 @@ pub fn short_reason(reason: &str) -> String {
     }
 }
 
+pub fn live(rows: Vec<SessionRow>) -> Vec<String> {
+    rows.into_iter()
+        .filter(|row| row.state == SessionState::Live)
+        .map(|row| row.strm)
+        .collect()
+}
+
+pub fn not_running(live: &[String], running: impl Fn(&str) -> bool) -> Vec<String> {
+    live.iter().filter(|strm| !running(strm)).cloned().collect()
+}
+
 fn state_name(state: SessionState) -> &'static str {
     match state {
         SessionState::Live => "live",
@@ -138,6 +149,21 @@ mod tests {
         assert!(printed.text.ends_with('\n'));
         assert!(super::printed(&rows, &["--wide".to_owned()], 0).is_err());
         assert_eq!(super::printed(&[], &[], 0).unwrap().text, "");
+    }
+
+    #[test]
+    fn a_live_row_whose_session_didnt_come_back_after_a_restart_is_the_one_to_mark_down() {
+        let rows = vec![
+            row("terminal:1", "mozaic", SessionState::Live, 0),
+            row("terminal:2", "notes", SessionState::Ended, 0),
+            row("terminal:3", "docs", SessionState::Live, 0),
+        ];
+        let live = live(rows);
+        assert_eq!(live, ["terminal:1", "terminal:3"]);
+        assert_eq!(
+            not_running(&live, |strm| strm == "terminal:1"),
+            ["terminal:3"]
+        );
     }
 
     #[test]

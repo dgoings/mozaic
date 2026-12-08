@@ -117,7 +117,7 @@ fn log_live(stream: &str, provider: &str, cwd: &str) {
     log(PROVIDERS, &live, None);
 }
 
-fn log_down(stream: &str, how: SessionDownHow, reason: &str) {
+pub fn log_down(stream: &str, how: SessionDownHow, reason: &str) {
     let down = SessionDown {
         strm: stream.to_owned(),
         how,
@@ -294,6 +294,7 @@ async fn run(
         None => CUT_OFF.to_owned(),
     };
     let (next, open) = close_previous(&stream, &cut);
+    let resuming = open.is_some();
     if let Some(open) = &open {
         shared.borrow_mut().cwd.clone_from(&open.cwd);
     }
@@ -408,7 +409,7 @@ async fn run(
                 },
                 None,
             );
-            if started {
+            if started || resuming {
                 log_down(&stream, how, &reason);
             }
             Phase::Ended
