@@ -74,6 +74,48 @@ pub fn resumes_at_start(setting: ResumeAtStart, cut_off: bool) -> bool {
     setting == ResumeAtStart::All || cut_off
 }
 
+pub const PRESSED_AFTER_MS: u64 = 60_000;
+
+pub struct Live {
+    pub strm: String,
+    pub idle: bool,
+    pub quiet_ms: u64,
+}
+
+pub fn at_cap(others: usize, cap: u32) -> bool {
+    cap > 0 && others >= usize::try_from(cap).unwrap_or(usize::MAX)
+}
+
+pub fn over_cap(live: usize, cap: u32) -> bool {
+    cap > 0 && live > usize::try_from(cap).unwrap_or(usize::MAX)
+}
+
+pub fn gives_way(live: &[Live]) -> Option<&str> {
+    live.iter()
+        .filter(|each| each.idle)
+        .max_by_key(|each| each.quiet_ms)
+        .map(|each| each.strm.as_str())
+}
+
+pub fn under_pressure(live: &[Live]) -> Vec<&str> {
+    let mut pressed: Vec<&Live> = live
+        .iter()
+        .filter(|each| each.idle && each.quiet_ms >= PRESSED_AFTER_MS)
+        .collect();
+    pressed.sort_by_key(|each| std::cmp::Reverse(each.quiet_ms));
+    pressed.iter().map(|each| each.strm.as_str()).collect()
+}
+
+pub fn working_over(live: usize, cap: u32) -> String {
+    format!("{live} sessions are working, over your {cap}")
+}
+
+pub fn gave_way(name: &str, folder: &str, cap: u32) -> String {
+    format!(
+        "Stopped {name} in {folder}, the session idle longest, to keep to your {cap} live sessions. It picks up again when you type."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +218,132 @@ mod tests {
         assert!(resumes_at_start(ResumeAtStart::All, true));
         assert!(resumes_at_start(ResumeAtStart::CutOff, true));
         assert!(!resumes_at_start(ResumeAtStart::CutOff, false));
+    }
+
+    fn live(strm: &str, idle: bool, quiet_ms: u64) -> Live {
+        Live {
+            strm: strm.to_owned(),
+            idle,
+            quiet_ms,
+        }
+    }
+
+    #[test]
+    fn at_the_cap_the_session_idle_longest_gives_way_and_a_working_one_never_does() {
+        let sessions = [
+            live("terminal:a", true, 5_000),
+            live("terminal:b", false, 900_000),
+            live("terminal:c", true, 60_000),
+            live("terminal:d", true, 1_000),
+        ];
+        assert_eq!(gives_way(&sessions), Some("terminal:c"));
+        let working = [
+            live("terminal:a", false, 900_000),
+            live("terminal:b", false, 5),
+        ];
+        assert_eq!(gives_way(&working), None);
+        assert_eq!(gives_way(&[]), None);
+    }
+
+    #[test]
+    fn the_cap_counts_the_sessions_already_running_and_zero_never_caps() {
+        assert!(!at_cap(3, 4));
+        assert!(at_cap(4, 4));
+        assert!(at_cap(5, 4));
+        assert!(!at_cap(100, 0));
+        assert!(!over_cap(4, 4));
+        assert!(over_cap(5, 4));
+        assert!(!over_cap(5, 0));
+        assert_eq!(working_over(5, 4), "5 sessions are working, over your 4");
+        assert_eq!(
+            gave_way("Claude", "api", 4),
+            "Stopped Claude in api, the session idle longest, to keep to your 4 live sessions. It picks up again when you type."
+        );
+    }
+
+    #[test]
+    fn under_pressure_every_session_idle_a_minute_or_more_stops_oldest_first_and_no_working_one() {
+        let sessions = [
+            live("terminal:a", true, 61_000),
+            live("terminal:b", false, 900_000),
+            live("terminal:c", true, 59_999),
+            live("terminal:d", true, 600_000),
+            live("terminal:e", true, 60_000),
+        ];
+        assert_eq!(
+            under_pressure(&sessions),
+            ["terminal:d", "terminal:a", "terminal:e"]
+        );
+        assert!(under_pressure(&[live("terminal:a", false, 900_000)]).is_empty());
+    }
+
+    fn camel(kebab: &str) -> String {
+        let mut words = kebab.split('-');
+        let first = words.next().unwrap_or_default().to_owned();
+        words.fold(first, |mut camel, word| {
+            let mut letters = word.chars();
+            if let Some(initial) = letters.next() {
+                camel.extend(initial.to_uppercase());
+                camel.push_str(letters.as_str());
+            }
+            camel
+        })
+    }
+
+    fn json(value: &toml::Value) -> serde_json::Value {
+        match value {
+            toml::Value::String(text) => serde_json::Value::String(camel(text)),
+            other => serde_json::to_value(other).unwrap(),
+        }
+    }
+
+    fn presets() -> Vec<(String, toml::Table)> {
+        let manifest: toml::Table = include_str!("../mozaic.toml").parse().unwrap();
+        manifest["preset"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|preset| {
+                (
+                    preset["id"].as_str().unwrap().to_owned(),
+                    preset["settings"].as_table().unwrap().clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_preset_names_only_settings_that_exist_with_values_they_take() {
+        use crate::mozaic_agent::{MemoryPressure, SETTINGS_DEFAULTS, Settings};
+        let defaults: serde_json::Value = serde_json::from_str(SETTINGS_DEFAULTS).unwrap();
+        let applied = |settings: &toml::Table| -> Settings {
+            let mut applied = defaults.clone();
+            for (name, value) in settings {
+                applied[camel(name)] = json(value);
+            }
+            serde_json::from_value(applied).unwrap()
+        };
+        let presets = presets();
+        for (id, settings) in &presets {
+            for name in settings.keys() {
+                assert!(
+                    defaults.get(camel(name)).is_some(),
+                    "preset `{id}` names `{name}`, which isn't a setting"
+                );
+            }
+            applied(settings);
+        }
+        let light = &presets.iter().find(|(id, _)| id == "light").unwrap().1;
+        let light = applied(light);
+        assert_eq!(light.stop_idle_after, 900);
+        assert_eq!(light.resume_at_start, ResumeAtStart::CutOff);
+        assert_eq!(light.live_sessions, 4);
+        assert_eq!(light.stop_under_pressure, MemoryPressure::Warning);
+        let today = Settings::defaults();
+        assert_eq!(today.stop_idle_after, 0);
+        assert_eq!(today.resume_at_start, ResumeAtStart::All);
+        assert_eq!(today.live_sessions, 0);
+        assert_eq!(today.stop_under_pressure, MemoryPressure::Off);
     }
 
     fn ready() -> Standing {
