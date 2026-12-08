@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/check-rust-fast","load":"5.90 4.20 3.10","result":"passed","seconds":2,"title":"clippy through the fast checker","where":"laptop"}}
