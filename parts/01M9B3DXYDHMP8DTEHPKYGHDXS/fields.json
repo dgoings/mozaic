@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy env UPDATE_GOLDEN=1 cargo test -p mozaic-witgen","load":"4.66","result":"passed","seconds":5,"title":"witgen goldens","where":"laptop"}}
