@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p workbook-board-extension -- --include-ignored","load":"9.04","result":"passed","seconds":3.91,"title":"all tests with ignored","where":"laptop"}}
