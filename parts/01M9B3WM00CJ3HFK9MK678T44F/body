@@ -1,0 +1,1 @@
+The daemon compares a layout provider's reply shape exactly (same_encoding), so a customized canvas whose layout reply lacks the new optional split is refused until it is rebuilt. No data is lost. Confirmed by the review; listed under Left.

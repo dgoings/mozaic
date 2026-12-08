@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/extensions.rs:381"],"kind":"risk","title":"A customized copy of canvas built before this change is refused at load until rebuilt"}}
