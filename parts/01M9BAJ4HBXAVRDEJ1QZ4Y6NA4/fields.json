@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p agent-extension --test providers -- --include-ignored","load":"1.98 1.60 1.52","result":"passed","seconds":1.3,"title":"providers Rig tests after the Automatic fix","where":"laptop"}}
