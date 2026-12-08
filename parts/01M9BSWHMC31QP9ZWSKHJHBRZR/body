@@ -1,0 +1,1 @@
+The daemon logs a request's payload, so a workflow's args as sent and what a signal title says are in the log; ABOUT.md says so. Run facts keep at most 1 KB of each reply.
