@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"Close the tab too","rejected-because":"Closing the tab is the tab x; the pane x must not lose a tab"}],"chosen":"Closes the pane, keeps the tab in the strip","code":["app/src/renderer/SplitTiles.tsx"],"decided-by":"implementer","status":"decided","title":"x on a filled pane"}}
