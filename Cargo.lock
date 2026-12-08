@@ -505,6 +505,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "command-log-extension"
 version = "0.1.0"
 dependencies = [
