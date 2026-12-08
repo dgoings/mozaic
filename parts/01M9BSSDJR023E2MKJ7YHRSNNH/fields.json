@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/tests/daemon/daemon.rs","crates/mozaicd/src/bin/mozaic/lint.rs:545"],"decided-by":"orchestrator","title":"A theme-only extension broke two tests that assumed what an extension is"}}
