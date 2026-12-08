@@ -1,0 +1,1 @@
+These functions are zsh's own hook machinery, which the integration installs on purpose, so they belong with the __mz* exclusion. Any other function the integration adds is still caught.
