@@ -45,8 +45,8 @@ export const RESIZING: readonly MenuCommand[] = ARROWS.map(([key, way]) => ({
 }))
 
 export const SPLITS: readonly MenuCommand[] = [
-  { command: "split-right", label: "Split Right", keys: "CmdOrCtrl+D" },
-  { command: "split-down", label: "Split Down", keys: "Shift+CmdOrCtrl+D" },
+  { command: "split-right", label: "Split Right", keys: "" },
+  { command: "split-down", label: "Split Down", keys: "" },
   { command: "split-alone", label: "Show Pane Alone or Back to Split", keys: "" },
 ]
 
