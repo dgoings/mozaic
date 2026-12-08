@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bunx vitest run app/test/split.test.ts","load":"n/a","result":"passed","seconds":0.1,"title":"split.ts unit tests","where":"laptop"}}
