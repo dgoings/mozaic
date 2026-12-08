@@ -50,15 +50,22 @@ impl Offers {
         )
     }
 
-    pub fn seed(&mut self, providers: Vec<Provider>) {
+    pub fn seed(&mut self, providers: Vec<Provider>, current: Option<String>) {
         for provider in providers {
             self.offered
                 .entry(provider.provider.clone())
                 .or_insert(provider);
         }
-        if self.automatic.is_none() && self.offered.len() == 1 {
-            self.automatic = self.offered.keys().next().cloned();
+        if self.automatic.is_some() {
+            return;
         }
+        self.automatic = current
+            .filter(|current| self.offered.contains_key(current))
+            .or_else(|| {
+                (self.offered.len() == 1)
+                    .then(|| self.offered.keys().next().cloned())
+                    .flatten()
+            });
     }
 
     pub fn asked(&mut self, want: String, wanted: String) {
@@ -182,15 +189,31 @@ mod tests {
     #[test]
     fn offers_read_back_after_a_restart_fill_in_and_one_alone_is_automatic() {
         let mut offers = Offers::default();
-        offers.seed(vec![offered("claude")]);
+        offers.seed(vec![offered("claude")], None);
         assert_eq!(picked(None, "", "", &offers).as_deref(), Some("claude"));
         let mut several = Offers::default();
-        several.seed(vec![offered("claude"), offered("codex")]);
+        several.seed(vec![offered("claude"), offered("codex")], None);
         assert_eq!(picked(None, "", "", &several), None);
         assert_eq!(
             picked(None, "codex", "", &several).as_deref(),
             Some("codex")
         );
+    }
+
+    #[test]
+    fn after_a_restart_with_several_offered_automatic_takes_the_one_offered_last() {
+        let mut offers = Offers::default();
+        offers.seed(
+            vec![offered("claude"), offered("codex")],
+            Some("claude".into()),
+        );
+        assert_eq!(picked(None, "", "", &offers).as_deref(), Some("claude"));
+        let mut unknown = Offers::default();
+        unknown.seed(
+            vec![offered("claude"), offered("codex")],
+            Some("gone".into()),
+        );
+        assert_eq!(picked(None, "", "", &unknown), None);
     }
 
     #[test]

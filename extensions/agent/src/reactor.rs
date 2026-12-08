@@ -313,8 +313,14 @@ impl Agent {
             return;
         }
         self.seeded = true;
-        self.offers
-            .seed(mozaic_reactor::query(PROVIDERS, &Providers {}).unwrap_or_default());
+        let current = mozaic_reactor::query(PROVIDERS, &CurrentProvider {})
+            .ok()
+            .flatten()
+            .map(|provider| provider.provider);
+        self.offers.seed(
+            mozaic_reactor::query(PROVIDERS, &Providers {}).unwrap_or_default(),
+            current,
+        );
     }
 
     fn choices(&mut self, stream: &str) -> (Option<String>, String) {
