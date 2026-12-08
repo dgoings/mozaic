@@ -1,0 +1,1 @@
+Settles q-default-provider. A fold on a terminal's stream cannot see mozaic:agent's facts, so default-provider is logged on each terminal's stream right before its provider-wanted. It costs one small fact per terminal per agent start or setting change, and only when a session starts.
