@@ -1168,3 +1168,144 @@ async fn the_claude_extension_installs_the_adapter_built_for_your_claude_and_reu
         .count();
     assert_eq!((npm.lines().count(), installs), (3, 1), "{npm}");
 }
+
+fn limits_group() -> Option<(u32, usize)> {
+    let listed = std::process::Command::new("/bin/ps")
+        .args(["-axo", "pgid=,command="])
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let script = repo()
+        .join("fixtures/agents/limits.mjs")
+        .display()
+        .to_string();
+    let rows: Vec<(u32, &str)> = listed
+        .lines()
+        .filter_map(|line| {
+            let (group, command) = line.trim().split_once(' ')?;
+            Some((group.parse().ok()?, command))
+        })
+        .collect();
+    let group = rows
+        .iter()
+        .find(|(_, command)| command.contains(&script))?
+        .0;
+    Some((
+        group,
+        rows.iter().filter(|(each, _)| *each == group).count(),
+    ))
+}
+
+async fn until_gone(group: u32) {
+    let started = std::time::Instant::now();
+    while limits_group().is_some_and(|(found, _)| found == group) {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the session's processes outlived its stop"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+impl Rig {
+    async fn provide_limits(&mut self) {
+        let ready = json!({
+            "provider": "limits",
+            "name": "Claude",
+            "program": node(),
+            "args": [repo().join("fixtures/agents/limits.mjs")],
+            "env": [{"name": "LIMITS_CHILD", "value": "1"}],
+            "agentVersion": "scripted",
+            "adapterVersion": null,
+            "adapter": null,
+            "meta": null,
+            "signIn": null,
+            "startMode": null,
+            "fallback": false,
+        });
+        self.provide(ready, None).await;
+    }
+
+    async fn memory(&mut self) -> Value {
+        let reply = self
+            .request("mozaic:agent", "mozaic:agent/session-memory", json!({}))
+            .await;
+        assert_eq!(reply["_tag"], "ok", "{reply}");
+        reply["value"].clone()
+    }
+}
+
+#[tokio::test]
+#[ignore = "runs the scripted limits agent with node, so it runs in the real tier after scripts/build-wasm"]
+async fn a_stopped_session_leaves_no_process_and_resumes_its_conversation_on_the_next_prompt() {
+    let mut rig = Rig::start(|_, _| Reply::text("unused")).await;
+    rig.provide_limits().await;
+    rig.watch_turns().await;
+    rig.prompt("hello").await;
+    rig.turn_where(|turn| turn["status"] == "finished").await;
+    let (group, members) = limits_group().expect("the limits agent runs");
+    assert!(
+        members >= 2,
+        "the agent and the child it started share a group"
+    );
+    let read = rig.memory().await;
+    assert_eq!(read.as_array().map(Vec::len), Some(1), "{read}");
+    assert_eq!(read[0]["strm"], rig.stream.as_str());
+    assert_eq!(read[0]["localOnly"], false);
+    assert!(
+        read[0]["rssKb"]
+            .as_str()
+            .and_then(|kb| kb.parse::<u64>().ok())
+            .unwrap_or(0)
+            > 1000,
+        "{read}"
+    );
+    let pids = rig
+        ._daemon
+        .paths
+        .extension_cache("mozaic:agent")
+        .join("pids");
+    assert_eq!(std::fs::read_dir(&pids).unwrap().count(), 1);
+
+    let stopped = rig.ask("mozaic:agent/stop-session", json!({})).await;
+    assert_eq!(stopped["_tag"], "ok", "{stopped}");
+    until_gone(group).await;
+    assert_eq!(rig.memory().await, json!([]));
+    let stream = rig.stream.clone();
+    watch(
+        &mut rig.client,
+        SESSION,
+        &stream,
+        "mozaic:agent/stopped-session",
+        json!({}),
+    )
+    .await;
+    answer_where(&mut rig.client, SESSION, |reason| {
+        reason == "you stopped it"
+    })
+    .await;
+    assert_eq!(std::fs::read_dir(&pids).unwrap().count(), 0);
+
+    rig.prompt("and again").await;
+    let turn = rig
+        .turn_where(|turn| turn["prompt"] == "and again" && turn["status"] == "finished")
+        .await;
+    assert!(turn["parts"].to_string().contains("resumed"), "{turn}");
+    let (again, _) = limits_group().expect("the resumed agent runs");
+
+    let ended = rig.ask("mozaic:agent/end-session", json!({})).await;
+    assert_eq!(ended["_tag"], "ok", "{ended}");
+    until_gone(again).await;
+    watch(
+        &mut rig.client,
+        ITEMS,
+        &stream,
+        "mozaic:agent/current-session",
+        json!({}),
+    )
+    .await;
+    answer_where(&mut rig.client, ITEMS, |session| {
+        session["ended"] == "you ended it"
+    })
+    .await;
+}
