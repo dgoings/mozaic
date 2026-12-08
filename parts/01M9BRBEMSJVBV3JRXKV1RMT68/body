@@ -1,0 +1,1 @@
+retiring entries were removed only by the next ensure; end-session on a stopped session saw it as still stopping. still_retiring now checks the gone signal and clears finished entries.
