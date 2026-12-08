@@ -1,0 +1,1 @@
+The badge and the Repeats badge are carried in the event id (ics:<hash>~r) so the agenda-event record keeps its shape. Rig test: an agent set-day to empty leaves the file's events, and the file's events survive the agent replacing its own.
