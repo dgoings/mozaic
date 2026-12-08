@@ -9,10 +9,12 @@ use mozaic_terminal::BlockFinished;
 use mozaic_test::Rig;
 use mozaic_wit_json::{U64, WitResult};
 use mozaic_workflows::{
-    Outcome, PACKAGE, Remove, Restore, RunFinished, RunNow, RunStarted, Runs, Save, Switch,
-    Workflow, WorkflowPaused, Workflows,
+    AddStep, Clock, DraftWhen, Drafted, Edit, Open, Opened, Outcome, PACKAGE, Remove, RemoveStep,
+    RequestChoices, Restore, RunFinished, RunNow, RunStarted, Runs, Save, StepKind, Switch,
+    WhenKind, Workflow, WorkflowPaused, Workflows,
 };
 use serde_json::{Value, json};
+use std::time::Duration;
 
 const A: &str = "terminal:a";
 const ATTENTION: &str = mozaic_attention::PACKAGE;
@@ -36,6 +38,7 @@ fn workflow(id: &str, name: &str, steps: Value) -> Workflow {
     .unwrap()
 }
 
+#[track_caller]
 fn ok<T>(reply: WitResult<T, String>) -> T {
     match reply {
         WitResult::Ok { value } => value,
@@ -43,6 +46,7 @@ fn ok<T>(reply: WitResult<T, String>) -> T {
     }
 }
 
+#[track_caller]
 fn refused<T>(reply: WitResult<T, String>) -> String {
     match reply {
         WitResult::Ok { .. } => panic!("it was accepted"),
@@ -485,4 +489,215 @@ fn a_signal_a_workflow_raised_never_starts_a_workflow_but_one_from_elsewhere_doe
         },
     );
     rig.wait_for::<RunStarted>(PACKAGE, |started| started.workflow == "hears");
+}
+
+fn edit(fields: Value) -> Edit {
+    let mut all = json!({"id": ""});
+    all.as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    serde_json::from_value(all).unwrap()
+}
+
+fn morning_form() -> Edit {
+    edit(json!({
+        "name": "Morning triage", "time": "07:00",
+        "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+        "prompt1": "Triage my day", "folder1": "/Users/me/work", "provider1": ""
+    }))
+}
+
+fn add(kind: StepKind) -> AddStep {
+    AddStep {
+        kind,
+        request: None,
+    }
+}
+
+fn add_request(request: &str) -> AddStep {
+    AddStep {
+        kind: StepKind::Request,
+        request: Some(request.to_owned()),
+    }
+}
+
+fn open(id: Option<&str>) -> Open {
+    Open {
+        id: id.map(str::to_owned),
+    }
+}
+
+fn steps_in_draft(rig: &Rig) -> usize {
+    rig.query(PACKAGE, &Drafted { id: String::new() })
+        .steps
+        .len()
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn the_forms_make_the_morning_triage_workflow_and_save_changes_as_new_versions() {
+    let rig = rig();
+    wait_installed(&rig);
+    ok(rig.request(A, &open(Some(""))));
+    assert_eq!(rig.query(PACKAGE, &Opened {}), Some(String::new()));
+    ok(rig.request(
+        A,
+        &DraftWhen {
+            when: WhenKind::Schedule,
+        },
+    ));
+    ok(rig.request(A, &add(StepKind::Prompt)));
+    let draft = rig.query(PACKAGE, &Drafted { id: String::new() });
+    assert_eq!(draft.when, WhenKind::Schedule);
+    assert_eq!(draft.steps.len(), 1);
+    let id = ok(rig.request(A, &morning_form()));
+    assert_eq!(rig.query(PACKAGE, &Opened {}), Some(id.clone()));
+    let listed = rig.query(PACKAGE, &Workflows {});
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].workflow.name, "Morning triage");
+    assert_eq!(listed[0].workflow.version, 1);
+    assert!(!listed[0].workflow.on);
+    assert_eq!(steps_in_draft(&rig), 0);
+    let again = Edit {
+        id: id.clone(),
+        ..morning_form()
+    };
+    assert_eq!(ok(rig.request(A, &again)), id);
+    assert_eq!(rig.query(PACKAGE, &Workflows {})[0].workflow.version, 1);
+    let renamed = Edit {
+        id: id.clone(),
+        name: Some("Morning triage v2".to_owned()),
+        ..morning_form()
+    };
+    assert_eq!(ok(rig.request(A, &renamed)), id);
+    assert_eq!(rig.query(PACKAGE, &Workflows {})[0].versions, [1, 2]);
+    ok(rig.request(
+        A,
+        &Restore {
+            id: id.clone(),
+            version: 1,
+        },
+    ));
+    let listed = rig.query(PACKAGE, &Workflows {});
+    assert_eq!(listed[0].workflow.name, "Morning triage");
+    assert_eq!(listed[0].versions, [1, 2, 3]);
+    ok(rig.request(A, &open(None)));
+    assert_eq!(rig.query(PACKAGE, &Opened {}), None);
+    assert!(refused(rig.request(A, &open(Some("gone")))).contains("no workflow has the id"));
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn the_forms_say_what_save_refuses_and_do_not_offer_it() {
+    let rig = rig();
+    wait_installed(&rig);
+    assert!(refused(rig.request(A, &add(StepKind::Signal))).contains("pick a workflow"));
+    ok(rig.request(A, &open(Some(""))));
+    let names = |rig: &Rig| -> Vec<String> {
+        let entries = ok(rig.request(A, &RequestChoices {}));
+        entries.iter().map(|entry| entry.label.clone()).collect()
+    };
+    assert_eq!(
+        names(&rig),
+        ["attention", "schedules", "terminal", "todo", "workflows"]
+    );
+    ok(rig.request(
+        A,
+        &DraftWhen {
+            when: WhenKind::Event,
+        },
+    ));
+    assert_eq!(names(&rig), ["attention", "todo", "workflows"]);
+    assert!(
+        refused(rig.request(A, &add_request("mozaic:terminal/run")))
+            .contains("only Run now can start")
+    );
+    assert!(
+        refused(rig.request(A, &add_request("mozaic:workflows/save")))
+            .contains("only you can save")
+    );
+    for _ in 0..5 {
+        ok(rig.request(A, &add(StepKind::Signal)));
+    }
+    assert!(refused(rig.request(A, &add(StepKind::Signal))).contains("at most 5"));
+    for _ in 0..5 {
+        ok(rig.request(A, &RemoveStep {}));
+    }
+    assert!(refused(rig.request(A, &RemoveStep {})).contains("no step to remove"));
+    ok(rig.request(
+        A,
+        &DraftWhen {
+            when: WhenKind::Manual,
+        },
+    ));
+    let nothing = edit(json!({"name": "Nothing"}));
+    assert!(refused(rig.request(A, &nothing)).contains("at least one step"));
+    ok(rig.request(A, &add_request("mozaic:terminal/run")));
+    mozaic_test::until("the request step added", || {
+        (steps_in_draft(&rig) == 1).then_some(())
+    });
+    assert!(
+        refused(rig.request(
+            A,
+            &DraftWhen {
+                when: WhenKind::Schedule
+            }
+        ))
+        .contains("only Run now can start")
+    );
+    ok(rig.request(A, &RemoveStep {}));
+    ok(rig.request(
+        A,
+        &DraftWhen {
+            when: WhenKind::Schedule,
+        },
+    ));
+    ok(rig.request(A, &add(StepKind::Prompt)));
+    let both = edit(json!({
+        "name": "x", "time": "07:00", "every": "30", "prompt1": "p", "folder1": "/a"
+    }));
+    assert!(refused(rig.request(A, &both)).contains("not both"));
+    assert!(rig.query(PACKAGE, &Workflows {}).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built workflows extension, which the real tier builds"]
+fn a_request_step_starts_with_its_requests_parameter_names_read_from_its_wit_and_the_zone_is_noted()
+{
+    let rig = rig();
+    let mut todo = offering("mozaic:todo", &["add"], &["todo-added"]);
+    todo.folder = format!("{}/../todo", env!("CARGO_MANIFEST_DIR"));
+    rig.log(
+        mozaic_catalog::PACKAGE,
+        &mozaic_catalog::ExtensionsLoaded {
+            extensions: vec![
+                offering(PACKAGE, &["run-now"], &[]),
+                offering(SCHEDULES, &["set", "remove"], &["schedule-fired"]),
+                todo,
+            ],
+        },
+    );
+    mozaic_test::until("catalog listing todo", || {
+        rig.query(mozaic_catalog::PACKAGE, &mozaic_catalog::Installed {})
+            .iter()
+            .any(|extension| extension.pkg == "mozaic:todo")
+            .then_some(())
+    });
+    ok(rig.request(A, &open(Some(""))));
+    ok(rig.request(A, &add_request("mozaic:todo/add")));
+    let draft = mozaic_test::until("the request's parameters read", || {
+        let draft = rig.query(PACKAGE, &Drafted { id: String::new() });
+        (draft.steps.len() == 1).then_some(draft)
+    });
+    let args: Value = serde_json::from_str(draft.steps[0].args.as_deref().unwrap()).unwrap();
+    assert!(args.as_object().unwrap().contains_key("text"), "{args}");
+    let offset = mozaic_test::until("the time zone noted", || {
+        if let Some(process) = rig.spawned_within(Duration::from_millis(200)) {
+            assert_eq!(process.program, "/bin/date");
+            process.send_line("-0500");
+            process.exit(Some(0));
+        }
+        rig.query(PACKAGE, &Clock {})
+    });
+    assert_eq!(offset, -300);
 }

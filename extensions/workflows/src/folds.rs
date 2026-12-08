@@ -1,41 +1,41 @@
-use mozaic_ui::{
-    Action, Block, EmptyState, Grouping, ListEntry, Listing, Row, SectionHeading, Tone,
-};
+use mozaic_ui::Block;
 use mozaic_wit_json::{Event, U64};
 use serde::{Deserialize, Serialize};
 
+use crate::draft;
 use crate::limits::{MOST_REMOVED, MOST_RUNS, MOST_STEPS, MOST_VERSIONS, MOST_WORKFLOWS};
 use crate::mozaic_workflows::{
-    Fold, HeldReply, Listed, OpenRunsReply, Outcome, PACKAGE, PanelReply, Run, RunFinished,
-    RunPrompted, RunStarted, RunTerminalReply, RunsReply, ScheduleTrigger, StepFinished,
-    StepResult, TerminalReply, Trigger, Upcasters, VersionReply, Weekday, Workflow, WorkflowPaused,
-    WorkflowRemoved, WorkflowSaved, WorkflowSwitched, WorkflowTerminal, WorkflowsReply,
+    AppReply, ClockNoted, ClockReply, Draft, DraftChanged, DraftDropped, DraftedReply, Fold,
+    HeldReply, Here, Listed, NotedTriggersReply, OpenRunsReply, OpenedReply, PanelReply, Run,
+    RunFinished, RunPrompted, RunStarted, RunTerminalReply, RunsReply, StepFinished, StepResult,
+    TerminalReply, TriggerDoc, TriggersNoted, Upcasters, VersionReply, Workflow, WorkflowOpened,
+    WorkflowPaused, WorkflowRemoved, WorkflowSaved, WorkflowSwitched, WorkflowTerminal,
+    WorkflowsReply,
 };
-
-const NOTHING_SAVED: &str = "Ask your agent to save one with the workflows tool. Run now sends each step in order, and a run is recorded as it goes.";
+use crate::page::{self, View};
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Held {
-    versions: Vec<Workflow>,
-    removed_at: Option<u64>,
-    paused: Option<String>,
-    runs: Vec<Run>,
+pub struct Held {
+    pub versions: Vec<Workflow>,
+    pub removed_at: Option<u64>,
+    pub paused: Option<String>,
+    pub runs: Vec<Run>,
     #[serde(default)]
-    terminal: Option<String>,
+    pub terminal: Option<String>,
     #[serde(default)]
-    prompted: Vec<(String, String)>,
+    pub prompted: Vec<(String, String)>,
 }
 
 impl Held {
-    fn latest(&self) -> &Workflow {
+    pub fn latest(&self) -> &Workflow {
         &self.versions[self.versions.len() - 1]
     }
 
-    fn id(&self) -> &str {
+    pub fn id(&self) -> &str {
         &self.latest().id
     }
 
-    fn removed(&self) -> bool {
+    pub fn removed(&self) -> bool {
         self.removed_at.is_some()
     }
 }
@@ -43,208 +43,14 @@ impl Held {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Workflows {
     held: Vec<Held>,
-}
-
-fn button(label: &str, request: &str, payload: serde_json::Value, confirm: Option<&str>) -> Action {
-    Action {
-        label: label.to_owned(),
-        request: format!("{PACKAGE}/{request}"),
-        payload: payload.to_string(),
-        strm: None,
-        confirm: confirm.map(str::to_owned),
-    }
-}
-
-fn last_words(last: Option<&Run>) -> (Tone, String) {
-    match last.map(|run| (&run.outcome, run)) {
-        None => (Tone::Idle, "hasn't run yet".to_owned()),
-        Some((None, _)) => (Tone::Info, "running".to_owned()),
-        Some((Some(Outcome::Finished), _)) => (Tone::Ok, "finished".to_owned()),
-        Some((Some(Outcome::Failed { value }), _)) => (Tone::Bad, format!("failed, {value}")),
-        Some((Some(Outcome::Interrupted), _)) => (Tone::Warn, "interrupted".to_owned()),
-        Some((Some(Outcome::Skipped { value }), _)) => (Tone::Idle, format!("skipped, {value}")),
-    }
-}
-
-fn entry(row: Row, actions: Vec<Action>, key: &str) -> ListEntry {
-    ListEntry {
-        row,
-        actions,
-        key: Some(key.to_owned()),
-        glyph: None,
-        color: None,
-        current: false,
-        open: None,
-        rename: None,
-        menu: Vec::new(),
-        workspace: None,
-        icon: None,
-        controls: Vec::new(),
-        badges: Vec::new(),
-        edge: None,
-        tags: Vec::new(),
-        group: None,
-        mark: None,
-    }
-}
-
-fn listing(entries: Vec<ListEntry>) -> Block {
-    Block::Listing(Listing {
-        entries,
-        grouping: Grouping::AsGiven,
-        fold_in_front: false,
-        empty: None,
-        reorder: None,
-        stacked: Some(true),
-    })
-}
-
-fn heading(title: &str, count: usize) -> Block {
-    Block::Section(SectionHeading {
-        title: title.to_owned(),
-        count: Some(count.to_string()),
-        folds: None,
-        closed: None,
-        sort: None,
-        actions: Vec::new(),
-    })
-}
-
-fn day_words(days: &[Weekday]) -> String {
-    let weekdays = [
-        Weekday::Monday,
-        Weekday::Tuesday,
-        Weekday::Wednesday,
-        Weekday::Thursday,
-        Weekday::Friday,
-    ];
-    if days.is_empty() || days.len() == 7 {
-        return "Every day".to_owned();
-    }
-    if days.len() == 5 && weekdays.iter().all(|day| days.contains(day)) {
-        return "Weekdays".to_owned();
-    }
-    let short = |day: &Weekday| match day {
-        Weekday::Monday => "Mon",
-        Weekday::Tuesday => "Tue",
-        Weekday::Wednesday => "Wed",
-        Weekday::Thursday => "Thu",
-        Weekday::Friday => "Fri",
-        Weekday::Saturday => "Sat",
-        Weekday::Sunday => "Sun",
-    };
-    days.iter().map(short).collect::<Vec<_>>().join(", ")
-}
-
-fn trigger_words(when: &Trigger) -> String {
-    match when {
-        Trigger::Manual => "By hand".to_owned(),
-        Trigger::Schedule {
-            value: ScheduleTrigger::Daily(rule),
-        } => format!("{} {}", day_words(&rule.days), rule.time),
-        Trigger::Schedule {
-            value: ScheduleTrigger::Every { value },
-        } => format!("Every {value} minutes"),
-        Trigger::Fact(fact) => format!(
-            "When {}",
-            fact.r#type
-                .rsplit('/')
-                .next()
-                .unwrap_or(&fact.r#type)
-                .replace('-', " ")
-        ),
-    }
-}
-
-fn live_row(held: &Held) -> ListEntry {
-    let workflow = held.latest();
-    let (mut tone, last) = last_words(held.runs.last());
-    let state = match &held.paused {
-        Some(why) => {
-            tone = Tone::Warn;
-            format!("Paused, {why}")
-        }
-        None if workflow.on => "On".to_owned(),
-        None => "Off".to_owned(),
-    };
-    let steps = workflow.steps.len();
-    let detail = format!(
-        "{state} · {} · {steps} step{} · Last run: {last}",
-        trigger_words(&workflow.when),
-        if steps == 1 { "" } else { "s" }
-    );
-    let switch = match (&held.paused, workflow.on) {
-        (Some(_), _) => button(
-            "Resume",
-            "switch",
-            serde_json::json!({"id": workflow.id, "on": true}),
-            None,
-        ),
-        (None, true) => button(
-            "Turn off",
-            "switch",
-            serde_json::json!({"id": workflow.id, "on": false}),
-            None,
-        ),
-        (None, false) => button(
-            "Turn on",
-            "switch",
-            serde_json::json!({"id": workflow.id, "on": true}),
-            None,
-        ),
-    };
-    let actions = vec![
-        button(
-            "Run now",
-            "run-now",
-            serde_json::json!({"id": workflow.id}),
-            None,
-        ),
-        switch,
-        button(
-            "Remove",
-            "remove",
-            serde_json::json!({"id": workflow.id}),
-            Some("Remove this workflow? It stays under Removed, with every version."),
-        ),
-    ];
-    entry(
-        Row {
-            tone: Some(tone),
-            label: workflow.name.clone(),
-            detail: Some(detail),
-            panel: held
-                .runs
-                .last()
-                .and_then(|run| held.prompted.iter().find(|(kept, _)| *kept == run.id))
-                .map(|(_, panel)| panel.clone()),
-        },
-        actions,
-        &workflow.id,
-    )
-}
-
-fn removed_row(held: &Held) -> ListEntry {
-    let workflow = held.latest();
-    entry(
-        Row {
-            tone: Some(Tone::Idle),
-            label: workflow.name.clone(),
-            detail: Some(format!(
-                "{} version{} kept",
-                held.versions.len(),
-                if held.versions.len() == 1 { "" } else { "s" }
-            )),
-            panel: None,
-        },
-        vec![button(
-            "Restore",
-            "restore",
-            serde_json::json!({"id": workflow.id, "version": workflow.version}),
-            None,
-        )],
-        &workflow.id,
-    )
+    #[serde(default)]
+    opened: Option<String>,
+    #[serde(default)]
+    drafts: Vec<(String, Draft)>,
+    #[serde(default)]
+    triggers: Vec<TriggerDoc>,
+    #[serde(default)]
+    offset: Option<i32>,
 }
 
 fn listed_of(held: &Held) -> Listed {
@@ -257,7 +63,33 @@ fn listed_of(held: &Held) -> Listed {
     }
 }
 
+fn folder_of(here: &Here) -> Option<String> {
+    here.folders
+        .as_ref()
+        .and_then(|folders| folders.first().cloned())
+        .or_else(|| {
+            here.panels
+                .iter()
+                .filter_map(|panel| panel.folder.clone())
+                .next()
+        })
+}
+
 impl Workflows {
+    fn draft_for(&self, id: &str) -> Draft {
+        if let Some((_, draft)) = self.drafts.iter().find(|(kept, _)| kept == id) {
+            return draft.clone();
+        }
+        match self
+            .held
+            .iter()
+            .find(|held| !held.removed() && held.id() == id)
+        {
+            Some(held) => draft::of(held.latest()),
+            None => draft::fresh(),
+        }
+    }
+
     fn find_mut(&mut self, id: &str) -> Option<&mut Held> {
         self.held.iter_mut().find(|held| held.id() == id)
     }
@@ -281,6 +113,10 @@ impl Workflows {
         }
     }
 
+    fn drop_draft(&mut self, id: &str) {
+        self.drafts.retain(|(kept, _)| kept != id);
+    }
+
     fn run_mut(&mut self, run: &str) -> Option<&mut Run> {
         self.held
             .iter_mut()
@@ -296,12 +132,15 @@ impl Fold for Workflows {
             if held.latest().version >= workflow.version {
                 return Ok(());
             }
+            let id = workflow.id.clone();
             held.versions.push(workflow);
             if held.versions.len() > MOST_VERSIONS {
                 held.versions.remove(0);
             }
             held.removed_at = None;
+            self.drop_draft(&id);
         } else if self.live() < MOST_WORKFLOWS {
+            self.drop_draft(&workflow.id);
             self.held.push(Held {
                 versions: vec![workflow],
                 removed_at: None,
@@ -427,6 +266,36 @@ impl Fold for Workflows {
         Ok(())
     }
 
+    fn workflow_opened(&mut self, event: Event<WorkflowOpened>) -> Result<(), String> {
+        self.opened = event.payload.id;
+        Ok(())
+    }
+
+    fn draft_changed(&mut self, event: Event<DraftChanged>) -> Result<(), String> {
+        let DraftChanged { id, draft } = event.payload;
+        self.drop_draft(&id);
+        self.drafts.push((id, draft));
+        if self.drafts.len() > MOST_WORKFLOWS + 1 {
+            self.drafts.remove(0);
+        }
+        Ok(())
+    }
+
+    fn draft_dropped(&mut self, event: Event<DraftDropped>) -> Result<(), String> {
+        self.drop_draft(&event.payload.id);
+        Ok(())
+    }
+
+    fn triggers_noted(&mut self, event: Event<TriggersNoted>) -> Result<(), String> {
+        self.triggers = event.payload.triggers;
+        Ok(())
+    }
+
+    fn clock_noted(&mut self, event: Event<ClockNoted>) -> Result<(), String> {
+        self.offset = Some(event.payload.offset_minutes);
+        Ok(())
+    }
+
     fn workflows(&self) -> WorkflowsReply {
         self.held.iter().map(listed_of).collect()
     }
@@ -478,34 +347,44 @@ impl Fold for Workflows {
             .collect()
     }
 
+    fn opened(&self) -> OpenedReply {
+        self.opened.clone()
+    }
+
+    fn drafted(&self, id: String) -> DraftedReply {
+        self.draft_for(&id)
+    }
+
+    fn noted_triggers(&self) -> NotedTriggersReply {
+        self.triggers.clone()
+    }
+
+    fn clock(&self) -> ClockReply {
+        self.offset
+    }
+
     fn panel(&self) -> PanelReply {
-        let live: Vec<ListEntry> = self
-            .held
-            .iter()
-            .filter(|held| !held.removed())
-            .map(live_row)
-            .collect();
-        let removed: Vec<ListEntry> = self
-            .held
-            .iter()
-            .filter(|held| held.removed())
-            .map(removed_row)
-            .collect();
-        let mut blocks = Vec::new();
-        if live.is_empty() {
-            blocks.push(Block::Empty(EmptyState {
-                icon: None,
-                title: "No workflows".to_owned(),
-                detail: Some(NOTHING_SAVED.to_owned()),
-                action: None,
-            }));
-        } else {
-            blocks.push(listing(live));
-        }
-        if !removed.is_empty() {
-            blocks.push(heading("Removed", removed.len()));
-            blocks.push(listing(removed));
-        }
+        self.app(Here {
+            workspace: None,
+            panels: Vec::new(),
+            chosen: None,
+            home: String::new(),
+            folders: None,
+        })
+    }
+
+    fn app(&self, here: Here) -> AppReply {
+        let opened = self.opened.as_deref();
+        let draft = self.draft_for(opened.unwrap_or_default());
+        let view = View {
+            held: &self.held,
+            opened,
+            draft: &draft,
+            triggers: &self.triggers,
+            offset: self.offset.unwrap_or(0),
+            folder: folder_of(&here),
+        };
+        let blocks: Vec<Block> = page::blocks(&view);
         blocks
     }
 }
@@ -521,6 +400,18 @@ mod tests {
 
     fn folded() -> Folded<Workflows> {
         mozaic_fold::folded!(Workflows, crate::mozaic_workflows)
+    }
+
+    fn here() -> Here {
+        serde_json::from_value(json!({
+            "workspace": null, "panels": [], "chosen": null, "home": "/Users/me",
+            "folders": ["/Users/me/work"]
+        }))
+        .unwrap()
+    }
+
+    fn panel_of(folded: &Folded<Workflows>) -> Vec<Block> {
+        folded.state.app(here())
     }
 
     fn workflow(id: &str, name: &str, version: u32) -> Value {
@@ -565,9 +456,7 @@ mod tests {
             "workflow-terminal",
             json!({"id": "w", "panel": "terminal:z"}),
         );
-        let panel = serde_json::to_value(folded.state.panel())
-            .unwrap()
-            .to_string();
+        let panel = serde_json::to_value(panel_of(&folded)).unwrap().to_string();
         assert!(panel.contains("Weekdays 07:00"), "{panel}");
         assert!(panel.contains("terminal:z"), "{panel}");
         assert_eq!(
@@ -581,23 +470,6 @@ mod tests {
             Some("terminal:z".to_owned())
         );
         assert_eq!(folded.state.run_terminal("01X".to_owned()), None);
-    }
-
-    #[test]
-    fn a_trigger_is_put_in_words_for_the_row() {
-        assert_eq!(trigger_words(&Trigger::Manual), "By hand");
-        let every: Trigger = serde_json::from_value(
-            json!({"_tag": "schedule", "value": {"_tag": "every", "value": 30}}),
-        )
-        .unwrap();
-        assert_eq!(trigger_words(&every), "Every 30 minutes");
-        let fact: Trigger = serde_json::from_value(
-            json!({"_tag": "fact", "type": "mozaic:workbook-board/task-moved", "conditions": []}),
-        )
-        .unwrap();
-        assert_eq!(trigger_words(&fact), "When task moved");
-        assert_eq!(day_words(&[Weekday::Monday, Weekday::Friday]), "Mon, Fri");
-        assert_eq!(day_words(&[]), "Every day");
     }
 
     #[test]
@@ -646,18 +518,14 @@ mod tests {
         save(&mut folded, "b", "Wrap up", 1);
         folded.fold("workflow-removed", json!({"id": "a"}));
         assert_eq!(listed(&folded)[0]["removed"], true);
-        let panel = serde_json::to_value(folded.state.panel())
-            .unwrap()
-            .to_string();
+        let panel = serde_json::to_value(panel_of(&folded)).unwrap().to_string();
         assert!(panel.contains("Removed") && panel.contains("Restore"));
         assert!(panel.contains("Wrap up") && panel.contains("Run now"));
         save(&mut folded, "a", "Morning", 2);
         let now = listed(&folded);
         assert_eq!(now[0]["removed"], false);
         assert_eq!(now[0]["versions"], json!([1, 2]));
-        let panel = serde_json::to_value(folded.state.panel())
-            .unwrap()
-            .to_string();
+        let panel = serde_json::to_value(panel_of(&folded)).unwrap().to_string();
         assert!(!panel.contains("Restore"));
     }
 
@@ -719,7 +587,7 @@ mod tests {
         let now = listed(&folded);
         assert_eq!(now[0]["last"]["outcome"]["_tag"], "interrupted");
         assert!(
-            serde_json::to_string(&folded.state.panel())
+            serde_json::to_string(&panel_of(&folded))
                 .unwrap()
                 .contains("interrupted")
         );
@@ -741,12 +609,314 @@ mod tests {
         let runs = serde_json::to_value(folded.state.runs("a".to_owned())).unwrap();
         assert_eq!(runs[0]["steps"][0]["reply"], "raised");
         assert_eq!(listed(&folded)[0]["paused"], "it started too often");
-        let panel = serde_json::to_value(folded.state.panel())
-            .unwrap()
-            .to_string();
+        let panel = serde_json::to_value(panel_of(&folded)).unwrap().to_string();
         assert!(panel.contains("Paused, it started too often") && panel.contains("Resume"));
         folded.fold("workflow-switched", json!({"id": "a", "on": true}));
         assert_eq!(listed(&folded)[0]["paused"], Value::Null);
         assert_eq!(listed(&folded)[0]["workflow"]["on"], true);
+    }
+
+    fn blocks(folded: &Folded<Workflows>) -> Vec<Value> {
+        serde_json::to_value(panel_of(folded))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn tag_at(blocks: &[Value], tag: &str) -> Option<usize> {
+        blocks.iter().position(|block| block["_tag"] == tag)
+    }
+
+    fn form_fields(blocks: &[Value]) -> Vec<String> {
+        blocks[tag_at(blocks, "form").unwrap()]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|field| field["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn field<'a>(blocks: &'a [Value], name: &str) -> &'a Value {
+        blocks[tag_at(blocks, "form").unwrap()]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["name"] == name)
+            .unwrap()
+    }
+
+    fn open(folded: &mut Folded<Workflows>, id: Value) {
+        folded.fold("workflow-opened", json!({"id": id}));
+    }
+
+    fn morning(folded: &mut Folded<Workflows>) {
+        let mut triage = workflow("morning", "Morning triage", 1);
+        triage["when"] = json!({"_tag": "schedule", "value": {"_tag": "daily",
+            "time": "07:00", "days": ["monday", "tuesday", "wednesday", "thursday", "friday"]}});
+        triage["steps"] = json!([{"_tag": "prompt", "text": "Triage my day",
+            "folder": "/Users/me/work", "provider": null}]);
+        folded.fold("workflow-saved", json!({"workflow": triage}));
+    }
+
+    fn listing_rows(blocks: &[Value], after: &str) -> Vec<Value> {
+        let at = blocks
+            .iter()
+            .position(|block| block["_tag"] == "section" && block["title"] == after)
+            .unwrap();
+        blocks[at + 1]["entries"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn the_list_says_when_each_workflow_starts_and_how_its_last_run_went_and_removed_ones_wait_to_be_restored()
+     {
+        let mut folded = folded();
+        morning(&mut folded);
+        save(&mut folded, "b", "Wrap up", 1);
+        folded.fold("clock-noted", json!({"offsetMinutes": -300}));
+        folded.fold("workflow-removed", json!({"id": "b"}));
+        start(&mut folded, "morning", "r1");
+        end(&mut folded, "r1", json!({"_tag": "finished"}));
+        let blocks = blocks(&folded);
+        let live = listing_rows(&blocks, "Workflows");
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0]["row"]["label"], "Morning triage");
+        let detail = live[0]["row"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("Weekdays 07:00") && detail.contains("Last run: finished"),
+            "{detail}"
+        );
+        assert_eq!(live[0]["mark"], "done");
+        assert_eq!(live[0]["badges"][0]["text"], "Off");
+        let removed = listing_rows(&blocks, "Removed");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0]["row"]["label"], "Wrap up");
+        assert_eq!(removed[0]["actions"][0]["label"], "Restore");
+    }
+
+    #[test]
+    fn nothing_shows_beside_the_list_until_a_workflow_or_a_new_one_is_picked() {
+        let mut folded = folded();
+        morning(&mut folded);
+        let closed = blocks(&folded);
+        let split = tag_at(&closed, "split").unwrap();
+        assert_eq!(closed[split]["chosen"], false);
+        assert_eq!(closed[split + 1]["_tag"], "empty");
+        open(&mut folded, json!("morning"));
+        let picked = blocks(&folded);
+        assert_eq!(picked[tag_at(&picked, "split").unwrap()]["chosen"], true);
+        assert_eq!(field(&picked, "name")["value"], "Morning triage");
+        open(&mut folded, json!(""));
+        let fresh = blocks(&folded);
+        let header = &fresh[tag_at(&fresh, "header").unwrap()];
+        assert_eq!(header["title"], "New workflow");
+        assert_eq!(field(&fresh, "name")["value"], "");
+        open(&mut folded, json!("gone"));
+        let missing = blocks(&folded);
+        assert_eq!(missing[tag_at(&missing, "split").unwrap()]["chosen"], false);
+    }
+
+    #[test]
+    fn the_form_keeps_its_place_and_its_save_button_while_the_list_and_the_steps_change() {
+        let mut folded = folded();
+        morning(&mut folded);
+        save(&mut folded, "b", "Wrap up", 1);
+        open(&mut folded, json!("morning"));
+        let before = blocks(&folded);
+        let place = tag_at(&before, "form").unwrap();
+        let button = before[place]["buttons"].clone();
+        folded.fold("workflow-removed", json!({"id": "b"}));
+        let draft = |when: &str, steps: Value| json!({"id": "morning", "draft": {"when": when, "steps": steps}});
+        folded.fold(
+            "draft-changed",
+            draft(
+                "event",
+                json!([{"kind": "prompt", "request": null, "args": null},
+                {"kind": "signal", "request": null, "args": null}]),
+            ),
+        );
+        folded.fold("clock-noted", json!({"offsetMinutes": 60}));
+        let after = blocks(&folded);
+        assert_eq!(tag_at(&after, "form"), Some(place));
+        assert_eq!(after[place]["buttons"], button);
+        open(&mut folded, json!(""));
+        assert_eq!(tag_at(&blocks(&folded), "form"), Some(place));
+    }
+
+    #[test]
+    fn the_form_asks_for_what_the_draft_has_and_starts_from_the_saved_workflow() {
+        let mut folded = folded();
+        morning(&mut folded);
+        open(&mut folded, json!("morning"));
+        let saved = blocks(&folded);
+        assert_eq!(
+            form_fields(&saved),
+            [
+                "name",
+                "days",
+                "time",
+                "every",
+                "prompt1",
+                "folder1",
+                "provider1"
+            ]
+        );
+        assert_eq!(field(&saved, "time")["value"], "07:00");
+        assert_eq!(
+            field(&saved, "days")["value"],
+            "[\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\"]"
+        );
+        assert_eq!(field(&saved, "prompt1")["value"], "Triage my day");
+        assert_eq!(field(&saved, "folder1")["value"], "/Users/me/work");
+        folded.fold(
+            "triggers-noted",
+            json!({"triggers": [
+                {"type": "mozaic:terminal/block-finished", "doc": "A command finished in a terminal. More words.",
+                 "fields": ["exitCode"], "text": [], "offered": true},
+                {"type": "mozaic:git/branch-changed", "doc": null, "fields": [], "text": [], "offered": false}
+            ]}),
+        );
+        folded.fold(
+            "draft-changed",
+            json!({"id": "morning", "draft": {"when": "event", "steps": [
+                {"kind": "request", "request": "mozaic:todo/add", "args": "{\n  \"text\": \"\"\n}"},
+                {"kind": "signal", "request": null, "args": null}]}}),
+        );
+        let event = blocks(&folded);
+        assert_eq!(
+            form_fields(&event),
+            [
+                "name",
+                "fact",
+                "condition1",
+                "condition2",
+                "condition3",
+                "args1",
+                "severity2",
+                "title2"
+            ]
+        );
+        let options = field(&event, "fact")["input"]["value"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0]["label"], "A command finished in a terminal");
+        assert_eq!(field(&event, "args1")["value"], "{\n  \"text\": \"\"\n}");
+        assert_eq!(field(&event, "severity2")["value"], "info");
+        let shape = &event[tag_at(&event, "split").unwrap() + 3];
+        let rows = shape["entries"].as_array().unwrap();
+        assert_eq!(rows[0]["controls"][0]["text"], "Event");
+        assert_eq!(rows[1]["row"]["detail"], "Send mozaic:todo/add");
+        let steps = rows.last().unwrap();
+        assert_eq!(steps["controls"][0]["more"], "request-choices");
+        assert_eq!(rows[2]["actions"][0]["label"], "Remove");
+        assert_eq!(rows[1]["actions"].as_array().unwrap().len(), 0);
+        folded.fold(
+            "workflow-saved",
+            json!({"workflow": {
+            "id": "morning", "name": "Morning triage", "version": 2, "when": {"_tag": "manual"},
+            "steps": [{"_tag": "signal", "severity": "info", "title": "Hi"}], "on": false}}),
+        );
+        assert_eq!(folded.state.drafted("morning".to_owned()).steps.len(), 1);
+        assert_eq!(
+            form_fields(&blocks(&folded)),
+            ["name", "severity1", "title1"]
+        );
+    }
+
+    #[test]
+    fn a_request_step_the_workflow_already_has_keeps_its_args_and_its_own_stream() {
+        let mut folded = folded();
+        let mut sends = workflow("sends", "Sends", 1);
+        sends["steps"] = json!([{"_tag": "request", "stream": "terminal:a",
+            "type": "mozaic:terminal/run", "args": "{\"command\": \"ls\"}"}]);
+        folded.fold("workflow-saved", json!({"workflow": sends}));
+        open(&mut folded, json!("sends"));
+        let shown = blocks(&folded);
+        assert_eq!(form_fields(&shown), ["name", "args1", "stream1"]);
+        assert_eq!(field(&shown, "args1")["value"], "{\"command\": \"ls\"}");
+        assert_eq!(field(&shown, "stream1")["value"], "terminal:a");
+    }
+
+    #[test]
+    fn runs_show_the_last_five_newest_first_and_a_prompted_one_opens_its_terminal() {
+        let mut folded = folded();
+        morning(&mut folded);
+        for number in 0..7 {
+            let run = format!("r{number}");
+            start(&mut folded, "morning", &run);
+            end(&mut folded, &run, json!({"_tag": "finished"}));
+        }
+        folded.fold("run-prompted", json!({"run": "r6", "panel": "terminal:z"}));
+        open(&mut folded, json!("morning"));
+        let shown = blocks(&folded);
+        let runs = listing_rows(&shown, "Runs");
+        assert_eq!(runs.len(), 5);
+        assert_eq!(runs[0]["row"]["panel"], "terminal:z");
+        assert_eq!(runs[0]["key"], "r6");
+        assert_eq!(runs[4]["key"], "r2");
+        assert!(
+            runs[0]["row"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("by you")
+        );
+    }
+
+    #[test]
+    fn versions_list_the_newest_ten_and_each_but_the_latest_restores() {
+        let mut folded = folded();
+        for version in 1..=12 {
+            save(&mut folded, "a", &format!("Morning {version}"), version);
+        }
+        open(&mut folded, json!("a"));
+        let shown = blocks(&folded);
+        let versions = listing_rows(&shown, "Versions");
+        assert_eq!(versions.len(), 10);
+        assert_eq!(versions[0]["row"]["label"], "Version 12");
+        assert_eq!(versions[0]["actions"].as_array().unwrap().len(), 0);
+        assert_eq!(versions[1]["actions"][0]["label"], "Restore");
+        assert_eq!(
+            serde_json::from_str::<Value>(versions[1]["actions"][0]["payload"].as_str().unwrap())
+                .unwrap(),
+            json!({"id": "a", "version": 11})
+        );
+    }
+
+    #[test]
+    fn a_paused_workflow_says_why_and_can_be_resumed_from_the_list_and_from_its_page() {
+        let mut folded = folded();
+        morning(&mut folded);
+        folded.fold("workflow-switched", json!({"id": "morning", "on": true}));
+        folded.fold(
+            "workflow-paused",
+            json!({"id": "morning", "why": "its agent didn't answer in 30 minutes"}),
+        );
+        open(&mut folded, json!("morning"));
+        let shown = blocks(&folded);
+        let row = &listing_rows(&shown, "Workflows")[0];
+        assert_eq!(row["badges"][0]["text"], "Paused");
+        assert!(
+            row["row"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("its agent didn't answer in 30 minutes")
+        );
+        assert_eq!(row["actions"][1]["label"], "Resume");
+        let header = &shown[tag_at(&shown, "header").unwrap()];
+        assert_eq!(header["primary"]["label"], "Resume");
+        assert!(
+            header["description"]
+                .as_str()
+                .unwrap()
+                .contains("its agent didn't answer")
+        );
+        folded.fold("workflow-switched", json!({"id": "morning", "on": true}));
+        let resumed = blocks(&folded);
+        assert_eq!(
+            resumed[tag_at(&resumed, "header").unwrap()]["primary"]["label"],
+            "Run now"
+        );
     }
 }

@@ -30,6 +30,26 @@ pub fn iso(utc_ms: i64) -> String {
     )
 }
 
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+pub fn moment(utc_ms: i64, offset_minutes: i32) -> String {
+    let local = utc_ms + i64::from(offset_minutes) * 60_000;
+    let days = local.div_euclid(DAY_MS);
+    let minutes = local.rem_euclid(DAY_MS) / 60_000;
+    let (_, month, day) = civil_from_days(days);
+    let weekday = usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0);
+    format!(
+        "{} {day} {} {:02}:{:02}",
+        WEEKDAYS[weekday],
+        MONTHS[usize::try_from(month - 1).unwrap_or(0)],
+        minutes / 60,
+        minutes % 60
+    )
+}
+
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -41,6 +61,13 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moment_is_written_in_the_offsets_time_with_its_weekday() {
+        assert_eq!(moment(1_796_986_800_000, 0), "Fri 11 Dec 11:00");
+        assert_eq!(moment(1_796_986_800_000, -300), "Fri 11 Dec 06:00");
+        assert_eq!(moment(1_796_986_800_000, 780), "Sat 12 Dec 00:00");
+    }
 
     #[test]
     fn a_moment_is_written_in_utc_to_the_second() {

@@ -205,18 +205,25 @@ fn unattended_args(step: &RequestStep, number: usize) -> Result<(), String> {
     Ok(())
 }
 
+pub fn allowed_unattended(request: &str) -> bool {
+    UNATTENDED.contains(&request.trim())
+}
+
+pub fn unattended_refusal(number: usize, request: &str) -> String {
+    format!(
+        "Step {number} sends {}, which only Run now can start: a schedule or a fact can only start a workflow whose requests are {}",
+        request.trim(),
+        unattended_list()
+    )
+}
+
 pub fn unattended(workflow: &Workflow) -> Result<(), String> {
     for (at, step) in workflow.steps.iter().enumerate() {
         let Step::Request(step) = step else {
             continue;
         };
-        if !UNATTENDED.contains(&step.r#type.trim()) {
-            return Err(format!(
-                "Step {} sends {}, which only Run now can start: a schedule or a fact can only start a workflow whose requests are {}",
-                at + 1,
-                step.r#type.trim(),
-                unattended_list()
-            ));
+        if !allowed_unattended(&step.r#type) {
+            return Err(unattended_refusal(at + 1, &step.r#type));
         }
         unattended_args(step, at + 1)?;
     }
