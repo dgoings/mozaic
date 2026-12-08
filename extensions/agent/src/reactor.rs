@@ -418,6 +418,17 @@ impl Agent {
             .map_or_else(|| otherwise.to_owned(), |status| status.name)
     }
 
+    fn provider_name(&self, id: &str) -> String {
+        if self.offers.get(id).is_some() {
+            return self.offers.name(id);
+        }
+        mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})
+            .unwrap_or_default()
+            .into_iter()
+            .find(|status| !id.is_empty() && status.provider == id)
+            .map_or_else(|| self.offers.name(id), |status| status.name)
+    }
+
     fn unavailable(&mut self, stream: &str) -> Option<String> {
         let wants = self.wants(stream);
         if self.offers.get(&wants).is_some() {
@@ -490,7 +501,7 @@ impl Agent {
         }
         mozaic_reactor::emit(stream, &ProviderChosen { provider }, Some(caused_by))?;
         if let Some((_, Switch::Idle)) = switching {
-            let name = self.offers.name(&wants);
+            let name = self.provider_name(&wants);
             self.end(stream, format!("switched to {name}"));
             return Ok(());
         }
