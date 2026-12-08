@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react"
 import type { Action, MadeBar } from "../generated/mozaic_ui.ts"
+import { agentIcon, agentNamed } from "./agentName.ts"
 import { aboutAtom, listed, workspacesAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
 import { useHeld } from "./held.ts"
@@ -15,7 +16,7 @@ type Props = {
   onProblem: (problem: string) => void
 }
 
-export const makerSaid = (title: string) => `Claude in ${title}`
+export const makerSaid = (title: string, agent: string | null = null) => `${agentNamed(agent)} in ${title}`
 
 function Source({ connection, made, onProblem }: Pick<Props, "connection" | "made" | "onProblem">) {
   const abouts = useAtomValue(aboutAtom)
@@ -24,7 +25,7 @@ function Source({ connection, made, onProblem }: Pick<Props, "connection" | "mad
   const { maker } = made
   const kind = workspaces.flatMap(({ panels }) => panels).find((held) => held.panel === maker)?.kind
   if (maker !== null && kind !== undefined) {
-    const said = makerSaid(panelTitle(kind, abouts.get(maker)))
+    const said = makerSaid(panelTitle(kind, abouts.get(maker)), made.agentName)
     return (
       <button
         type="button"
@@ -32,7 +33,7 @@ function Source({ connection, made, onProblem }: Pick<Props, "connection" | "mad
         title={`Made by ${said}. Click to bring that terminal forward.`}
         onClick={() => showPanel(maker)}
       >
-        <NamedIcon name="claude" title="Claude" />
+        <NamedIcon name={agentIcon(made.agentName)} title={agentNamed(made.agentName)} />
         <span>{said}</span>
       </button>
     )
@@ -40,7 +41,7 @@ function Source({ connection, made, onProblem }: Pick<Props, "connection" | "mad
   if (made.label === null) return null
   return (
     <span className="sk-source">
-      <NamedIcon name={made.tinted ? "claude" : "folder"} title={made.label} />
+      <NamedIcon name={made.tinted ? agentIcon(made.agentName) : "folder"} title={made.label} />
       {made.label}
     </span>
   )

@@ -68,7 +68,11 @@ impl Reactor for Echo {
             return Ok(());
         }
         if payload.command == "listen-for-me" {
-            let args = ["-m", "http.server", "0", "--bind", "127.0.0.1"].map(str::to_owned);
+            let args = [
+                "-c",
+                "import socket, time; server = socket.create_server(('127.0.0.1', 0)); time.sleep(3600)",
+            ]
+            .map(str::to_owned);
             self.held.push(Process::start(&Command {
                 terminal: Some(stream),
                 ..command("python3", args.to_vec())

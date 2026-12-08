@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 const KEPT: usize = 200;
+const CLAUDE: &str = "Claude";
 const CLEAR: &str = "clear-opened";
 const STYLE: &str = "opened-notice";
 
@@ -27,6 +28,17 @@ pub struct Notes {
     unseen: Vec<String>,
     anchor: Option<String>,
     here: bool,
+    agent: Option<String>,
+}
+
+pub fn by(agent: Option<&str>, block: Block) -> Block {
+    match block {
+        Block::Opened(opened) => Block::Opened(OpenedPanels {
+            agent_name: agent.map(ToOwned::to_owned),
+            ..opened
+        }),
+        other => other,
+    }
 }
 
 fn notice(panels: Vec<String>, floating: bool) -> Block {
@@ -39,6 +51,7 @@ fn notice(panels: Vec<String>, floating: bool) -> Block {
             request: CLEAR.to_owned(),
             payload,
         },
+        agent_name: None,
     })
 }
 
@@ -96,16 +109,26 @@ impl Notes {
     pub fn mark(&self, steps: &mut [Step]) {
         for step in steps {
             step.opened = self.tools.get(&step.id).cloned();
+            step.agent_name = step.opened.as_ref().and(self.agent.clone());
         }
+    }
+
+    pub fn agent(&self) -> &str {
+        self.agent.as_deref().unwrap_or(CLAUDE)
+    }
+
+    pub fn by(self, agent: Option<String>) -> Self {
+        Self { agent, ..self }
     }
 
     pub fn anchored(&self, holds: impl Fn(&str) -> bool) -> Option<Block> {
         let anchor = self.anchor.as_deref()?;
-        holds(anchor).then(|| notice(self.unseen.clone(), false))
+        holds(anchor).then(|| by(self.agent.as_deref(), notice(self.unseen.clone(), false)))
     }
 
     pub fn trailing(&self) -> Option<Block> {
-        (self.here && self.anchor.is_none()).then(|| notice(self.unseen.clone(), false))
+        (self.here && self.anchor.is_none())
+            .then(|| by(self.agent.as_deref(), notice(self.unseen.clone(), false)))
     }
 }
 

@@ -1,0 +1,1 @@
+{"format":"workbook.error","version":1,"command":"status list","error":{"category":"not-initialized","message":"no Workbook here: run workbook setup"}}

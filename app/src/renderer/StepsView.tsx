@@ -11,6 +11,7 @@ import {
   type StepTuning,
   type Tone,
 } from "../generated/mozaic_ui.ts"
+import { agentNamed } from "./agentName.ts"
 import { runStepsAtom, settingValuesAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
 import { Counts, DiffView } from "./Diff.tsx"
@@ -153,7 +154,7 @@ function StepView({ step, folder, tuned, answering }: StepProps) {
             {step.note && <span className="meta">{step.note}</span>}
           </button>
           {tuned.files && <StepFiles files={step.files} folder={folder} beside={answering.stream} />}
-          {step.opened && <StepOpened panels={step.opened} connection={answering.connection} />}
+          {step.opened && <StepOpened panels={step.opened} agent={step.agentName} connection={answering.connection} />}
         </div>
         {open && <StepDetails step={step} answering={answering} />}
       </div>
@@ -162,14 +163,22 @@ function StepView({ step, folder, tuned, answering }: StepProps) {
   )
 }
 
-function StepOpened({ panels, connection }: { panels: readonly string[]; connection: Connection }) {
+export function StepOpened({
+  panels,
+  agent,
+  connection,
+}: {
+  panels: readonly string[]
+  agent: string | null
+  connection: Connection
+}) {
   const showPanel = useShowPanel(connection, () => undefined)
   return useStillOpen(panels).map(({ panel, title }) => (
     <button
       key={panel}
       type="button"
       className="tool-file"
-      title={`Show ${title}, which Claude opened`}
+      title={`Show ${title}, which ${agentNamed(agent)} opened`}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => showPanel(panel)}
     >

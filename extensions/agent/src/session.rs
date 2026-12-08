@@ -44,7 +44,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::account::{Account, now};
-use crate::container;
 use crate::limits::{RATE_LIMIT, readings, refusal};
 use crate::reactor::{
     Command, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
@@ -59,8 +58,10 @@ use crate::turn::{
     session_meta, setting, signal_key, start_mode, steered_text, steering, subagent_title, text,
     turn_done, usage, with_attachment, with_excerpts, with_note,
 };
+use crate::{choosing, container};
 
 const START_MS: u32 = 30_000;
+const STREAM_VARIABLE: &str = "MOZAIC_STREAM";
 const READS: &str = "mozaic";
 const INSTRUCTIONS: &str = "You are running inside Mozaic, a terminal app. These tools see its workspaces, panels, and terminals, and the extensions Mozaic is built from. When the person mentions something they ran, read it with terminal_command_output instead of asking them to paste it. When they ask what Mozaic or one of its extensions does, look it up with these tools rather than answering from memory: a name like git or terminal may mean Mozaic's extension rather than the program.";
 const ACTS: &str = "mozaic-act";
@@ -279,6 +280,7 @@ async fn run(
                 provider: provider.provider.clone(),
                 fallback: provider.fallback,
                 reason,
+                name: Some(provider.name.clone()),
             };
             log(&stream, &failed, None);
             let phase = if provider.fallback {
@@ -352,6 +354,7 @@ async fn run(
                 provider: provider.provider.clone(),
                 fallback: provider.fallback,
                 reason,
+                name: Some(provider.name.clone()),
             };
             log(&stream, &failed, None);
             if provider.fallback {
@@ -396,6 +399,7 @@ async fn launch(
             .env
             .iter()
             .map(|variable| (variable.name.clone(), variable.value.clone()))
+            .chain([(STREAM_VARIABLE.to_owned(), stream.to_owned())])
             .collect(),
         terminal: Some(stream.to_owned()),
     };
@@ -821,7 +825,7 @@ impl Session {
             .subagents(SubagentCapabilities::new())
             .meta(json!({"terminal_output": true}).as_object().cloned());
         let (sessions, mut messages) = mpsc::unbounded();
-        let cwd = self.last_cwd.clone();
+        let cwd = choosing::session_cwd(&self.provider, &self.last_cwd);
         let servers = mozaic_servers(&self.stream, self.inside);
         let allowed_at = self
             .provider
@@ -953,6 +957,7 @@ impl Session {
             modes,
             steering: self.steering,
             options,
+            place: self.provider.place.clone(),
         };
         log(&self.stream, &started, None);
         self.shared.borrow_mut().phase = Phase::Ready {

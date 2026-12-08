@@ -185,6 +185,7 @@ fn progress(state: RunState, label: &str) -> Progress {
         step: None,
         plan: None,
         counts_to: None,
+        agent_name: None,
     }
 }
 
@@ -291,7 +292,10 @@ impl Standing<'_> {
                     reason: last.stop_reason.clone(),
                     ..progress(RunState::Stopped, "Stopped")
                 },
-                _ => progress(RunState::Idle, "Idle"),
+                _ => Progress {
+                    doing: session.place.clone(),
+                    ..progress(RunState::Idle, "Idle")
+                },
             });
         }
         let asked = self.asked();

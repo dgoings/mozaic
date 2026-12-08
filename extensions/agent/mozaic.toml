@@ -5,11 +5,14 @@ not-tools = [
   "ask-about-command",
   "asked-question",
   "attached-excerpts",
+  "automatic-provider",
   "cancel",
   "cancel-carry-on",
   "carry-on-now",
   "carrying-on",
   "change-answer",
+  "choose-provider",
+  "chosen-provider",
   "claude-state",
   "clear-opened",
   "commands-running",
@@ -18,16 +21,19 @@ not-tools = [
   "link-terminal",
   "note-opened",
   "plan",
+  "provider-picks",
   "provider-statuses",
   "providers",
   "queued-prompts",
   "resume-wanted",
+  "retry-start",
   "run-steps",
   "running",
   "said-at",
   "session-options",
   "set-option",
   "start-fresh",
+  "stream-provider",
   "subagent-text",
   "subagents",
   "tool-lines",
@@ -140,6 +146,13 @@ group = "Prompts"
 choices = "recent-prompts"
 front = "mozaic:terminal"
 inline = true
+
+[[command]]
+id = "use-provider"
+label = "Use a provider in this terminal"
+group = "Agent"
+choices = "provider-picks"
+front = "mozaic:terminal"
 
 [[setting-choices]]
 setting = "provider"
