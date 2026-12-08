@@ -1,0 +1,1 @@
+session_started_0_3_0 and provider_ready_0_9_0 had to return the next history version (v0_4_0, v0_10_0) as the generated trait requires; config options are converted by hand in config_option_0_13_0.
