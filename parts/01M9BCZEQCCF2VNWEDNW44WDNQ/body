@@ -1,0 +1,1 @@
+While finding the cause of the zsh test failure, the implementer ran two interactive zsh shells with the real home folder. They may have added two harmless lines to the real ~/.zsh_history. No dotfile content went into any commit or report.
