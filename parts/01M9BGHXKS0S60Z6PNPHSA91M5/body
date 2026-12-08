@@ -1,0 +1,1 @@
+Session::ask records PermissionAsked and raises an attention signal for any request_permission on its session id. It answers only from the person's choice, or Cancelled when no turn is running (asking_turn) or when the turn ends or is cancelled (cancel_asks). It never selects an allow option by itself. A card outside a running turn is therefore refused at once as unanswered.
