@@ -1,4 +1,5 @@
 import type { Pane, TabSplit } from "../generated/mozaic_ui.ts"
+import { cycled, type Direction } from "./canvas.ts"
 import { closed, opened, type TabState } from "./tabs.ts"
 
 export const GRID = 24
@@ -330,3 +331,46 @@ export const lineAt = (split: TabSplit, segment: Segment): number => {
 }
 
 export const cellAt = (offset: number, size: number, gap: number): number => (offset - gap / 2) / ((size - gap) / GRID)
+
+const lengthwise = (direction: Direction) => direction === "left" || direction === "right"
+
+const forwards = (direction: Direction) => direction === "right" || direction === "down"
+
+const overlap = (one: Pane, other: Pane, vertical: boolean) =>
+  Math.min(startOf(one, vertical) + sizeOf(one, vertical), startOf(other, vertical) + sizeOf(other, vertical)) -
+  Math.max(startOf(one, vertical), startOf(other, vertical))
+
+export const neighbour = (split: TabSplit, at: number, direction: Direction): number | undefined => {
+  const from = split.panes[at]
+  if (!from) return undefined
+  const vertical = lengthwise(direction)
+  const edge = forwards(direction) ? startOf(from, vertical) + sizeOf(from, vertical) : startOf(from, vertical)
+  const touching = split.panes.flatMap((other, index) => {
+    const meets = forwards(direction) ? startOf(other, vertical) : startOf(other, vertical) + sizeOf(other, vertical)
+    const shared = overlap(from, other, !vertical)
+    return index !== at && meets === edge && shared > 0 ? [{ index, shared }] : []
+  })
+  return touching.reduce<{ index: number; shared: number } | undefined>(
+    (best, each) => (best === undefined || each.shared > best.shared ? each : best),
+    undefined,
+  )?.index
+}
+
+export const paneAfter = (split: TabSplit, by: 1 | -1): number | undefined => {
+  const order = split.panes
+    .map((each, at) => ({ at, row: each.row, column: each.column }))
+    .sort((a, b) => a.row - b.row || a.column - b.column || a.at - b.at)
+    .map(({ at }) => at)
+  return cycled(order, split.focus, by)
+}
+
+export const stepped = (split: TabSplit, at: number, direction: Direction): TabSplit | undefined => {
+  const vertical = lengthwise(direction)
+  const forward = forwards(direction)
+  const along = dividers(split).filter((segment) => segment.vertical === vertical)
+  const touching = (side: "before" | "after") => along.find((segment) => segment[side].includes(at))
+  const segment = forward ? (touching("before") ?? touching("after")) : (touching("after") ?? touching("before"))
+  if (!segment) return undefined
+  const next = dragged(split, segment, segment.at + (forward ? 1 : -1), true)
+  return next === split ? undefined : next
+}

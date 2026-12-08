@@ -33,6 +33,7 @@ import {
   NEW,
   RESIZING,
   type Shortcuts,
+  SPLITS,
   STEPS,
   WORKSPACES,
 } from "./shortcuts.ts"
@@ -211,6 +212,8 @@ const buildMenu = () =>
         submenu: [
           { role: "minimize" },
           { role: "zoom" },
+          { type: "separator" },
+          ...items(SPLITS),
           { type: "separator" },
           ...items(MOVES),
           { type: "separator" },

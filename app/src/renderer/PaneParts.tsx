@@ -3,13 +3,22 @@ import type { Point } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
 import { usePanelChoices } from "./described.ts"
 import { type BodyProps, panelType } from "./panelTypes.tsx"
+import type { MenuAction } from "./textMenu.ts"
 
 export type Kinds = ReadonlyMap<string, string>
 
-type PaneMenuProps = { connection: Connection; panel: string; kind: string; at: Point; onClose: () => void }
+type PaneMenuProps = {
+  connection: Connection
+  panel: string
+  kind: string
+  at: Point
+  before: readonly MenuAction[]
+  onClose: () => void
+}
 
-export function PaneMenu({ connection, panel, kind, at, onClose }: PaneMenuProps) {
-  const choices = usePanelChoices(connection, panel, kind)
+export function PaneMenu({ connection, panel, kind, at, before, onClose }: PaneMenuProps) {
+  const offered = usePanelChoices(connection, panel, kind)
+  const choices = [...before, ...offered]
   return choices.length > 0 ? <ChoiceMenu at={at} label="Panel actions" choices={choices} onClose={onClose} /> : null
 }
 

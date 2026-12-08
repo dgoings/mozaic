@@ -12,11 +12,14 @@ import {
   GRID,
   lineAt,
   middled,
+  neighbour,
   openedIn,
+  paneAfter,
   placed,
   returned,
   snapLabel,
   splitPane,
+  stepped,
 } from "../src/renderer/split.ts"
 import type { TabState } from "../src/renderer/tabs.ts"
 
@@ -324,5 +327,91 @@ describe("a split", () => {
       if (!line) throw new Error("no line")
       expect(lineAt(dragged(split, line, 8, true), line)).toBe(8)
     })
+  })
+})
+
+const pane = (panel: string, column: number, row: number, columns: number, rows: number): Pane => ({
+  panel,
+  column,
+  row,
+  columns,
+  rows,
+})
+
+const tee: TabSplit = {
+  panes: [pane("a", 0, 0, 12, 24), pane("b", 12, 0, 12, 12), pane("c", 12, 12, 12, 12)],
+  focus: 0,
+  shown: true,
+}
+
+describe("moving focus and stepping a divider", () => {
+  it("finds the neighbour each way in a three-pane split, and none at an edge", () => {
+    expect(neighbour(tee, 0, "right")).toBe(1)
+    expect(neighbour(tee, 1, "left")).toBe(0)
+    expect(neighbour(tee, 2, "left")).toBe(0)
+    expect(neighbour(tee, 1, "down")).toBe(2)
+    expect(neighbour(tee, 2, "up")).toBe(1)
+    expect(neighbour(tee, 0, "left")).toBeUndefined()
+    expect(neighbour(tee, 0, "up")).toBeUndefined()
+    expect(neighbour(tee, 0, "down")).toBeUndefined()
+    expect(neighbour(tee, 1, "up")).toBeUndefined()
+    expect(neighbour(tee, 1, "right")).toBeUndefined()
+    expect(neighbour(tee, 2, "down")).toBeUndefined()
+    expect(neighbour(tee, 5, "left")).toBeUndefined()
+  })
+
+  it("cycles panes in reading order", () => {
+    const stacked: TabSplit = {
+      panes: [pane("c", 12, 12, 12, 12), pane("a", 0, 0, 12, 24), pane("b", 12, 0, 12, 12)],
+      focus: 1,
+      shown: true,
+    }
+    expect(paneAfter(stacked, 1)).toBe(2)
+    expect(paneAfter({ ...stacked, focus: 2 }, 1)).toBe(0)
+    expect(paneAfter({ ...stacked, focus: 0 }, 1)).toBe(1)
+    expect(paneAfter(stacked, -1)).toBe(0)
+  })
+
+  it("steps the divider on the side the key points to one cell, and covers the grid", () => {
+    const right = stepped(tee, 0, "right")
+    expect(right?.panes.map((each) => [each.column, each.columns])).toEqual([
+      [0, 13],
+      [13, 11],
+      [13, 11],
+    ])
+    if (right) tiles(right)
+    const left = stepped(tee, 1, "left")
+    expect(left?.panes.map((each) => [each.column, each.columns])).toEqual([
+      [0, 11],
+      [11, 13],
+      [11, 13],
+    ])
+    const down = stepped(tee, 1, "down")
+    expect(down?.panes.map((each) => [each.row, each.rows])).toEqual([
+      [0, 24],
+      [0, 13],
+      [13, 11],
+    ])
+    if (down) tiles(down)
+  })
+
+  it("uses the other side's divider when there is none that way, and nothing when there is no divider", () => {
+    expect(stepped(tee, 0, "left")?.panes[0]?.columns).toBe(11)
+    expect(stepped(fromTiling(three, 60), 0, "right")).toBeUndefined()
+  })
+
+  it("stops at the floor and sends nothing once there", () => {
+    let now: TabSplit | undefined = tee
+    let presses = 0
+    while (now) {
+      const next = stepped(now, 1, "left")
+      if (!next) break
+      now = next
+      presses += 1
+      expect(presses).toBeLessThan(30)
+    }
+    expect(now?.panes[1]?.column).toBe(3)
+    expect(stepped(now ?? tee, 1, "left")).toBeUndefined()
+    tiles(now ?? tee)
   })
 })
