@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p canvas-extension","load":"8.39","result":"passed","seconds":4,"title":"cargo test -p canvas-extension","where":"laptop"}}
