@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:1205"],"kind":"follow-up","title":"With folder set, the shell-moved context note and local file reads still use the Mac folder"}}
