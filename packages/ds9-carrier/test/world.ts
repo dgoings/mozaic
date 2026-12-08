@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url))
 export const fakes = join(repo, "fixtures", "ds9")
-const carrierBundle = join(repo, "packages", "ds9-carrier", "bundle", "carrier.mjs")
+const carrierBundle = join(repo, "extensions", "ds9", "link", "carrier.mjs")
 export const BOX = "box1"
 
 export type Reply = {

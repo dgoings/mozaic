@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url))
-const committed = join(repo, "packages", "ds9-carrier", "bundle")
+const committed = join(repo, "extensions", "ds9", "link")
 const build = join(repo, "packages", "ds9-carrier", "build.ts")
 
 it("keeps the committed carrier, holder and attach bundles current", { timeout: 60_000 }, () => {
@@ -17,7 +17,7 @@ it("keeps the committed carrier, holder and attach bundles current", { timeout: 
     for (const name of ["carrier.mjs", "holder.mjs", "attach.mjs"]) {
       expect(
         readFileSync(join(out, name), "utf8") === readFileSync(join(committed, name), "utf8"),
-        `packages/ds9-carrier/bundle/${name} is out of date; run UPDATE_GOLDEN=1 bun run test packages/ds9-carrier`,
+        `extensions/ds9/link/${name} is out of date; run UPDATE_GOLDEN=1 bun run test packages/ds9-carrier`,
       ).toBe(true)
     }
   } finally {

@@ -21,6 +21,7 @@ mozaic-canvas = { path = "crates/mozaic-canvas" }
 mozaic-catalog = { path = "crates/mozaic-catalog" }
 mozaic-common = { path = "crates/mozaic-common" }
 mozaic-containers = { path = "crates/mozaic-containers" }
+mozaic-ds9 = { path = "crates/mozaic-ds9" }
 mozaic-content = { path = "crates/mozaic-content" }
 mozaic-file = { path = "crates/mozaic-file" }
 mozaic-fold = { path = "crates/mozaic-fold" }

@@ -89,6 +89,7 @@ const NAMED: Record<string, string> = {
   file: "M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5zM9 1.5v4h4",
   globe: "M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2zM2 8h12M8 2c-2.2 2.2-2.2 9.8 0 12M8 2c2.2 2.2 2.2 9.8 0 12",
   sketch: "M2 12.5c1.6-1.6 2.6-1.6 3.6 0s2 1.6 3.4 0M7.5 8.5l5-5 1.5 1.5-5 5-2 .5z",
+  box: "M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7",
 }
 
 export function NamedIcon({ name, title }: { name: string; title: string }) {
