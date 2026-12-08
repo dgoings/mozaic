@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["fixtures/extensions/provider/src/reactor.rs:92"],"kind":"codebase","title":"A provider reactor can query agent's fold synchronously while reacting to provider-wanted"}}

@@ -1,0 +1,1 @@
+The fixture calls mozaic_reactor::query(strm, StreamProvider) inside provider_wanted and gets the resolved id. The Rig tests two_terminals_run_their_own_providers_side_by_side and automatic_keeps_the_first_provider... prove it. No provider-offered fallback is needed.
