@@ -1,0 +1,1 @@
+If Mozaic restarts during the make the sandbox still finishes but the prompt is lost and the request fails; the caller can ask again.
