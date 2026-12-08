@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/Canvas.tsx"],"title":"Ending a canvas drag on cancel has to undo what the drag drew"}}
