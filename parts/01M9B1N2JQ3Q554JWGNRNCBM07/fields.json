@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:846-874"],"needs":["A sandboxed session survives its sandbox stopping, and stops cleanly when Mozaic ends it"],"title":"Sessions wait out a move and carry on in the same conversation on the other side"}}

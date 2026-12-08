@@ -1,0 +1,1 @@
+Add `moves.rs`: `move-sandbox`, planned moves, the detached `ds9 move`, steps on the row, every failure state, the sign-in check, the time-limit signal, and Control's `provider-sandbox` side. Unit tests mapping each `ds9 move` outcome first, then ignored Rig tests with the fakes. Checks: `cargo test -p ds9-extension`, `scripts/build-wasm`, a `scripts/window` look at a fake move.

@@ -1,0 +1,1 @@
+Add `mcp.ts` and the first cut of `policy.ts`: shims in place of the Mac servers, lazy Mac-side servers with a 5 minute idle stop, only the free reads listed and callable, resources stripped, held calls before the session id, sandbox-safe instructions. Tests first in `test/mcp.test.ts`. Checks: the bun checks.

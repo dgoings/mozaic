@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:478-501","crates/mozaicd/src/bin/mozaic/build.rs:496-560","vitest.config.ts:5","tsconfig.json:15-17"],"title":"A sandboxed session survives link drops, through a tested carrier and holder"}}

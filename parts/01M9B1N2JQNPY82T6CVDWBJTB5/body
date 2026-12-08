@@ -1,0 +1,1 @@
+Complete `policy.ts`: the four classes, the other-terminal rule, acts behind `--acts`, cards as `session/request_permission` with carrier ids, "for this session" in memory. Tests first in `test/policy.test.ts`. Checks: the bun checks.

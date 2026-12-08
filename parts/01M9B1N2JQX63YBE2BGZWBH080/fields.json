@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:478-501","crates/mozaicd/src/bin/mozaic/mcp.rs:230-234","extensions/agent/src/session.rs:65"],"needs":["A sandboxed session survives link drops, through a tested carrier and holder"],"title":"A sandboxed agent reaches Mozaic's catalog tools over the same link, and nothing else"}}

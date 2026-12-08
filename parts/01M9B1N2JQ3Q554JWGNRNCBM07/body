@@ -1,0 +1,1 @@
+Extend `places.ts` and `rehome.ts` for the state file's `moving`, `stopped` and `unclear`, and the side switch; extend the fake `ds9 move`. Tests first in `test/move.test.ts`. Checks: the bun checks. Can land before S3a.

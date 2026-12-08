@@ -1,0 +1,1 @@
+Add the `job` mode and `jobs.rs`, the New sandbox form with the repo-or-upload rule and the baseline, `make-sandbox` (answered later) and `run-in-sandbox`. Unit tests for the rule first, then `test/job.test.ts` and an ignored Rig test with the fakes. Checks: the bun checks, `cargo test -p ds9-extension`, `scripts/build-wasm`, a `scripts/window` look at the form.

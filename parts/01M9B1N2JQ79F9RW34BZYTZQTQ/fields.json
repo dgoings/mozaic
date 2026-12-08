@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:63"],"needs":["The ds9 extension lists your sandboxes and can run a terminal's Claude in one"],"title":"A sandbox gets a verified Node and Claude adapter the first time it is used"}}

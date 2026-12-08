@@ -1,0 +1,1 @@
+Add `runtime/` pins and `runtime.ts`, the locked, verified, atomic, detached install, the carrier's probe on attach and rehome, and the Preparing status through a watched status file. Tests first in `test/runtime.test.ts` with local fake tarballs. Checks: the bun checks, `cargo test -p ds9-extension`, `scripts/build-wasm`.

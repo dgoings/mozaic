@@ -1,0 +1,1 @@
+Add the `bring-back` carrier mode (bundle fetch onto `ds9/<box>`, or a patch), `bring-back` and `remove-sandbox` with the remove rule, never `--force`. Tests first: the remove rule, `test/bringback.test.ts` with a temp git repo, an ignored Rig test that an upload without a bring back is not removed. Checks: the bun checks, `cargo test -p ds9-extension`, `scripts/build-wasm`.

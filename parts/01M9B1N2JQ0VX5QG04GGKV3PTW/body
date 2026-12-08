@@ -1,0 +1,1 @@
+Run the one real end-to-end check from a worktree window with its own daemon, record every result as an outcome, remove the sandbox with plain `ds9 rm`, and write `docs/extensions/sandboxes.md`. Checks: `bun scripts/docs-lists.ts` and the commit hooks; any bug found gets a fake-based test in its own story's package. Waits for agent story A7.
