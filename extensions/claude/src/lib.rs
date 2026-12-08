@@ -5,6 +5,8 @@ mod mozaic_claude {
 
 #[cfg(feature = "folds")]
 mod folds;
+#[cfg(feature = "reactor")]
+mod keyed;
 #[cfg(any(test, feature = "reactor"))]
 mod matching;
 #[cfg(feature = "reactor")]

@@ -58,8 +58,12 @@ fn prompt(rig: &Rig, stream: &str) {
 }
 
 fn choose_codex(rig: &Rig, stream: &str) {
+    choose(rig, stream, "codex");
+}
+
+fn choose(rig: &Rig, stream: &str, provider: &str) {
     let chosen = ChooseProvider {
-        provider: "codex".into(),
+        provider: provider.into(),
     };
     assert_eq!(
         rig.request(stream, &chosen),
@@ -68,10 +72,37 @@ fn choose_codex(rig: &Rig, stream: &str) {
 }
 
 fn codex_status(rig: &Rig) -> Option<(ProviderState, Option<String>)> {
+    status_of(rig, "codex")
+}
+
+fn status_of(rig: &Rig, provider: &str) -> Option<(ProviderState, Option<String>)> {
     rig.query(PROVIDERS, &ProviderStatuses {})
         .into_iter()
-        .find(|status| status.provider == "codex")
+        .find(|status| status.provider == provider)
         .map(|status| (status.state, status.detail))
+}
+
+fn keychain(rig: &Rig, found: bool) {
+    answer_keychain(&rig.spawned(), found);
+}
+
+fn answer_keychain(probe: &Spawned, found: bool) {
+    assert_eq!(
+        (probe.program.as_str(), probe.args.clone()),
+        (
+            "/usr/bin/security",
+            [
+                "find-generic-password",
+                "-s",
+                "mozaic.openai",
+                "-a",
+                "api-key"
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        )
+    );
+    probe.exit(Some(if found { 0 } else { 44 }));
 }
 
 fn probed(rig: &Rig) -> Spawned {
@@ -112,9 +143,20 @@ fn installed(npm: &Spawned) -> String {
 fn a_terminal_on_automatic_runs_claude_and_codex_prepares_nothing_for_it() {
     let rig = claude_offered();
     prompt(&rig, FIRST);
-    assert_eq!(rig.spawned().program, "claude-agent-acp");
+    let mut spawned = [rig.spawned(), rig.spawned()];
+    spawned.sort_by(|a, b| a.program.cmp(&b.program));
+    let [probe, claude] = spawned;
+    assert_eq!(claude.program, "claude-agent-acp");
+    answer_keychain(&probe, false);
     rig.wait_for::<ProviderWanted>(PROVIDERS, |wanted| wanted.strm == FIRST);
     assert!(rig.spawned_within(QUIET).is_none());
+    assert_eq!(
+        until("Codex (API key)'s status", || status_of(&rig, "codex-key")),
+        (
+            ProviderState::Unavailable,
+            Some("API key: run mozaic key set openai in a terminal".into())
+        )
+    );
     assert_eq!(
         codex_status(&rig),
         Some((
@@ -135,6 +177,7 @@ fn a_terminal_that_chose_codex_installs_the_adapter_once_and_runs_it_with_no_bro
     let rig = claude_offered();
     choose_codex(&rig, FIRST);
     prompt(&rig, FIRST);
+    keychain(&rig, false);
     let entry = installed(&probed(&rig));
     let adapter = rig.spawned();
     assert_eq!(adapter.program, "/usr/local/bin/node");
@@ -164,6 +207,7 @@ fn a_failed_install_is_not_tried_again_at_once() {
     let rig = claude_offered();
     choose_codex(&rig, FIRST);
     prompt(&rig, FIRST);
+    keychain(&rig, false);
     let npm = probed(&rig);
     npm.send_line("npm error network");
     npm.exit(Some(1));
@@ -198,5 +242,67 @@ fn a_codex_session_refused_for_authentication_leaves_codex_unavailable_saying_to
     assert_eq!(
         detail.as_deref(),
         Some("Codex isn't signed in: run codex login in a terminal, then ask again")
+    );
+}
+
+#[test]
+#[ignore = "loads the built codex extension, which the real tier builds"]
+fn a_terminal_that_chose_codex_with_an_api_key_runs_it_through_the_keychain_wrapper() {
+    let rig = claude_offered();
+    choose(&rig, FIRST, "codex-key");
+    prompt(&rig, FIRST);
+    let entry = installed(&probed(&rig));
+    keychain(&rig, true);
+    let home = rig.spawned();
+    assert_eq!(home.program, "/bin/sh");
+    assert!(home.args[1].contains("umask 077"), "{:?}", home.args);
+    home.exit(Some(0));
+    let adapter = rig.spawned();
+    assert_eq!(adapter.program, "/bin/sh");
+    assert_eq!(
+        adapter.args[2..],
+        [
+            "sh",
+            "mozaic.openai",
+            "openai",
+            "CODEX_API_KEY",
+            "/usr/local/bin/node",
+            entry.as_str()
+        ]
+    );
+    assert!(adapter.args[1].contains("/usr/bin/security find-generic-password"));
+    let cache = Path::new(&home.cwd);
+    let keyed_home = cache.join("keyed-home").to_string_lossy().into_owned();
+    let mut names: Vec<&str> = adapter.env.iter().map(|(name, _)| name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "CODEX_HOME",
+            "CODEX_PATH",
+            "DEFAULT_AUTH_REQUEST",
+            "MOZAIC_STREAM",
+            "NO_BROWSER",
+            "PATH"
+        ]
+    );
+    assert!(
+        adapter
+            .env
+            .contains(&("CODEX_HOME".into(), keyed_home.clone()))
+    );
+    let wrapper = std::fs::read_to_string(cache.join("keyed-home/codex")).unwrap();
+    assert!(
+        wrapper.contains("cli_auth_credentials_store=\"ephemeral\""),
+        "{wrapper}"
+    );
+    assert_eq!(
+        status_of(&rig, "codex-key"),
+        Some((ProviderState::Ready, None))
+    );
+    assert!(
+        rig.query(PROVIDERS, &Providers {})
+            .iter()
+            .all(|provider| provider.provider != "codex")
     );
 }

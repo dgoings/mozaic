@@ -6,6 +6,8 @@ mod mozaic_codex {
 #[cfg(feature = "folds")]
 mod folds;
 #[cfg(feature = "reactor")]
+mod keyed;
+#[cfg(feature = "reactor")]
 mod reactor;
 
 #[cfg(feature = "folds")]
