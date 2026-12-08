@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy bun x lefthook run real","load":"3.99 3.67 2.88","result":"passed","seconds":256,"title":"Real tier, as the pre-push hook runs it","where":"laptop"}}
