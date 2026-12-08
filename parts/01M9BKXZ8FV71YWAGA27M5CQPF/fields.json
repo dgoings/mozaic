@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"kind":"testing","title":"Frappe and Latte screenshots are byte-identical before and after, and runs are deterministic"}}
