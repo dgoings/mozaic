@@ -99,8 +99,9 @@ function fromMozaic(line: string): void {
   let text = line
   if (m && forSandbox(m)) text = JSON.stringify(m)
   if (m && isRequest(m)) log.write(`from Mozaic: ${summary(m, text.length)}`)
-  if (text.length > MAX_LINE - 1024) {
-    log.write(`refused a message of ${text.length} bytes, over the 8 MB limit`)
+  const bytes = Buffer.byteLength(encoded({ ch: "acp", n: ring.next, line: text }))
+  if (bytes > MAX_LINE) {
+    log.write(`refused a message of ${bytes} bytes, over the 8 MB limit`)
     if (m && isRequest(m)) toMozaic(errorReply(m.id, `That message is too large to send to ${box}.`))
     return
   }
@@ -120,6 +121,10 @@ function fromMozaic(line: string): void {
 
 function fromHolderAcp(seq: number | undefined, line: string): void {
   if (seq === undefined || seq < received) return
+  if (seq > received) {
+    log.write(`holder frames ${received} to ${seq - 1} never came`)
+    failPrompts()
+  }
   received = seq + 1
   if (received - acked >= ACK_EVERY) sendAck()
   const m = message(line)
