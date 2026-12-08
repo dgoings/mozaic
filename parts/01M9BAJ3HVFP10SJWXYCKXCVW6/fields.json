@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/loop agent --test automatic","load":"1.97 1.55 1.50","result":"passed","seconds":1.8,"title":"Automatic unit tests (loop)","where":"laptop"}}
