@@ -1,0 +1,1 @@
+Same idea as Agenda's planned-wake check. A later wake changes nothing because the planned timer recomputes when it fires.
