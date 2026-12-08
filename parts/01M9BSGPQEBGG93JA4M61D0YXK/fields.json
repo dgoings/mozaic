@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p agent-extension --test replay -- --include-ignored idle_session_closes only_load stopped","load":"8.54","result":"passed","seconds":3.8,"title":"new and stopped replay tests","where":"laptop"}}
