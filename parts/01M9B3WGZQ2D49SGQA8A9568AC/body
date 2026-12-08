@@ -1,0 +1,1 @@
+The review confirmed this branch adds no new way to reach it: choose-provider retargets a Failed stream instead of ending it. Listed under Left in the pull request.
