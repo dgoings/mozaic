@@ -1,0 +1,1 @@
+The board seeds each panel's last state from board-showing, so nothing is recorded when nothing changed.
