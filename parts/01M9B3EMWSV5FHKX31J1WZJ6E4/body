@@ -1,0 +1,1 @@
+scripts/window needed `node node_modules/electron/install.js` and `cargo build -p mozaicd --bins` first.
