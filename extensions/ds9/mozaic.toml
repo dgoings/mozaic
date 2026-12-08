@@ -9,6 +9,16 @@ not-tools = [
   "in-use",
   "listing",
   "section",
+  "new-sandbox",
+  "start-new-sandbox",
+  "make-from-form",
+  "make-sandbox",
+  "run-in-sandbox",
+  "jobs",
+  "makes",
+  "make-failures",
+  "new-sandbox-form",
+  "new-sandbox-key",
 ]
 
 [[tool]]
@@ -22,6 +32,25 @@ icon = "box"
 query = "section"
 rail = "right"
 here = true
+
+[[panel]]
+id = "new-sandbox"
+title = "New sandbox"
+label = "New sandbox from this folder…"
+icon = "box"
+query = "new-sandbox-form"
+key = "new-sandbox-key"
+open = "start-new-sandbox"
+here = true
+sheet = true
+
+[[command]]
+id = "new-sandbox"
+label = "New sandbox from this folder…"
+group = "Agent"
+detail = "A DS9 sandbox for the folder of the terminal in front"
+request = "new-sandbox"
+front = "mozaic:terminal"
 
 [[command]]
 id = "ask-in-sandbox"
@@ -37,3 +66,5 @@ refresh-minutes = 5
 holder-idle-minutes = 30
 reads-without-asking = ["catalog_installed", "catalog_about"]
 offer-acts = false
+create-on = "laptop"
+cloud-ttl = "8h"

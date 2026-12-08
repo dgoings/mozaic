@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { parseArgs } from "node:util"
 import { SANDBOX_HOME } from "./acp.ts"
 import {
   failureLine,
   INSTALL_LIMIT,
   type Probe,
   parseProbe,
+  pinsHash,
   pollScript,
   prepareScript,
   preparingLine,
@@ -15,7 +19,7 @@ import {
   stoppedLine,
   unsupportedLine,
 } from "./runtime.ts"
-import { cloudFlag, run, type Side, sideFlag } from "./sandbox.ts"
+import { cloudFlag, isSide, run, type Side, sideFlag } from "./sandbox.ts"
 
 const LAST_POLL = 5_000
 const STOPPED_GRACE = 20_000
@@ -97,4 +101,48 @@ export async function ensureRuntime(install: Install): Promise<Installed> {
   } finally {
     install.say(null)
   }
+}
+
+const say = (value: Record<string, string>): void => {
+  process.stdout.write(`${JSON.stringify(value)}\n`)
+}
+
+export async function installOnce(args: string[], here: string): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      box: { type: "string" },
+      side: { type: "string" },
+      sbx: { type: "string", default: "sbx" },
+      ds9: { type: "string", default: "ds9" },
+    },
+  })
+  const side = values.side
+  if (!values.box || !isSide(side)) {
+    process.stderr.write("usage: carrier runtime --box <box> --side <local|cloud> --sbx <cmd> --ds9 <cmd>\n")
+    return 64
+  }
+  const files: RuntimeFiles = {
+    packageJson: readFileSync(join(here, "runtime", "package.json"), "utf8"),
+    lockfile: readFileSync(join(here, "runtime", "package-lock.json"), "utf8"),
+  }
+  const installed = await ensureRuntime({
+    box: values.box,
+    side,
+    sbx: values.sbx ?? "sbx",
+    ds9: values.ds9 ?? "ds9",
+    hash: pinsHash(files),
+    files,
+    source: {},
+    poll: 1000,
+    ending: () => false,
+    say: () => {},
+    log: (text) => process.stderr.write(`${text}\n`),
+  })
+  if ("dir" in installed) {
+    say({ runtime: installed.dir })
+    return 0
+  }
+  say({ error: "retry" in installed ? installed.retry : installed.blocked })
+  return 1
 }

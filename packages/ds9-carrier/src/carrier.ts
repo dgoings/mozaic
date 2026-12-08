@@ -7,7 +7,8 @@ import { parseArgs } from "node:util"
 import { errorReply, forSandbox, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
 import { isCardId, namesCard } from "./cards.ts"
 import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
-import { ensureRuntime, type Install } from "./install.ts"
+import { ensureRuntime, type Install, installOnce } from "./install.ts"
+import { isJobMode, job } from "./job.ts"
 import { eachLine } from "./lines.ts"
 import { Liveness, SILENT_AFTER } from "./liveness.ts"
 import { Log } from "./log.ts"
@@ -54,6 +55,11 @@ const MAX_WAITING = 4096
 const RUNTIME_POLL = 1000
 
 class Blocked extends Error {}
+
+const mode = process.argv[2]
+const bundle = fileURLToPath(import.meta.url)
+if (isJobMode(mode)) process.exit(await job(mode, process.argv.slice(3), bundle))
+if (mode === "runtime") process.exit(await installOnce(process.argv.slice(3), dirname(bundle)))
 
 const { values, positionals } = parseArgs({
   options: {

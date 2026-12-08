@@ -7,16 +7,19 @@ use mozaic_ui::{
 use serde_json::json;
 
 use crate::boxes::{CLAUDE, side_label};
-use crate::mozaic_ds9::{PACKAGE, Sandbox, Side, TerminalUse};
-
-const TERMINAL: &str = "mozaic:terminal";
+use crate::making;
+use crate::mozaic_ds9::{MakeFailure, Making, PACKAGE, Sandbox, Side, TerminalUse};
 
 pub struct Shown<'a> {
     pub sandboxes: Option<&'a [Sandbox]>,
     pub failed: Option<&'a str>,
     pub in_use: &'a [TerminalUse],
     pub failures: &'a BTreeMap<String, String>,
+    pub makes: &'a [Making],
+    pub make_failures: &'a [MakeFailure],
 }
+
+const NEW_SANDBOX: &str = "New sandbox from this folder…";
 
 fn action(label: &str, request: &str, name: Option<&str>) -> Action {
     Action {
@@ -35,12 +38,53 @@ fn refresh() -> Action {
     action("Refresh", "refresh", None)
 }
 
+fn new_sandbox(front: Option<&str>) -> Option<Action> {
+    front.map(|terminal| Action {
+        strm: Some(terminal.to_owned()),
+        ..action(NEW_SANDBOX, "new-sandbox", None)
+    })
+}
+
+fn step_said(making: &Making) -> String {
+    let how = if making.source == crate::making::UPLOAD {
+        format!("uploading {}", making.folder)
+    } else {
+        format!("cloning {}", making.source)
+    };
+    let step = match making.step.as_deref() {
+        Some(crate::making::BASELINE_STEP) => "making its baseline commit".to_owned(),
+        Some(crate::making::RUNTIME) => "installing Node and Claude's adapter".to_owned(),
+        _ => how,
+    };
+    format!("{} · {step}", side_label(making.side))
+}
+
+fn makes(shown: &Shown) -> Vec<Block> {
+    let mut rows: Vec<Block> = shown
+        .makes
+        .iter()
+        .map(|making| {
+            Block::Row(Row {
+                tone: Some(Tone::Info),
+                label: format!("Making {}", making.name),
+                detail: Some(step_said(making)),
+                panel: None,
+            })
+        })
+        .collect();
+    rows.extend(shown.make_failures.iter().map(|failure| {
+        Block::Row(Row {
+            tone: Some(Tone::Bad),
+            label: format!("Couldn't make {}", failure.name),
+            detail: Some(failure.reason.clone()),
+            panel: None,
+        })
+    }));
+    rows
+}
+
 pub fn front_terminal(here: &Here) -> Option<&str> {
-    let terminals = || here.panels.iter().filter(|panel| panel.kind == TERMINAL);
-    terminals()
-        .find(|panel| panel.front)
-        .or_else(|| terminals().next())
-        .map(|panel| panel.panel.as_str())
+    making::front_terminal(here).map(|panel| panel.panel.as_str())
 }
 
 fn agent_named(agent: &str) -> String {
@@ -194,35 +238,45 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
 }
 
 pub fn section(shown: &Shown, here: &Here) -> Vec<Block> {
+    let front = front_terminal(here);
     let Some(sandboxes) = shown.sandboxes else {
-        return match shown.failed {
+        let mut blocks = makes(shown);
+        blocks.extend(match shown.failed {
             Some(reason) => failed(reason),
             None => vec![Block::Text {
                 value: "Listing your sandboxes…".to_owned(),
             }],
-        };
+        });
+        return blocks;
     };
     let mut blocks = Vec::new();
     if let Some(reason) = shown.failed {
         blocks.extend(failed(reason));
     }
+    blocks.extend(makes(shown));
     if sandboxes.is_empty() {
+        let (detail, action) = match new_sandbox(front) {
+            Some(new) => (
+                "Make one from the folder of the terminal in front, or with ds9 create.",
+                new,
+            ),
+            None => ("Make one with ds9 create, then refresh.", refresh()),
+        };
         blocks.push(Block::Empty(EmptyState {
             icon: Some("box".to_owned()),
             title: "No sandboxes".to_owned(),
-            detail: Some("Make one with ds9 create, then refresh.".to_owned()),
-            action: Some(refresh()),
+            detail: Some(detail.to_owned()),
+            action: Some(action),
         }));
         return blocks;
     }
-    let front = front_terminal(here);
     blocks.push(Block::Section(SectionHeading {
         title: "Your sandboxes".to_owned(),
         count: Some(sandboxes.len().to_string()),
         folds: None,
         closed: None,
         sort: None,
-        actions: vec![refresh()],
+        actions: new_sandbox(front).into_iter().chain([refresh()]).collect(),
     }));
     blocks.push(Block::Listing(Listing {
         entries: sandboxes

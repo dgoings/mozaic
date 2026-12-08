@@ -6,8 +6,15 @@ mod mozaic_ds9 {
 mod boxes;
 #[cfg(feature = "folds")]
 mod folds;
+#[cfg(feature = "folds")]
+mod form;
+#[cfg(feature = "reactor")]
+mod jobs;
 #[cfg(feature = "reactor")]
 mod link;
+#[cfg(feature = "reactor")]
+mod make;
+mod making;
 #[cfg(feature = "reactor")]
 mod provider;
 #[cfg(feature = "reactor")]

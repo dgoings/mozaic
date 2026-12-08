@@ -1,10 +1,10 @@
 // packages/ds9-carrier/src/carrier.ts
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn4 } from "node:child_process";
 import { createHash as createHash2, randomBytes } from "node:crypto";
-import { readFileSync as readFileSync2 } from "node:fs";
-import { dirname as dirname2, join as join2 } from "node:path";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { dirname as dirname3, join as join3 } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs as parseArgs2 } from "node:util";
 
 // packages/ds9-carrier/src/acp.ts
 var SANDBOX_HOME = "/home/agent";
@@ -249,6 +249,11 @@ function parsed(line, note = () => {}) {
   return frame;
 }
 var encoded = (frame) => JSON.stringify({ v: VERSION, ...frame });
+
+// packages/ds9-carrier/src/install.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+import { join as join2 } from "node:path";
+import { parseArgs } from "node:util";
 
 // packages/ds9-carrier/src/runtime.ts
 import { createHash } from "node:crypto";
@@ -644,6 +649,158 @@ async function ensureRuntime(install) {
     install.say(null);
   }
 }
+var say = (value) => {
+  process.stdout.write(`${JSON.stringify(value)}
+`);
+};
+async function installOnce(args, here) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      box: { type: "string" },
+      side: { type: "string" },
+      sbx: { type: "string", default: "sbx" },
+      ds9: { type: "string", default: "ds9" }
+    }
+  });
+  const side = values.side;
+  if (!values.box || !isSide(side)) {
+    process.stderr.write(`usage: carrier runtime --box <box> --side <local|cloud> --sbx <cmd> --ds9 <cmd>
+`);
+    return 64;
+  }
+  const files = {
+    packageJson: readFileSync2(join2(here, "runtime", "package.json"), "utf8"),
+    lockfile: readFileSync2(join2(here, "runtime", "package-lock.json"), "utf8")
+  };
+  const installed = await ensureRuntime({
+    box: values.box,
+    side,
+    sbx: values.sbx ?? "sbx",
+    ds9: values.ds9 ?? "ds9",
+    hash: pinsHash(files),
+    files,
+    source: {},
+    poll: 1000,
+    ending: () => false,
+    say: () => {},
+    log: (text) => process.stderr.write(`${text}
+`)
+  });
+  if ("dir" in installed) {
+    say({ runtime: installed.dir });
+    return 0;
+  }
+  say({ error: "retry" in installed ? installed.retry : installed.blocked });
+  return 1;
+}
+
+// packages/ds9-carrier/src/job.ts
+import { spawn as spawn2 } from "node:child_process";
+import { chmodSync, mkdirSync as mkdirSync2, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname } from "node:path";
+var STDOUT_CAP = 1024 * 1024;
+var STDERR_TAIL = 4096;
+var DEFAULT_WITHIN = 60 * 60;
+var KILL_GRACE = 1e4;
+var DRAIN = 2000;
+var USAGE = `usage: carrier job <file> [--within <seconds>] -- <argv>
+`;
+var KEEP = "job-keep";
+function parseJob(args) {
+  const split = args.indexOf("--");
+  if (split < 1)
+    return null;
+  const own = args.slice(0, split);
+  const argv = args.slice(split + 1);
+  const [file, ...flags] = own;
+  let within = DEFAULT_WITHIN;
+  if (flags.length === 2 && flags[0] === "--within")
+    within = Number(flags[1]);
+  else if (flags.length !== 0)
+    return null;
+  if (!file?.startsWith("/") || argv.length === 0 || !(within > 0))
+    return null;
+  return { file, within, argv };
+}
+function writeJob(file, job) {
+  const dir = dirname(file);
+  mkdirSync2(dir, { recursive: true, mode: 448 });
+  chmodSync(dir, 448);
+  const part = `${file}.part-${process.pid}`;
+  writeFileSync2(part, JSON.stringify(job), { mode: 384 });
+  renameSync2(part, file);
+}
+function launch2(script, parsed) {
+  writeJob(parsed.file, { state: "running", until: Date.now() + parsed.within * 1000 });
+  const keeper = spawn2(process.execPath, [script, KEEP, parsed.file, "--within", String(parsed.within), "--", ...parsed.argv], { detached: true, stdio: "ignore" });
+  keeper.unref();
+  return keeper.pid ? 0 : 1;
+}
+function keep(parsed) {
+  return new Promise((done) => {
+    const [command, ...args] = parsed.argv;
+    const child = spawn2(command ?? "", args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let truncated = false;
+    let stderr = "";
+    let state = "ended";
+    child.stdout.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      if (stdout.length + text.length <= STDOUT_CAP)
+        stdout += text;
+      else {
+        stdout += text.slice(0, Math.max(0, STDOUT_CAP - stdout.length));
+        truncated = true;
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-STDERR_TAIL);
+    });
+    const signal = (name) => {
+      if (!child.pid)
+        return;
+      try {
+        process.kill(-child.pid, name);
+      } catch {}
+    };
+    let hard;
+    const limit = setTimeout(() => {
+      state = "timed-out";
+      signal("SIGTERM");
+      hard = setTimeout(() => signal("SIGKILL"), KILL_GRACE);
+    }, parsed.within * 1000);
+    let finished = false;
+    const end = (exitCode, extra = "") => {
+      if (finished)
+        return;
+      finished = true;
+      clearTimeout(limit);
+      clearTimeout(hard);
+      const failed = state === "ended" && extra !== "";
+      writeJob(parsed.file, {
+        state: failed ? "failed" : state,
+        exitCode,
+        stdout,
+        stderrTail: (stderr + extra).slice(-STDERR_TAIL),
+        truncated
+      });
+      done(0);
+    };
+    child.on("error", (error) => end(null, error.message));
+    child.on("exit", (code) => setTimeout(() => end(code), DRAIN));
+    child.on("close", (code) => end(code));
+  });
+}
+async function job(mode, args, script) {
+  const parsed = parseJob(args);
+  if (!parsed) {
+    process.stderr.write(USAGE);
+    return 64;
+  }
+  return mode === KEEP ? keep(parsed) : launch2(script, parsed);
+}
+var isJobMode = (mode) => mode === "job" || mode === KEEP;
 
 // packages/ds9-carrier/src/lines.ts
 function eachLine(stream, max, on) {
@@ -756,8 +913,8 @@ class Liveness {
 var seconds = (ms) => Math.round(ms / 100) / 10;
 
 // packages/ds9-carrier/src/log.ts
-import { appendFileSync, mkdirSync as mkdirSync2, renameSync as renameSync2, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { appendFileSync, mkdirSync as mkdirSync3, renameSync as renameSync3, statSync } from "node:fs";
+import { dirname as dirname2 } from "node:path";
 var LOG_CAP = 1024 * 1024;
 
 class Log {
@@ -769,7 +926,7 @@ class Log {
     this.cap = cap;
     this.#size = sizeOf(path);
     try {
-      mkdirSync2(dirname(path), { recursive: true });
+      mkdirSync3(dirname2(path), { recursive: true });
     } catch {}
   }
   write(text) {
@@ -778,7 +935,7 @@ class Log {
     const bytes = Buffer.byteLength(line);
     try {
       if (this.#size > 0 && this.#size + bytes > this.cap) {
-        renameSync2(this.path, `${this.path}.1`);
+        renameSync3(this.path, `${this.path}.1`);
         this.#size = 0;
       }
       appendFileSync(this.path, line);
@@ -795,7 +952,7 @@ var sizeOf = (path) => {
 };
 
 // packages/ds9-carrier/src/mcp.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 
 // packages/ds9-carrier/src/policy.ts
 var FREE_READS = "catalog_installed,catalog_about";
@@ -1239,7 +1396,7 @@ class Reach {
   }
   #start(channel, handshake = false) {
     const { command, args, env } = channel.given;
-    const child = spawn2(command, args, {
+    const child = spawn3(command, args, {
       env: { ...process.env, ...env, MOZAIC_MCP_INSTRUCTIONS: SANDBOX_INSTRUCTIONS },
       stdio: ["pipe", "pipe", "ignore"]
     });
@@ -1551,7 +1708,7 @@ var FIRST_BACKOFF = 500;
 var LAST_BACKOFF = 1e4;
 var ACK_EVERY = 200;
 var WRITE_CAP2 = 16 * 1024 * 1024;
-var STDERR_TAIL = 4096;
+var STDERR_TAIL2 = 4096;
 var LINK_FILES = ["holder.mjs", "attach.mjs"];
 var OWN2 = "mozaic-ds9-rehome-";
 var CLOSE_WITHIN = 1500;
@@ -1560,7 +1717,13 @@ var RUNTIME_POLL = 1000;
 
 class Blocked extends Error {
 }
-var { values, positionals } = parseArgs({
+var mode = process.argv[2];
+var bundle = fileURLToPath(import.meta.url);
+if (isJobMode(mode))
+  process.exit(await job(mode, process.argv.slice(3), bundle));
+if (mode === "runtime")
+  process.exit(await installOnce(process.argv.slice(3), dirname3(bundle)));
+var { values, positionals } = parseArgs2({
   options: {
     box: { type: "string" },
     state: { type: "string" },
@@ -1605,14 +1768,14 @@ var adapterWords = positionals;
 var terminal = process.env.MOZAIC_STREAM ?? process.env.MOZAIC_TERMINAL;
 var key = terminal ? createHash2("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
 var gen = randomBytes(8).toString("hex");
-var log = new Log(join2(values.logs, `${key}.log`));
-var here = dirname2(fileURLToPath(import.meta.url));
-var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync2(join2(here, name), "utf8")]));
+var log = new Log(join3(values.logs, `${key}.log`));
+var here = dirname3(fileURLToPath(import.meta.url));
+var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync3(join3(here, name), "utf8")]));
 var hash = createHash2("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
 var link = sandboxLink(hash);
 var runtimeFiles = values.runtime ? {
-  packageJson: readFileSync2(join2(here, "runtime", "package.json"), "utf8"),
-  lockfile: readFileSync2(join2(here, "runtime", "package-lock.json"), "utf8")
+  packageJson: readFileSync3(join3(here, "runtime", "package.json"), "utf8"),
+  lockfile: readFileSync3(join3(here, "runtime", "package-lock.json"), "utf8")
 } : null;
 var runtimeHash = runtimeFiles ? pinsHash(runtimeFiles) : "";
 var runtimeSource = {
@@ -2186,7 +2349,7 @@ async function connect() {
   if (!side)
     return failed(`can't tell where ${box} is`);
   sideNow = side;
-  const attach = spawn3(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
+  const attach = spawn4(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
     env: outside(),
     stdio: ["pipe", "pipe", "pipe"]
   });
@@ -2195,7 +2358,7 @@ async function connect() {
   let errors = "";
   attach.stdin.on("error", () => {});
   attach.stderr.on("data", (chunk) => {
-    errors = (errors + chunk.toString("utf8")).slice(-STDERR_TAIL);
+    errors = (errors + chunk.toString("utf8")).slice(-STDERR_TAIL2);
   });
   eachLine(attach.stdout, MAX_LINE, {
     line: (line) => {
