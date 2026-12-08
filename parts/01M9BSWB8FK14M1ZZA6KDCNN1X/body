@@ -1,0 +1,1 @@
+A new workflow saved with an empty id gets its request event id, lower-cased, the same way.
