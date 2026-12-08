@@ -78,6 +78,10 @@ var PHRASES = {
 };
 var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 var isCardId = (id) => typeof id === "string" && id.startsWith(CARD_PREFIX);
+function namesCard(m) {
+  const params = fields(m.params);
+  return isCardId(m.id) || isCardId(fields(params?.update)?.toolCallId) || isCardId(fields(params?.toolCall)?.toolCallId);
+}
 function plain(text, most) {
   const flat = text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
   return flat.length > most ? `${flat.slice(0, most)}…` : flat;
@@ -85,7 +89,7 @@ function plain(text, most) {
 var sideName = (side) => side === "cloud" ? " (cloud)" : side === "local" ? " (laptop)" : "";
 function sentence(place, asking) {
   const who = `${place.box}${sideName(place.side)}`;
-  const where = asking.target === null ? " in this terminal" : ` in your terminal ${plain(asking.target, TARGET)}`;
+  const where = asking.target === null ? " in this terminal" : ` in your terminal “${plain(asking.target, TARGET)}”`;
   const phrase = PHRASES[asking.name];
   if (phrase)
     return `${who} wants to ${phrase.says}${phrase.where || asking.target !== null ? where : ""}`;
@@ -128,7 +132,7 @@ function card(id, sessionId, place, asking) {
   if (given === null)
     return null;
   const lines = [sentence(place, asking)];
-  if (place.network === "open")
+  if (place.network !== "restricted")
     lines.push(OPEN_LINE);
   const toolCall = {
     toolCallId: id,
@@ -420,7 +424,7 @@ var refusal = (name) => `Mozaic doesn't offer ${name.slice(0, 80)} to a sandbox.
 function classOf(name, tool, rules) {
   if (NEVER.has(name))
     return "refused";
-  if (rules.free.has(name))
+  if (rules.free.has(name) && tool?.reads !== false)
     return "free";
   if (!tool)
     return "refused";
@@ -1439,7 +1443,7 @@ function accepted(seq) {
 }
 function fromHolderAcp(line) {
   const m = message(line);
-  if (m && isCardId(m.id)) {
+  if (m && namesCard(m)) {
     log.write(`dropped the sandbox's ${summary(m, line.length)}: that id is the carrier's own`);
     return;
   }

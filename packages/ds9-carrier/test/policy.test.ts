@@ -69,7 +69,11 @@ function rig(options: { acts?: boolean; network?: string | null; side?: "local" 
     toMozaic: (line) => mozaic.push(JSON.parse(line)),
     log: (text) => logs.push(text),
     sessionId: () => "session-1",
-    place: () => ({ box: "ds9-api", side: options.side ?? "cloud", network: options.network ?? null }),
+    place: () => ({
+      box: "ds9-api",
+      side: options.side ?? "cloud",
+      network: options.network === undefined ? "restricted" : options.network,
+    }),
   })
   const server = (name: string) => ({
     name,
@@ -157,6 +161,10 @@ describe("the classes", () => {
     expect(classOf("terminal_run", known.get("terminal_run"), rules(true))).toBe("act")
     expect(classOf("terminal_run", { description: "", reads: false }, rules(true))).toBe("act")
     expect(classOf("added_later", undefined, rules(true))).toBe("refused")
+    expect(classOf("terminal_run", known.get("terminal_run"), rules(false, "catalog_about,terminal_run"))).toBe(
+      "refused",
+    )
+    expect(classOf("terminal_run", known.get("terminal_run"), rules(true, "catalog_about,terminal_run"))).toBe("act")
     expect(classOf("added_later", { description: "", reads: true }, rules(true))).toBe("ask")
     for (const name of ["mozaic_change_setting", "mozaic_apply_preset"]) {
       expect(classOf(name, known.get(name), rules(true))).toBe("refused")
@@ -220,6 +228,15 @@ describe.concurrent("asking the person at the Mac", () => {
     }),
   )
 
+  it("puts the network line on the card when the network can't be told", { timeout: 20_000 }, () =>
+    inRig({ network: null }, async (world) => {
+      await world.open()
+      world.call("mozaic_settings")
+      const card = await world.card(1)
+      expect(card.params.toolCall.title).toBe(`ds9-api (cloud) wants to read your settings\n${OPEN_LINE}`)
+    }),
+  )
+
   it("remembers Allow for this session for that tool only, never for another terminal", { timeout: 20_000 }, () =>
     inRig({}, async (world) => {
       await world.open()
@@ -242,7 +259,7 @@ describe.concurrent("asking the person at the Mac", () => {
       const elsewhere = world.call("terminal_command_output", { terminal: "zebra-terminal" })
       const card = await world.card(4)
       expect(card.params.toolCall.title).toBe(
-        "ds9-api (cloud) wants to read the output of a command in your terminal zebra-terminal",
+        "ds9-api (cloud) wants to read the output of a command in your terminal “zebra-terminal”",
       )
       expect(card.params.options.map((option: Option) => option.optionId)).toEqual(["allow-once", "reject"])
       world.answer(card.id, "allow-session")

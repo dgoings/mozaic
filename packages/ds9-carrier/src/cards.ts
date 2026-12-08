@@ -48,6 +48,13 @@ const fields = (value: unknown): Fields | null =>
 
 export const isCardId = (id: unknown): boolean => typeof id === "string" && id.startsWith(CARD_PREFIX)
 
+export function namesCard(m: Message): boolean {
+  const params = fields(m.params)
+  return (
+    isCardId(m.id) || isCardId(fields(params?.update)?.toolCallId) || isCardId(fields(params?.toolCall)?.toolCallId)
+  )
+}
+
 export function plain(text: string, most: number): string {
   const flat = text
     .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
@@ -60,7 +67,7 @@ const sideName = (side: Side | null): string => (side === "cloud" ? " (cloud)" :
 
 export function sentence(place: Place, asking: Asking): string {
   const who = `${place.box}${sideName(place.side)}`
-  const where = asking.target === null ? " in this terminal" : ` in your terminal ${plain(asking.target, TARGET)}`
+  const where = asking.target === null ? " in this terminal" : ` in your terminal “${plain(asking.target, TARGET)}”`
   const phrase = PHRASES[asking.name]
   if (phrase) return `${who} wants to ${phrase.says}${phrase.where || asking.target !== null ? where : ""}`
   const what = plain(asking.description.split("\n")[0] ?? "", DESCRIPTION)
@@ -101,7 +108,7 @@ export function card(id: string, sessionId: string, place: Place, asking: Asking
   const given = argumentsFor(asking)
   if (given === null) return null
   const lines = [sentence(place, asking)]
-  if (place.network === "open") lines.push(OPEN_LINE)
+  if (place.network !== "restricted") lines.push(OPEN_LINE)
   const toolCall = {
     toolCallId: id,
     title: lines.join("\n"),

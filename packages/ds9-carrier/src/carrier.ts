@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { errorReply, forSandbox, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
-import { isCardId } from "./cards.ts"
+import { isCardId, namesCard } from "./cards.ts"
 import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
 import { eachLine } from "./lines.ts"
 import { Liveness, SILENT_AFTER } from "./liveness.ts"
@@ -248,7 +248,7 @@ function accepted(seq: number | undefined): boolean {
 
 function fromHolderAcp(line: string): void {
   const m = message(line)
-  if (m && isCardId(m.id)) {
+  if (m && namesCard(m)) {
     log.write(`dropped the sandbox's ${summary(m, line.length)}: that id is the carrier's own`)
     return
   }

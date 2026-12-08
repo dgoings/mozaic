@@ -54,7 +54,7 @@ export const refusal = (name: string): string => `Mozaic doesn't offer ${name.sl
 
 export function classOf(name: string, tool: ToolInfo | undefined, rules: Rules): Class {
   if (NEVER.has(name)) return "refused"
-  if (rules.free.has(name)) return "free"
+  if (rules.free.has(name) && tool?.reads !== false) return "free"
   if (!tool) return "refused"
   if (tool.reads) return "ask"
   return rules.acts ? "act" : "refused"
