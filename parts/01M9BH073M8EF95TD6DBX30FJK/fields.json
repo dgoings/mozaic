@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p agenda-extension --run-ignored all","load":"5.84 10.63 14.06","result":"passed","seconds":1,"title":"Agenda with the Rig tests","where":"laptop"}}
