@@ -1,0 +1,1 @@
+Runs only inside the sandbox through ds9 exec --cwd /home/agent/workspace; the Mac folder never gets a .git (the window look checks it).
