@@ -7,20 +7,20 @@ use crate::mozaic_agent::{
     AddToPrompt, AddToPromptReply, AgentWanted, AgentWantedReply, AnswerAsk, AnswerAskReply,
     AnswerChanged, AnswerQuestion, AnswerQuestionReply, AskAbout, AskAboutCommand,
     AskAboutCommandReply, AskAboutReply, AskedQuestion, Attach, AttachReply, AttachedExcerpt,
-    AttachedExcerpts, Attachment, AttachmentsSent, Cancel, CancelCarryOn, CancelCarryOnReply,
-    CancelReply, CarryOnCancelled, CarryOnDismissed, CarryOnNow, CarryOnNowReply, CarryingOn,
-    ChangeAnswer, ChangeAnswerReply, ChooseProvider, ChooseProviderReply, ChosenProvider,
-    ClaudeTarget, ClaudeTargetReply, Claudes, ClaudesReply, ClearOpened, ClearOpenedReply,
-    CommandFinished, CommandMenu, CommandMenuReply, CommandStarted, CommandsRunning, ConfigSet,
-    CopyAsContext, CopyAsContextReply, CurrentProvider, CurrentSession, DefaultProvider, Detach,
-    DetachReply, Excerpt, ExcerptAttached, ExcerptDetached, LatestSaid, LinkTerminal,
-    LinkTerminalReply, NoteOpened, NoteOpenedReply, OpenedSeen, PanelOpened, Prompt, PromptReply,
-    Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply, ProviderChosen,
-    ProviderReady, ProviderStatuses, ProviderWanted, Providers, Question, QuestionAnswer, Reactor,
-    RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply, SaidAt, SessionEnded,
-    SessionOptions, SessionOptionsReply, SetOption, SetOptionReply, Settings, StartFresh,
-    StartFreshReply, SubagentPart, SubagentText, SubagentTextReply, TellClaude, TellClaudeReply,
-    ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
+    AttachedExcerpts, Attachment, AttachmentsSent, AutomaticPicked, AutomaticProvider, Cancel,
+    CancelCarryOn, CancelCarryOnReply, CancelReply, CarryOnCancelled, CarryOnDismissed, CarryOnNow,
+    CarryOnNowReply, CarryingOn, ChangeAnswer, ChangeAnswerReply, ChooseProvider,
+    ChooseProviderReply, ChosenProvider, ClaudeTarget, ClaudeTargetReply, Claudes, ClaudesReply,
+    ClearOpened, ClearOpenedReply, CommandFinished, CommandMenu, CommandMenuReply, CommandStarted,
+    CommandsRunning, ConfigSet, CopyAsContext, CopyAsContextReply, CurrentProvider, CurrentSession,
+    DefaultProvider, Detach, DetachReply, Excerpt, ExcerptAttached, ExcerptDetached, LatestSaid,
+    LinkTerminal, LinkTerminalReply, NoteOpened, NoteOpenedReply, OpenedSeen, PanelOpened, Prompt,
+    PromptReply, Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply,
+    ProviderChosen, ProviderReady, ProviderStatuses, ProviderWanted, Providers, Question,
+    QuestionAnswer, Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply,
+    SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SetOption, SetOptionReply, Settings,
+    StartFresh, StartFreshReply, SubagentPart, SubagentText, SubagentTextReply, TellClaude,
+    TellClaudeReply, ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
@@ -317,10 +317,26 @@ impl Agent {
             .ok()
             .flatten()
             .map(|provider| provider.provider);
+        let logged = mozaic_reactor::query(PROVIDERS, &AutomaticProvider {})
+            .ok()
+            .flatten();
         self.offers.seed(
             mozaic_reactor::query(PROVIDERS, &Providers {}).unwrap_or_default(),
+            logged,
             current,
         );
+        self.log_automatic(None);
+    }
+
+    fn log_automatic(&mut self, caused_by: Option<&str>) {
+        let Some(provider) = self.offers.unlogged() else {
+            return;
+        };
+        if let Err(reason) =
+            mozaic_reactor::emit(PROVIDERS, &AutomaticPicked { provider }, caused_by)
+        {
+            eprintln!("couldn't log the provider Automatic picks: {reason}");
+        }
     }
 
     fn choices(&mut self, stream: &str) -> (Option<String>, String) {
@@ -930,6 +946,7 @@ impl Reactor for Agent {
         self.seed();
         self.offers
             .offer(provider.clone(), event.caused_by.as_deref());
+        self.log_automatic(Some(&event.id));
         let ready: Vec<(String, Provider)> = self
             .streams
             .iter()

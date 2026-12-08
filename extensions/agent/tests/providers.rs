@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use mozaic_agent::{
-    ChooseProvider, ChooseProviderReply, CurrentSession, Prompt, PromptReply, Prompted, Provider,
-    ProviderReady, ResumeWanted, ResumeWantedReply, SessionEnded, SessionStarted, StreamProvider,
-    TurnFinished, TurnStarted,
+    AutomaticPicked, ChooseProvider, ChooseProviderReply, CurrentSession, Prompt, PromptReply,
+    Prompted, Provider, ProviderReady, ResumeWanted, ResumeWantedReply, SessionEnded,
+    SessionStarted, StreamProvider, TurnFinished, TurnStarted,
 };
 use mozaic_test::{Line, Player, Rig, Spawned, Transcript};
 use serde_json::json;
@@ -111,6 +111,12 @@ fn automatic_keeps_the_first_provider_once_another_is_offered_for_a_terminal_tha
     prompt(&rig, FIRST);
     let _first = answered(&rig, FIRST, CLAUDE);
     assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
+    let logged: Vec<String> = rig
+        .facts::<AutomaticPicked>(PROVIDERS)
+        .into_iter()
+        .map(|picked| picked.provider)
+        .collect();
+    assert_eq!(logged, ["claude"]);
 }
 
 #[test]

@@ -612,6 +612,11 @@ export const DefaultProvider = Schema.Struct({
 })
 export type DefaultProvider = typeof DefaultProvider.Type
 
+export const AutomaticPicked = Schema.Struct({
+  provider: WitString,
+})
+export type AutomaticPicked = typeof AutomaticPicked.Type
+
 export const SubagentBegan = Schema.Struct({
   parent: WitString,
   sessionId: WitString,
@@ -959,6 +964,12 @@ export type ChosenProvider = typeof ChosenProvider.Type
 export const ChosenProviderReply = WitString
 export type ChosenProviderReply = typeof ChosenProviderReply.Type
 
+export const AutomaticProvider = Schema.Struct({})
+export type AutomaticProvider = typeof AutomaticProvider.Type
+
+export const AutomaticProviderReply = Schema.NullOr(WitString)
+export type AutomaticProviderReply = typeof AutomaticProviderReply.Type
+
 export const CurrentSession = Schema.Struct({})
 export type CurrentSession = typeof CurrentSession.Type
 
@@ -1162,6 +1173,7 @@ export const facts = {
   "mozaic:agent/command-finished": CommandFinished,
   "mozaic:agent/provider-chosen": ProviderChosen,
   "mozaic:agent/default-provider": DefaultProvider,
+  "mozaic:agent/automatic-picked": AutomaticPicked,
   "mozaic:agent/subagent-began": SubagentBegan,
   "mozaic:agent/limit-read": LimitRead,
   "mozaic:agent/limit-reset": LimitReset,
@@ -1211,6 +1223,7 @@ export const queries = {
   "mozaic:agent/provider-statuses": { args: ProviderStatuses, reply: ProviderStatusesReply },
   "mozaic:agent/stream-provider": { args: StreamProvider, reply: StreamProviderReply },
   "mozaic:agent/chosen-provider": { args: ChosenProvider, reply: ChosenProviderReply },
+  "mozaic:agent/automatic-provider": { args: AutomaticProvider, reply: AutomaticProviderReply },
   "mozaic:agent/current-session": { args: CurrentSession, reply: CurrentSessionReply },
   "mozaic:agent/last-turns": { args: LastTurns, reply: LastTurnsReply },
   "mozaic:agent/items": { args: Items, reply: ItemsReply },

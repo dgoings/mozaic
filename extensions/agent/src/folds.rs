@@ -4,24 +4,24 @@ use std::collections::{HashMap, HashSet};
 
 use crate::mozaic_agent::{
     Adapter, Answer, AnswerChanged, Ask, AskOption, AskedQuestionReply, AttachedExcerpt,
-    AttachedExcerptsReply, AttachedReply, Attachment, AttachmentsSent, BusyReply, CarryOnCancelled,
-    CarryOnDismissed, CarryOnPlanned, CarryOnSent, CarryingOnReply, ChosenProviderReply,
-    ClaudeStateReply, ClaudeUsageReply, CommandFinished, CommandStarted, CommandsRunningReply,
-    ContentRef, Cost, CurrentProviderReply, CurrentSessionReply, DefaultProvider, Excerpt,
-    ExcerptAttached, ExcerptDetached, FieldAttachment, Fold, ItemsReply, LastTurnsReply,
-    LatestSaidReply, LimitRead, LimitReset, ModeChanged, OpenedSeen, OptionsChanged, PanelOpened,
-    Part, PermissionAnswered, PermissionAsked, PlanReply, PlanUpdated, Prompt, PromptQueued,
-    PromptsReply, Provider, ProviderChanged, ProviderChosen, ProviderReady, ProviderState,
-    ProviderStatus, ProviderStatusesReply, ProviderWanted, ProvidersReply, QuestionAnswer,
-    QuestionAnswered, QuestionAsked, QueuedPromptsReply, RunStepsReply, RunningReply, Said,
-    SaidAtReply, Session, SessionBarReply, SessionEnded, SessionFailed, SessionLost, SessionMeta,
-    SessionRestarted, SessionStarted, Steered, StreamProviderReply, Subagent, SubagentBegan,
-    SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted, SubagentState,
-    SubagentsReply, TextAdded, ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply,
-    ToolUpdated, Turn, TurnFinished, TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted,
-    TurnStatus, Upcasters, Usage, UsageChanged, UsageLimitsReply, UsageStatusReply, Variable,
-    WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0,
-    v0_11_0,
+    AttachedExcerptsReply, AttachedReply, Attachment, AttachmentsSent, AutomaticPicked,
+    AutomaticProviderReply, BusyReply, CarryOnCancelled, CarryOnDismissed, CarryOnPlanned,
+    CarryOnSent, CarryingOnReply, ChosenProviderReply, ClaudeStateReply, ClaudeUsageReply,
+    CommandFinished, CommandStarted, CommandsRunningReply, ContentRef, Cost, CurrentProviderReply,
+    CurrentSessionReply, DefaultProvider, Excerpt, ExcerptAttached, ExcerptDetached,
+    FieldAttachment, Fold, ItemsReply, LastTurnsReply, LatestSaidReply, LimitRead, LimitReset,
+    ModeChanged, OpenedSeen, OptionsChanged, PanelOpened, Part, PermissionAnswered,
+    PermissionAsked, PlanReply, PlanUpdated, Prompt, PromptQueued, PromptsReply, Provider,
+    ProviderChanged, ProviderChosen, ProviderReady, ProviderState, ProviderStatus,
+    ProviderStatusesReply, ProviderWanted, ProvidersReply, QuestionAnswer, QuestionAnswered,
+    QuestionAsked, QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session,
+    SessionBarReply, SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted,
+    SessionStarted, Steered, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged,
+    SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded,
+    ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished,
+    TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage,
+    UsageChanged, UsageLimitsReply, UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0,
+    v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0, v0_11_0,
 };
 use mozaic_wit_json::{Event, U64};
 use serde::{Deserialize, Serialize};
@@ -80,6 +80,8 @@ pub struct Agent {
     chosen: String,
     #[serde(default)]
     default: String,
+    #[serde(default)]
+    automatic: Option<String>,
     changed: stream::Changed,
 }
 
@@ -324,6 +326,11 @@ impl Fold for Agent {
 
     fn default_provider(&mut self, event: Event<DefaultProvider>) -> Result<(), String> {
         self.default = event.payload.provider;
+        Ok(())
+    }
+
+    fn automatic_picked(&mut self, event: Event<AutomaticPicked>) -> Result<(), String> {
+        self.automatic = Some(event.payload.provider);
         Ok(())
     }
 
@@ -884,6 +891,10 @@ impl Fold for Agent {
 
     fn chosen_provider(&self) -> ChosenProviderReply {
         self.chosen.clone()
+    }
+
+    fn automatic_provider(&self) -> AutomaticProviderReply {
+        self.automatic.clone()
     }
 
     fn current_session(&self) -> CurrentSessionReply {
@@ -2325,6 +2336,15 @@ mod tests {
         assert_eq!(stream_provider(&folded), json!("claude"));
         folded.fold("default-provider", json!({"provider": ""}));
         assert_eq!(stream_provider(&folded), json!(""));
+    }
+
+    #[test]
+    fn the_automatic_pick_is_the_one_logged_last() {
+        let mut folded = folded();
+        assert_eq!(folded.ask("automatic-provider", json!({})), Value::Null);
+        folded.fold("automatic-picked", json!({"provider": "codex"}));
+        folded.fold("automatic-picked", json!({"provider": "claude"}));
+        assert_eq!(folded.ask("automatic-provider", json!({})), json!("claude"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ not-tools = [
   "ask-about-command",
   "asked-question",
   "attached-excerpts",
+  "automatic-provider",
   "cancel",
   "cancel-carry-on",
   "carry-on-now",
