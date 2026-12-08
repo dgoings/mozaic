@@ -644,7 +644,8 @@ impl Reactor for Ds9 {
             terminal: event.stream.clone(),
             reason: short(&event.payload.reason),
         };
-        mozaic_reactor::emit(PACKAGE, &fact, Some(&event.id))
+        mozaic_reactor::emit(PACKAGE, &fact, Some(&event.id))?;
+        self.left(&event.stream, &event.id)
     }
 
     fn turn_started(&mut self, event: Event<TurnStarted>) -> Result<(), String> {

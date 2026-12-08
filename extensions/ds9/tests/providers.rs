@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 
 use mozaic_agent::{
     CurrentSession, Prompt, PromptReply, Prompted, Provider, ProviderChanged, ProviderReady,
-    SessionStarted, StreamProvider, TurnFinished,
+    SessionFailed, SessionStarted, StreamProvider, TurnFinished,
 };
-use mozaic_ds9::{InUse, SandboxUsed, SandboxesListed, UseSandbox, UseSandboxReply};
+use mozaic_ds9::{
+    InUse, SandboxFailed, SandboxLeft, SandboxUsed, SandboxesListed, UseSandbox, UseSandboxReply,
+};
 use mozaic_test::{Player, Rig, Spawned, Transcript};
 
 const AGENT: &str = mozaic_agent::PACKAGE;
@@ -228,4 +230,38 @@ fn only_a_listed_claude_sandbox_can_be_used() {
         }
     }
     assert_eq!(rig.query(IN_SANDBOX, &StreamProvider {}), "");
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn a_terminal_whose_sandbox_session_failed_no_longer_counts_as_using_it() {
+    let rig = started();
+    rig.log(
+        IN_SANDBOX,
+        &SessionStarted {
+            provider: format!("ds9/{BOX}"),
+            session_id: "s1".into(),
+            cwd: "/home/agent/workspace".into(),
+            agent_version: format!("in {BOX}"),
+            adapter_version: None,
+            mode: None,
+            modes: Vec::new(),
+            steering: false,
+            options: Vec::new(),
+            place: None,
+        },
+    );
+    rig.wait_for::<SandboxUsed>(DS9, |used| used.terminal == IN_SANDBOX);
+    rig.log(
+        IN_SANDBOX,
+        &SessionFailed {
+            provider: format!("ds9/{BOX}"),
+            fallback: false,
+            reason: "the sandbox stopped".into(),
+            name: None,
+        },
+    );
+    rig.wait_for::<SandboxFailed>(DS9, |failed| failed.terminal == IN_SANDBOX);
+    rig.wait_for::<SandboxLeft>(DS9, |left| left.terminal == IN_SANDBOX);
+    assert!(rig.query(DS9, &InUse {}).is_empty());
 }
