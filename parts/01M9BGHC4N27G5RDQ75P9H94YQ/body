@@ -1,0 +1,1 @@
+All four are option fields on mozaic:ui records, the generated window types and goldens are regenerated, no template builds these records by hand, nothing was renamed or removed, and the agent package gained only new records, so no version bump and no upcasters. Merged with the window lane's ui.wit change (tab-split) the generated file regenerates with no difference.
