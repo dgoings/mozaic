@@ -1,0 +1,1 @@
+It now gives mozaic-act, which is never given to the sandbox, so it still expects mcpServers: [] and no Mac server is started for a command that doesn't exist.
