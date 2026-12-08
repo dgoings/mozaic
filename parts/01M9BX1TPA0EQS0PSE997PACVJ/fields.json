@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p ds9-extension -- --include-ignored: 28 unit, 3 make Rig, 6 existing Rig","load":"3.28","result":"passed","seconds":6.81,"title":"scripts/heavy cargo test -p ds9-extension -- --include-ignored: 28 unit, 3 make Rig, 6 existing Rig"}}
