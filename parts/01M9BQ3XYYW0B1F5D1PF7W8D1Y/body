@@ -1,0 +1,1 @@
+The lint has no suppression and the story requires mozaic lint to pass. Workflows reads payload.fire.due, payload.fire.at and payload.fire.late. Nothing has shipped, so no upcaster is needed.
