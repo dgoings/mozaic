@@ -1,0 +1,1 @@
+The hover-only buttons take space even while invisible, so a 310px pane had no room for its name. The container is named so the unnamed @container rules in base.css are unaffected.
