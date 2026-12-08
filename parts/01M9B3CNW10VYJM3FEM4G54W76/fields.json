@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/loop provider agent --test providers --ignored","load":"22.72","result":"passed","seconds":55,"title":"loop provider and agent with the new Rig tests","where":"laptop"}}
