@@ -1,0 +1,1 @@
+Only the fake adapter is exercised; S6 should confirm claude-agent-acp accepts the cached initialize and session/resume after a holder restart.
