@@ -1,0 +1,1 @@
+The asked step has no texts, and .tool-title is nowrap with ellipsis. A request's rawInput is only used for edit previews. A tool_call update with the same toolCallId makes the agent draw the step with its Input or Command text and open it while asking.

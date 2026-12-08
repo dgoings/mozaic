@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/stream.rs:431","extensions/agent/src/stream.rs:259","app/src/renderer/StepsView.tsx:132","app/src/renderer/styles/base.css:1303"],"kind":"codebase","title":"A permission request alone shows only its title on one ellipsized line; rawInput is not drawn"}}
