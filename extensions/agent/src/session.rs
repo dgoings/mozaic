@@ -10,12 +10,12 @@ use crate::mozaic_agent::{
     Ask, AskOption, Attachment, CarryOnPlanned, CarryOnSent, CarryingOn, ConfigSet, ContentRef,
     CurrentSession, Excerpt, FileChange, LatestSaid, ModeChanged, OptionsChanged,
     PermissionAnswered, PermissionAsked, PlanEntry, PlanUpdated, PromptQueued, Prompted, Provider,
-    QuestionAnswer, QuestionAnswered, QuestionAsked, QueuedPrompts, Session as Logged,
-    SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted, SessionStarted,
-    SetOption, SetOptionReply, Steered, SubagentBegan, SubagentChanged, SubagentCost,
-    SubagentProgressed, SubagentStarted, SubagentState, Subagents, TextAdded, TextStreamed,
-    ThoughtHeard, ToolCall, ToolCalled, ToolUpdated, TurnFinished, TurnInterrupted, TurnOpened,
-    TurnStarted, TurnStatus, UsageChanged,
+    QuestionAnswer, QuestionAnswered, QuestionAsked, QueuedPrompts, Session as Logged, SessionDown,
+    SessionDownHow, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
+    SessionRestarted, SessionStarted, SetOption, SetOptionReply, Steered, SubagentBegan,
+    SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, Subagents,
+    TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled, ToolUpdated, TurnFinished,
+    TurnInterrupted, TurnOpened, TurnStarted, TurnStatus, UsageChanged,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
@@ -46,10 +46,11 @@ use serde_json::{Value, json};
 use crate::account::{Account, now};
 use crate::limits::{RATE_LIMIT, readings, refusal};
 use crate::reactor::{
-    Command, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
-    mozaic_tools, quiet_reads, when_shell_moves,
+    Command, PROVIDERS, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
+    mozaic_tools, panel_name, quiet_reads, when_shell_moves, workspace_name,
 };
 use crate::restart::cut_off_reason;
+use crate::sessions::short_reason;
 use crate::turn::{
     Change, Ended, Field, Murmur, Output, Pending, Run, accepted, allowing, approval,
     asked_questions, changes, config_options, context_note, explain, finished, given, last_tool,
@@ -103,6 +104,31 @@ fn log<F: Fact>(stream: &str, fact: &F, caused_by: Option<&str>) {
     if let Err(reason) = mozaic_reactor::emit(stream, fact, caused_by) {
         eprintln!("couldn't log a `{}`: {reason}", F::TYPE);
     }
+}
+
+fn log_live(stream: &str, provider: &str, cwd: &str) {
+    let live = SessionLive {
+        strm: stream.to_owned(),
+        provider: provider.to_owned(),
+        cwd: cwd.to_owned(),
+        panel: panel_name(stream),
+        workspace: workspace_name(stream),
+    };
+    log(PROVIDERS, &live, None);
+}
+
+pub fn log_down(stream: &str, how: SessionDownHow, reason: &str) {
+    let down = SessionDown {
+        strm: stream.to_owned(),
+        how,
+        reason: short_reason(reason),
+    };
+    log(PROVIDERS, &down, None);
+}
+
+fn log_start_failed(stream: &str, provider: &str, cwd: &str, reason: &str) {
+    log_live(stream, provider, cwd);
+    log_down(stream, SessionDownHow::Failed, reason);
 }
 
 fn wire(value: &impl Serialize) -> Value {
@@ -268,6 +294,7 @@ async fn run(
         None => CUT_OFF.to_owned(),
     };
     let (next, open) = close_previous(&stream, &cut);
+    let resuming = open.is_some();
     if let Some(open) = &open {
         shared.borrow_mut().cwd.clone_from(&open.cwd);
     }
@@ -283,6 +310,7 @@ async fn run(
                 name: Some(provider.name.clone()),
             };
             log(&stream, &failed, None);
+            log_start_failed(&stream, &provider.provider, &cwd, &failed.reason);
             let phase = if provider.fallback {
                 Phase::Ended
             } else {
@@ -357,6 +385,12 @@ async fn run(
                 name: Some(provider.name.clone()),
             };
             log(&stream, &failed, None);
+            log_start_failed(
+                &stream,
+                &provider.provider,
+                &session.last_cwd,
+                &failed.reason,
+            );
             if provider.fallback {
                 Phase::Ended
             } else {
@@ -364,11 +398,20 @@ async fn run(
             }
         }
         ended => {
-            let reason = match ended {
-                Ok(()) => ending,
-                Err(reason) => reason,
+            let (how, reason) = match ended {
+                Ok(()) => (SessionDownHow::Ended, ending),
+                Err(reason) => (SessionDownHow::Failed, reason),
             };
-            log(&stream, &SessionEnded { reason }, None);
+            log(
+                &stream,
+                &SessionEnded {
+                    reason: reason.clone(),
+                },
+                None,
+            );
+            if started || resuming {
+                log_down(&stream, how, &reason);
+            }
             Phase::Ended
         }
     };
@@ -960,6 +1003,7 @@ impl Session {
             place: self.provider.place.clone(),
         };
         log(&self.stream, &started, None);
+        log_live(&self.stream, &self.provider.provider, &self.last_cwd);
         self.shared.borrow_mut().phase = Phase::Ready {
             steering: self.steering,
         };

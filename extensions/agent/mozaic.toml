@@ -54,9 +54,16 @@ function = "prompts"
 [[tool]]
 function = "prompt"
 
+[[tool]]
+function = "sessions"
+
 [[shell-command]]
 name = "claudes"
 request = "claudes"
+
+[[shell-command]]
+name = "sessions"
+request = "sessions-printed"
 
 [[input-mode]]
 prefix = "@"

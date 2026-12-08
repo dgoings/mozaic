@@ -16,8 +16,9 @@ use crate::mozaic_agent::{
     ProviderReady, ProviderState, ProviderStatus, ProviderStatusesReply, ProviderWanted,
     ProvidersListed, ProvidersReply, QuestionAnswer, QuestionAnswered, QuestionAsked,
     QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session, SessionBarReply,
-    SessionEnded, SessionFailed, SessionLost, SessionMeta, SessionRestarted, SessionStarted,
-    Steered, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged, SubagentCost,
+    SessionDown, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
+    SessionRestarted, SessionRow, SessionStarted, SessionState, SessionsReply, Steered,
+    StreamProviderReply, Subagent, SubagentBegan, SubagentChanged, SubagentCost,
     SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded, ThoughtHeard,
     Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished, TurnInterrupted,
     TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage, UsageChanged,
@@ -32,6 +33,7 @@ use crate::cost::Costs;
 use crate::marks::{Mark, Restarts, Told};
 use crate::opened::{self, Opened};
 use crate::progress::{Pulse, Standing};
+use crate::roster::Roster;
 use crate::running::{Ran, Shown};
 use crate::runs::{Counted, Kept};
 use crate::stream::StartFailure;
@@ -75,6 +77,8 @@ pub struct Agent {
     pulse: Pulse,
     #[serde(default)]
     costs: Costs,
+    #[serde(default)]
+    roster: Roster,
     #[serde(default)]
     opened: Opened,
     #[serde(default)]
@@ -401,6 +405,40 @@ impl Fold for Agent {
             }
         }
         Ok(())
+    }
+
+    fn session_live(&mut self, event: Event<SessionLive>) -> Result<(), String> {
+        let SessionLive {
+            strm,
+            provider,
+            panel,
+            workspace,
+            ..
+        } = event.payload;
+        let known = self.providers.iter().find(|each| each.provider == provider);
+        self.roster.live(SessionRow {
+            strm,
+            panel,
+            workspace,
+            provider_name: known.map_or_else(|| provider.clone(), |each| each.name.clone()),
+            place: known.and_then(|each| each.place.clone()),
+            provider,
+            state: SessionState::Live,
+            since: U64(event.ts),
+            reason: None,
+            cost: None,
+        });
+        Ok(())
+    }
+
+    fn session_down(&mut self, event: Event<SessionDown>) -> Result<(), String> {
+        let SessionDown { strm, how, reason } = event.payload;
+        self.roster.down(&strm, how, reason, event.ts);
+        Ok(())
+    }
+
+    fn sessions(&self) -> SessionsReply {
+        self.roster.rows()
     }
 
     fn session_failed(&mut self, event: Event<SessionFailed>) -> Result<(), String> {
@@ -4284,5 +4322,143 @@ mod tests {
         folded.fold("prompt-queued", json!({"text": "and the changelog"}));
         session_started(&mut folded);
         assert!(folded.state.queued.is_empty());
+    }
+
+    fn live(folded: &mut Folded<Agent>, strm: &str) {
+        folded.fold(
+            "session-live",
+            json!({"strm": strm, "provider": "claude", "cwd": "/work/mozaic",
+                   "panel": "mozaic", "workspace": "Build"}),
+        );
+    }
+
+    fn down(folded: &mut Folded<Agent>, strm: &str, how: &str, reason: &str) {
+        folded.fold(
+            "session-down",
+            json!({"strm": strm, "how": how, "reason": reason}),
+        );
+    }
+
+    fn sessions(folded: &Folded<Agent>) -> Vec<Value> {
+        folded
+            .ask("sessions", json!({}))
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn states(rows: &[Value]) -> Vec<(String, String)> {
+        rows.iter()
+            .map(|row| {
+                (
+                    row["strm"].as_str().unwrap_or_default().to_owned(),
+                    row["state"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_session_is_live_until_it_goes_down_and_then_says_how_and_why() {
+        let mut folded = account();
+        folded.fold(
+            "provider-ready",
+            json!({"provider": {
+                "provider": "claude", "name": "Claude", "program": "node", "args": [],
+                "env": [], "agentVersion": "2.1.308", "adapterVersion": null, "adapter": null,
+                "meta": null, "signIn": null, "startMode": null, "fallback": false,
+                "folder": null, "place": "sandbox ds9-x, cloud",
+            }}),
+        );
+        live(&mut folded, "terminal:1");
+        let rows = sessions(&folded);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["state"], "live");
+        assert_eq!(rows[0]["providerName"], "Claude");
+        assert_eq!(rows[0]["place"], "sandbox ds9-x, cloud");
+        assert_eq!(rows[0]["panel"], "mozaic");
+        assert_eq!(rows[0]["workspace"], "Build");
+        assert_eq!(rows[0]["reason"], Value::Null);
+        let started = rows[0]["since"].clone();
+        down(
+            &mut folded,
+            "terminal:1",
+            "failed",
+            "the process exited with 1",
+        );
+        let rows = sessions(&folded);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["state"], "failed");
+        assert_eq!(rows[0]["reason"], "the process exited with 1");
+        assert_ne!(rows[0]["since"], started);
+        live(&mut folded, "terminal:1");
+        assert_eq!(
+            states(&sessions(&folded)),
+            [("terminal:1".into(), "live".into())]
+        );
+        down(&mut folded, "terminal:1", "stopped", "");
+        assert_eq!(sessions(&folded)[0]["state"], "stopped");
+        assert_eq!(sessions(&folded)[0]["reason"], Value::Null);
+    }
+
+    #[test]
+    fn the_newest_change_comes_first_and_an_unknown_provider_is_named_by_its_id() {
+        let mut folded = account();
+        live(&mut folded, "terminal:1");
+        live(&mut folded, "terminal:2");
+        live(&mut folded, "terminal:3");
+        down(&mut folded, "terminal:1", "ended", "it ended");
+        assert_eq!(
+            states(&sessions(&folded)),
+            [
+                ("terminal:1".into(), "ended".into()),
+                ("terminal:3".into(), "live".into()),
+                ("terminal:2".into(), "live".into()),
+            ]
+        );
+        assert_eq!(sessions(&folded)[0]["providerName"], "claude");
+    }
+
+    #[test]
+    fn a_log_from_before_sessions_were_listed_lists_none_and_a_stray_down_invents_none() {
+        let mut folded = account();
+        folded.fold("automatic-picked", json!({"provider": "claude"}));
+        assert_eq!(sessions(&folded), Vec::<Value>::new());
+        down(&mut folded, "terminal:9", "ended", "it ended");
+        assert_eq!(sessions(&folded), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn many_sessions_starting_and_ending_leave_the_list_within_its_cap_keeping_the_newest() {
+        let mut folded = account();
+        let total = crate::roster::KEPT + 150;
+        for index in 0..total {
+            let strm = format!("terminal:{index}");
+            live(&mut folded, &strm);
+            down(&mut folded, &strm, "ended", "it ended");
+        }
+        let rows = sessions(&folded);
+        assert_eq!(rows.len(), crate::roster::KEPT);
+        assert_eq!(rows[0]["strm"], format!("terminal:{}", total - 1));
+        assert_eq!(
+            rows[rows.len() - 1]["strm"],
+            format!("terminal:{}", total - crate::roster::KEPT)
+        );
+        assert!(rows.iter().all(|row| row["state"] == "ended"));
+    }
+
+    #[test]
+    fn a_full_list_drops_the_oldest_session_that_isnt_live_and_never_a_live_one() {
+        let mut folded = account();
+        live(&mut folded, "terminal:live");
+        for index in 0..crate::roster::KEPT {
+            let strm = format!("terminal:{index}");
+            live(&mut folded, &strm);
+            down(&mut folded, &strm, "ended", "it ended");
+        }
+        let rows = sessions(&folded);
+        assert_eq!(rows.len(), crate::roster::KEPT);
+        assert!(rows.iter().any(|row| row["strm"] == "terminal:live"));
+        assert!(rows.iter().all(|row| row["strm"] != "terminal:0"));
     }
 }

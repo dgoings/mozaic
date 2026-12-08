@@ -43,11 +43,15 @@ mod reactor;
 ))]
 mod restart;
 #[cfg(feature = "folds")]
+mod roster;
+#[cfg(feature = "folds")]
 mod running;
 #[cfg(feature = "folds")]
 mod runs;
 #[cfg(all(feature = "reactor", target_arch = "wasm32"))]
 mod session;
+#[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
+mod sessions;
 #[cfg(feature = "folds")]
 mod stream;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]

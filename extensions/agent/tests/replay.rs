@@ -11,12 +11,13 @@ use mozaic_agent::{
     OptionsChanged, PermissionAnswered, PermissionAsked, Plan, PlanStatus, PlanUpdated, Prompt,
     PromptQueued, PromptReply, Prompted, Provider, ProviderReady, QuestionAnswer, QuestionAnswered,
     QuestionAsked, QuestionReply, RecentPrompts, RecentPromptsReply, ResumeWanted, RunSteps,
-    Running, Selection, SessionBar, SessionEnded, SessionFailed, SessionLost, SessionMeta,
-    SessionRestarted, SessionStarted, SetOption, SetOptionReply, Steered, SubagentBegan,
-    SubagentChanged, SubagentCost, SubagentPart, SubagentProgressed, SubagentStarted,
-    SubagentState, SubagentText, SubagentTextReply, Subagents, TextAdded, TextStreamed,
-    ThoughtHeard, ToolCall, ToolCalled, ToolLines, ToolUpdated, TurnFinished, TurnInterrupted,
-    TurnOpened, TurnStarted, UsageLimit, UsageLimits, UsageStatus, Variable,
+    Running, Selection, SessionBar, SessionDown, SessionDownHow, SessionEnded, SessionFailed,
+    SessionLive, SessionLost, SessionMeta, SessionRestarted, SessionStarted, SessionState,
+    Sessions, SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply, Steered,
+    SubagentBegan, SubagentChanged, SubagentCost, SubagentPart, SubagentProgressed,
+    SubagentStarted, SubagentState, SubagentText, SubagentTextReply, Subagents, TextAdded,
+    TextStreamed, ThoughtHeard, ToolCall, ToolCalled, ToolLines, ToolUpdated, TurnFinished,
+    TurnInterrupted, TurnOpened, TurnStarted, UsageLimit, UsageLimits, UsageStatus, Variable,
 };
 use mozaic_attention::{Dismiss, DismissReply, Severity, SignalCleared, Signals};
 use mozaic_terminal::{BlockFinished, BlockStarted, SessionReason};
@@ -3014,6 +3015,68 @@ fn claudes_takes_no_arguments() {
         },
     );
     assert!(matches!(reply, ClaudesReply::Err { .. }), "{reply:?}");
+}
+
+fn sessions_said(rig: &Rig, args: &[&str]) -> SessionsPrintedReply {
+    rig.request(
+        PROVIDERS,
+        &SessionsPrinted {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: "/work".into(),
+            colored: false,
+        },
+    )
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn sessions_list_each_session_for_the_query_and_mozaic_sessions_and_nothing_before_one_is_logged() {
+    let rig = watched("");
+    assert!(rig.query(PROVIDERS, &Sessions {}).is_empty());
+    let SessionsPrintedReply::Ok { value } = sessions_said(&rig, &[]) else {
+        panic!("mozaic sessions failed");
+    };
+    assert_eq!((value.text.as_str(), value.code), ("", 0));
+    rig.log(
+        PROVIDERS,
+        &SessionLive {
+            strm: STREAM.into(),
+            provider: "claude".into(),
+            cwd: "/work".into(),
+            panel: "terminal".into(),
+            workspace: "Build".into(),
+        },
+    );
+    let rows = rig.query(PROVIDERS, &Sessions {});
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, SessionState::Live);
+    let SessionsPrintedReply::Ok { value } = sessions_said(&rig, &[]) else {
+        panic!("mozaic sessions failed");
+    };
+    assert!(value.text.starts_with("terminal · "), "{}", value.text);
+    assert!(value.text.contains(" · live · "), "{}", value.text);
+    let SessionsPrintedReply::Ok { value } = sessions_said(&rig, &["--json"]) else {
+        panic!("mozaic sessions --json failed");
+    };
+    let listed: Value = serde_json::from_str(&value.text).unwrap();
+    assert_eq!(listed[0]["strm"], STREAM);
+    assert_eq!(listed[0]["state"], "live");
+    rig.log(
+        PROVIDERS,
+        &SessionDown {
+            strm: STREAM.into(),
+            how: SessionDownHow::Ended,
+            reason: "it ended".into(),
+        },
+    );
+    assert_eq!(
+        rig.query(PROVIDERS, &Sessions {})[0].state,
+        SessionState::Ended
+    );
+    assert!(matches!(
+        sessions_said(&rig, &["--wide"]),
+        SessionsPrintedReply::Err { .. }
+    ));
 }
 
 const CODEX_SESSION: &str = "019b0000-0000-7000-8000-000000000001";
