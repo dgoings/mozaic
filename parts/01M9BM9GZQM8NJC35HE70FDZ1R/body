@@ -1,0 +1,1 @@
+There is no settings-changed message for reactors; the setting is polled at 60 s, and a window run must wait for the daemon's own settings reload before an agent request triggers the sync.
