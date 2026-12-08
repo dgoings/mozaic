@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaic-wit-json/src/lib.rs:45","extensions/agenda/wit/agenda.wit:12"],"kind":"design","title":"u64 fields are decimal strings in JSON, awkward for agents"}}

@@ -1,0 +1,1 @@
+`starts` and `ends` are `u64` as the story says, and wit-json writes u64 as a decimal string and rejects a JSON number, so an agent has to send "1796756697323". The doc comments say so; a string or a smaller unit would be easier on agents but changes the story's shape.
