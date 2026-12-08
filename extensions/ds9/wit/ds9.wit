@@ -1,0 +1,50 @@
+/// Offers a DS9 sandbox as the agent's provider: Claude runs inside the sandbox, and a carrier on this Mac passes its messages.
+package mozaic:ds9@0.1.0;
+
+interface types {
+  record offer {
+    sandbox: string,
+    cloud: bool,
+  }
+}
+
+interface facts {
+  /// A sandbox was offered to the agent as the provider `ds9`, on this Mac or in the cloud.
+  record sandbox-offered {
+    sandbox: string,
+    cloud: bool,
+  }
+}
+
+interface folds {
+  use facts.{sandbox-offered};
+}
+
+interface queries {
+  use types.{offer};
+
+  /// The sandbox last offered to the agent. Nothing until one is.
+  current-offer: func() -> option<offer>;
+}
+
+interface settings {
+  /// DS9: the sandbox the agent runs in when its provider is DS9.
+  record settings {
+    /// The sandbox's name, such as ds9-demo. Make one with `ds9 create --agent claude`.
+    sandbox: string,
+    /// The sandbox is in Docker's cloud, not on this Mac.
+    cloud: bool,
+    /// The carrier script to run. Empty takes the one in Mozaic's source.
+    carrier: string,
+    /// Which of Mozaic's tool servers the sandboxed agent may use, separated by commas: `mozaic` reads, `mozaic-act` acts. Empty offers none.
+    tools: string,
+  }
+}
+
+interface logs {
+  use mozaic:agent/facts@0.13.0.{provider-ready, provider-changed};
+}
+
+interface reacts {
+  use mozaic:agent/facts@0.13.0.{provider-wanted};
+}

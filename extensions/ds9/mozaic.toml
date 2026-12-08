@@ -1,0 +1,18 @@
+[[tool]]
+function = "current-offer"
+stream = "mozaic:ds9"
+
+[settings]
+sandbox = ""
+cloud = false
+carrier = ""
+tools = "mozaic"
+
+[[settings-tab]]
+title = "DS9"
+order = 60
+
+[[setting-group]]
+title = "Sandbox"
+settings = ["sandbox", "cloud", "tools", "carrier"]
+order = 10
