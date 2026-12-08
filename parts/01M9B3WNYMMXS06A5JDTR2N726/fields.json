@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaic-terminal/tests/zsh.rs:434"],"kind":"testing","title":"The full suite does not pass on Dylan's Mac, so the pre-push hook refuses every push"}}

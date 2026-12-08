@@ -1,0 +1,1 @@
+The real-config zsh test compares a plain shell with a Mozaic shell using the person's own ~/.zshrc, and on this machine the set of functions differs. It has nothing to do with the change being pushed. It became its own story, since the finish line is no failing tests on this Mac.
