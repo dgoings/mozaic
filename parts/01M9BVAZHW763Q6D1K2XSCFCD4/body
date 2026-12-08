@@ -1,0 +1,1 @@
+Trigger::Schedule is a struct variant with a value (the inner variant cannot flatten), ScheduleTrigger::Daily is a tuple variant and Every is a struct variant; an op is camelCase in JSON (notEquals); seq and durations are strings (U64).
