@@ -1,0 +1,1 @@
+Not reproduced. The fake sbx and attach processes the carrier starts were in the carrier's group, which end() never signalled, and when a concurrent test timed out under load the worker could end before end() ran. Fix: carriers spawn detached in their own group, World.killNow kills each group and recorded pid, and a process exit hook kills every live World.
