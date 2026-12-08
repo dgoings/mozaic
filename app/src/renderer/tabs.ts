@@ -1,4 +1,4 @@
-import type { Tabs, Tiling } from "../generated/mozaic_ui.ts"
+import type { TabSplit, Tabs, Tiling } from "../generated/mozaic_ui.ts"
 
 export type TabState = Tabs
 export type Cell = { readonly panel: string; readonly column: string; readonly row: string }
@@ -45,9 +45,15 @@ export const members = (tabs: TabState, panels: readonly string[]): TabState => 
   return open.length === tabs.open.length && active === tabs.active ? tabs : { ...tabs, open, active }
 }
 
-export const inFront = (tabs: TabState, panels: readonly string[]): readonly string[] => {
+export const inFront = (
+  tabs: TabState,
+  panels: readonly string[],
+  split: TabSplit | null = null,
+): readonly string[] => {
   const shown = members(tabs, panels)
-  return shown.active === null ? panels : tiled(shown).cells.map(({ panel }) => panel)
+  if (shown.active === null) return panels
+  if (split?.shown !== true) return tiled(shown).cells.map(({ panel }) => panel)
+  return split.panes.flatMap(({ panel }) => (panel !== null && shown.open.includes(panel) ? [panel] : []))
 }
 
 const repeat = (count: number, size: string) => `repeat(${Math.max(count, 1)}, ${size})`

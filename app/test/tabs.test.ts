@@ -37,6 +37,24 @@ describe("tabs", () => {
     expect(inFront({ ...tabs, active: "gone" }, panels)).toEqual(panels)
   })
 
+  it("puts the panels in panes in front while a split is shown, and only those", () => {
+    const panels = ["a", "b", "c"]
+    const tabs = { open: ["a", "b", "c"], active: "a", tiling: "one" } as const
+    const split = {
+      panes: [
+        { panel: "a", column: 0, row: 0, columns: 12, rows: 24 },
+        { panel: "gone", column: 12, row: 0, columns: 12, rows: 12 },
+        { panel: null, column: 12, row: 12, columns: 12, rows: 12 },
+      ],
+      focus: 0,
+      shown: true,
+    }
+    expect(inFront(tabs, panels, split)).toEqual(["a"])
+    expect(inFront(tabs, panels, { ...split, shown: false })).toEqual(["a"])
+    expect(inFront({ ...tabs, active: null }, panels, split)).toEqual(panels)
+    expect(inFront({ ...tabs, tiling: "sideBySide" }, panels, { ...split, shown: false })).toEqual(["a", "b", "c"])
+  })
+
   it("shows only the panels still in the workspace", () => {
     const tabs = { open: ["a", "b"], active: "b", tiling: "grid" } as const
     expect(members(tabs, ["a", "b"])).toBe(tabs)

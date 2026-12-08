@@ -1,5 +1,5 @@
 import type { Pane, TabSplit } from "../generated/mozaic_ui.ts"
-import type { TabState } from "./tabs.ts"
+import { closed, opened, type TabState } from "./tabs.ts"
 
 export const GRID = 24
 export const LEAST = 3
@@ -141,7 +141,7 @@ export const closePane = (split: TabSplit, at: number): TabSplit | undefined => 
 
 export const focused = (split: TabSplit, at: number): TabSplit => ({ ...split, focus: at })
 
-export const filled = (split: TabSplit, at: number, panel: string): TabSplit => ({
+export const fillPane = (split: TabSplit, at: number, panel: string): TabSplit => ({
   ...split,
   panes: split.panes.map((each, index) =>
     index === at ? { ...each, panel } : each.panel === panel ? { ...each, panel: null } : each,
@@ -170,3 +170,46 @@ export const cells = (split: TabSplit): readonly PaneCell[] =>
     column: `${each.column + 1} / span ${each.columns}`,
     row: `${each.row + 1} / span ${each.rows}`,
   }))
+
+export const placed = (split: TabSplit, panel: string): number | undefined => {
+  const at = split.panes.findIndex((each) => each.panel === panel)
+  return at < 0 ? undefined : at
+}
+
+export const filled = (split: TabSplit, panel: string): TabSplit => {
+  const held = placed(split, panel)
+  if (held !== undefined) return focused(split, held)
+  const focus = split.panes[split.focus] ? split.focus : 0
+  const empty = split.panes.findIndex((each) => each.panel === null)
+  const at = split.panes[focus]?.panel === null || empty < 0 ? focus : empty
+  return fillPane(split, at, panel)
+}
+
+export const synced = (tabs: TabState, split: TabSplit): TabState => {
+  const panel = split.panes[split.focus]?.panel ?? null
+  return panel !== null && tabs.open.includes(panel) && panel !== tabs.active ? { ...tabs, active: panel } : tabs
+}
+
+export type Arranged = { readonly tabs: TabState; readonly split: TabSplit }
+
+export const openedIn = (tabs: TabState, split: TabSplit, panel: string): Arranged => {
+  const next = filled(split, panel)
+  return { tabs: synced(opened(tabs, panel), next), split: next }
+}
+
+const emptied = (split: TabSplit, at: number): TabSplit => ({
+  ...split,
+  panes: split.panes.map((each, index) => (index === at ? { ...each, panel: null } : each)),
+})
+
+export const closedIn = (tabs: TabState, split: TabSplit, panel: string): Arranged => {
+  const at = placed(split, panel)
+  const next = at === undefined ? split : (closePane(split, at) ?? emptied(split, at))
+  const left = closed(tabs, panel)
+  return { tabs: synced(left, next), split: next }
+}
+
+export const returned = (split: TabSplit, active: string | null): TabSplit => {
+  const at = active === null ? undefined : placed(split, active)
+  return { ...(at === undefined ? split : focused(split, at)), shown: true }
+}

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest"
 import type { Pane, TabSplit } from "../src/generated/mozaic_ui.ts"
-import { cells, closePane, fromTiling, GRID, splitPane } from "../src/renderer/split.ts"
+import {
+  cells,
+  closedIn,
+  closePane,
+  filled,
+  fromTiling,
+  GRID,
+  openedIn,
+  placed,
+  returned,
+  splitPane,
+} from "../src/renderer/split.ts"
 import type { TabState } from "../src/renderer/tabs.ts"
 
 const area = (split: TabSplit) => split.panes.reduce((sum, pane) => sum + pane.columns * pane.rows, 0)
@@ -106,5 +117,82 @@ describe("a split", () => {
       ["9 / span 8", "1 / span 24"],
       ["17 / span 8", "1 / span 24"],
     ])
+  })
+
+  describe("with tabs", () => {
+    const two = (focus: number, a: string | null, b: string | null, c: string | null = "x"): TabSplit => ({
+      panes: [
+        { panel: a, column: 0, row: 0, columns: 12, rows: 24 },
+        { panel: b, column: 12, row: 0, columns: 12, rows: 12 },
+        { panel: c, column: 12, row: 12, columns: 12, rows: 12 },
+      ],
+      focus,
+      shown: true,
+    })
+
+    it("finds the pane holding a panel", () => {
+      expect(placed(two(0, "a", "b"), "b")).toBe(1)
+      expect(placed(two(0, "a", "b"), "z")).toBeUndefined()
+    })
+
+    it("puts a new tab in the focused pane when it is empty", () => {
+      const next = filled(two(1, "a", null, null), "n")
+      expect(next.panes.map((pane) => pane.panel)).toEqual(["a", "n", null])
+      expect(next.focus).toBe(1)
+    })
+
+    it("puts a new tab in the first empty pane when the focused one is full", () => {
+      const next = filled(two(0, "a", "b", null), "n")
+      expect(next.panes.map((pane) => pane.panel)).toEqual(["a", "b", "n"])
+      expect(next.focus).toBe(2)
+    })
+
+    it("replaces the focused pane's panel when no pane is empty, keeping it a tab", () => {
+      const tabs: TabState = { open: ["a", "b", "x"], active: "a", tiling: "one" }
+      const { tabs: after, split } = openedIn(tabs, two(0, "a", "b"), "n")
+      expect(split.panes.map((pane) => pane.panel)).toEqual(["n", "b", "x"])
+      expect(after).toEqual({ open: ["a", "b", "x", "n"], active: "n", tiling: "one" })
+    })
+
+    it("focuses the pane of a tab that is already in one, and leaves the panes alone", () => {
+      const before = two(0, "a", "b")
+      const next = filled(before, "b")
+      expect(next.panes).toEqual(before.panes)
+      expect(next.focus).toBe(1)
+    })
+
+    it("closes the pane of a closed tab and keeps every other tab", () => {
+      const tabs: TabState = { open: ["a", "b", "x"], active: "b", tiling: "one" }
+      const { tabs: after, split } = closedIn(tabs, two(1, "a", "b"), "b")
+      tiles(split)
+      expect(split.panes.map((pane) => pane.panel)).toEqual(["a", "x"])
+      expect(after.open).toEqual(["a", "x"])
+      expect(after.active).toBe(split.panes[split.focus]?.panel)
+    })
+
+    it("empties the only pane when its tab closes, so nothing is dropped from the grid", () => {
+      const one = fromTiling({ open: ["a"], active: "a", tiling: "one" }, 60)
+      const { tabs, split } = closedIn({ open: ["a"], active: "a", tiling: "one" }, one, "a")
+      expect(split.panes).toEqual([{ panel: null, column: 0, row: 0, columns: 24, rows: 24 }])
+      expect(tabs.open).toEqual([])
+      expect(tabs.active).toBeNull()
+    })
+
+    it("closing a tab that is in no pane leaves the panes as they were", () => {
+      const before = two(0, "a", "b")
+      const tabs: TabState = { open: ["a", "b", "x", "loose"], active: "a", tiling: "one" }
+      const { tabs: after, split } = closedIn(tabs, before, "loose")
+      expect(split).toBe(before)
+      expect(after.open).toEqual(["a", "b", "x"])
+    })
+
+    it("brings the split back with the shown tab focused and every pane kept", () => {
+      const hidden = { ...two(0, "a", "b"), shown: false }
+      const back = returned(hidden, "b")
+      expect(back.shown).toBe(true)
+      expect(back.focus).toBe(1)
+      expect(back.panes).toEqual(hidden.panes)
+      expect(returned(hidden, "loose").focus).toBe(0)
+    })
   })
 })

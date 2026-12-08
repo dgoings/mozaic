@@ -848,10 +848,11 @@ export const frontAtom = Atom.make((get): readonly string[] => {
   const current = answer(get(openedAtom))
   const workspace = answer(get(workspacesAtom))?.find((each) => each.workspace === current)
   if (!workspace) return []
-  const tabs = answer(get(layoutAtom(workspace.workspace)))?.tabs ?? NO_TABS
+  const arrangement = answer(get(layoutAtom(workspace.workspace)))
   return inFront(
-    tabs,
+    arrangement?.tabs ?? NO_TABS,
     workspace.panels.map(({ panel }) => panel),
+    arrangement?.split ?? null,
   )
 })
 
