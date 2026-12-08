@@ -6,18 +6,20 @@ use mozaic_agent::{
     AnswerQuestionReply, Ask, AskOption, Attachment, Cancel, CancelCarryOn, CancelReply,
     CarryOnNow, CarryOnPlanned, CarryOnSent, ChangeAnswer, ChangeAnswerReply, ChooseProvider,
     ChooseProviderReply, ClaudeState, Claudes, ClaudesReply, CommandFinished, CommandStarted,
-    ConfigSet, ConfigValue, ContentRef, CopyAsContext, CopyAsContextReply, CurrentSession, Excerpt,
-    Items, LastTurns, LatestSaid, LimitRead, LimitReset, LimitStatus, LimitWarning, LimitWindow,
-    OptionsChanged, PermissionAnswered, PermissionAsked, Plan, PlanStatus, PlanUpdated, Prompt,
-    PromptQueued, PromptReply, Prompted, Provider, ProviderReady, QuestionAnswer, QuestionAnswered,
-    QuestionAsked, QuestionReply, RecentPrompts, RecentPromptsReply, ResumeWanted, RunSteps,
-    Running, Selection, SessionBar, SessionDown, SessionDownHow, SessionEnded, SessionFailed,
-    SessionLive, SessionLost, SessionMeta, SessionRestarted, SessionStarted, SessionState,
-    Sessions, SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply, Steered,
-    SubagentBegan, SubagentChanged, SubagentCost, SubagentPart, SubagentProgressed,
-    SubagentStarted, SubagentState, SubagentText, SubagentTextReply, Subagents, TextAdded,
-    TextStreamed, ThoughtHeard, ToolCall, ToolCalled, ToolLines, ToolUpdated, TurnFinished,
-    TurnInterrupted, TurnOpened, TurnStarted, UsageLimit, UsageLimits, UsageStatus, Variable,
+    ConfigSet, ConfigValue, ContentRef, CopyAsContext, CopyAsContextReply, CurrentSession,
+    EndSession, EndSessionReply, Excerpt, Items, LastTurns, LatestSaid, LimitRead, LimitReset,
+    LimitStatus, LimitWarning, LimitWindow, OptionsChanged, PermissionAnswered, PermissionAsked,
+    Plan, PlanStatus, PlanUpdated, Prompt, PromptQueued, PromptReply, Prompted, Provider,
+    ProviderReady, QuestionAnswer, QuestionAnswered, QuestionAsked, QuestionReply, RecentPrompts,
+    RecentPromptsReply, ResumeWanted, RunSteps, Running, Selection, SessionBar, SessionDown,
+    SessionDownHow, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMemory,
+    SessionMemoryReply, SessionMeta, SessionRestarted, SessionStarted, SessionState,
+    SessionStopped, Sessions, SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply,
+    Steered, StopSession, StopSessionReply, StoppedSession, SubagentBegan, SubagentChanged,
+    SubagentCost, SubagentPart, SubagentProgressed, SubagentStarted, SubagentState, SubagentText,
+    SubagentTextReply, Subagents, TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled,
+    ToolLines, ToolUpdated, TurnFinished, TurnInterrupted, TurnOpened, TurnStarted, UsageLimit,
+    UsageLimits, UsageStatus, Variable,
 };
 use mozaic_attention::{Dismiss, DismissReply, Severity, SignalCleared, Signals};
 use mozaic_terminal::{BlockFinished, BlockStarted, SessionReason};
@@ -3126,7 +3128,10 @@ fn codex_chosen() -> Rig {
 
 fn play_codex(rig: &Rig, transcript: Transcript) -> Player {
     let codex = rig.spawned();
-    assert_eq!(codex.program, "node");
+    assert_eq!(
+        (codex.program.as_str(), codex.args[4].as_str()),
+        ("/bin/sh", "node")
+    );
     codex.play(transcript)
 }
 
@@ -3229,4 +3234,115 @@ fn a_codex_conversation_cut_off_by_a_restart_resumes_with_session_resume() {
         CODEX_SESSION
     );
     assert!(player.sent("session/new").is_empty());
+}
+
+fn stop_session(rig: &Rig) -> StopSessionReply {
+    rig.request(STREAM, &StopSession {})
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_stopped_session_frees_its_process_and_the_next_prompt_resumes_the_same_conversation() {
+    let rig = started();
+    prompt(&rig, "What does hello.txt say?");
+    assert_eq!(
+        stop_session(&rig),
+        StopSessionReply::Err {
+            value: "Wait for Claude to start first".into()
+        }
+    );
+    let mut first = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    first.finished().unwrap();
+    let session_id = rig.query(STREAM, &CurrentSession {}).unwrap().session_id;
+    assert_eq!(stop_session(&rig), StopSessionReply::Ok { value: () });
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let stopped = rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    assert_eq!(stopped.reason, "you stopped it");
+    let next = rig.spawned();
+    assert!(first.process().killed());
+    let down = rig.wait_for::<SessionDown>(PROVIDERS, |down| down.how == SessionDownHow::Stopped);
+    assert_eq!(down.strm, STREAM);
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    let mut second = next.play(carrying_on(resumed(setup()), "p1"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    second.finished().unwrap();
+    assert_eq!(
+        second.sent("session/resume")[0]["params"]["sessionId"],
+        session_id
+    );
+    assert_eq!(prompts_sent(&second), ["And now?"]);
+    assert!(rig.facts::<SessionLost>(STREAM).is_empty());
+    let session = rig.query(STREAM, &CurrentSession {}).unwrap();
+    assert_eq!((session.session_id, session.ended), (session_id, None));
+    assert_eq!(rig.query(STREAM, &StoppedSession {}), None);
+    assert_eq!(rig.facts::<SessionLive>(PROVIDERS).len(), 2);
+    assert_eq!(rig.facts::<SessionDown>(PROVIDERS).len(), 1);
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn clearing_the_terminal_of_a_stopped_session_ends_it_so_the_next_prompt_starts_afresh() {
+    let rig = started();
+    prompt(&rig, "What does hello.txt say?");
+    let mut first = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    first.finished().unwrap();
+    assert_eq!(stop_session(&rig), StopSessionReply::Ok { value: () });
+    rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    rig.log(
+        STREAM,
+        &mozaic_terminal::SessionStarted {
+            shell: "/bin/zsh".into(),
+            cwd: "/work".into(),
+            reason: SessionReason::Cleared,
+        },
+    );
+    let ended = rig.wait_for::<SessionEnded>(STREAM, |_| true);
+    assert_eq!(ended.reason, "the terminal was cleared");
+    let down = rig.wait_for::<SessionDown>(PROVIDERS, |down| down.how == SessionDownHow::Ended);
+    assert_eq!(down.strm, STREAM);
+    assert_eq!(prompt(&rig, "What does hello.txt say?"), Prompted::Queued);
+    let mut fresh = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    fresh.finished().unwrap();
+    assert!(fresh.sent("session/resume").is_empty());
+    assert_eq!(fresh.sent("session/new").len(), 1);
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_stopped_session_waits_on_its_line_and_ending_it_means_the_next_prompt_starts_afresh() {
+    let rig = started();
+    prompt(&rig, "What does hello.txt say?");
+    let mut first = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    first.finished().unwrap();
+    assert_eq!(stop_session(&rig), StopSessionReply::Ok { value: () });
+    rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    let line = rig
+        .query(STREAM, &ClaudeState {})
+        .expect("a stopped session");
+    assert_eq!(line.label, "Stopped, resumes when you type");
+    let reply = rig.request(STREAM, &ResumeWanted {});
+    assert!(matches!(reply, mozaic_agent::ResumeWantedReply::Ok { .. }));
+    assert!(rig.spawned_within(Duration::from_millis(500)).is_none());
+    assert_eq!(
+        rig.request(PROVIDERS, &SessionMemory {}),
+        SessionMemoryReply::Ok { value: Vec::new() }
+    );
+    assert_eq!(
+        rig.request(STREAM, &EndSession {}),
+        EndSessionReply::Ok { value: () }
+    );
+    let ended = rig.wait_for::<SessionEnded>(STREAM, |_| true);
+    assert_eq!(ended.reason, "you ended it");
+    let down = rig.wait_for::<SessionDown>(PROVIDERS, |down| down.how == SessionDownHow::Ended);
+    assert_eq!(down.strm, STREAM);
+    assert_eq!(prompt(&rig, "What does hello.txt say?"), Prompted::Queued);
+    let mut fresh = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    fresh.finished().unwrap();
+    assert!(fresh.sent("session/resume").is_empty());
+    assert_eq!(fresh.sent("session/new").len(), 1);
 }

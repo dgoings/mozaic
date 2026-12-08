@@ -12,10 +12,10 @@ use crate::mozaic_agent::{
     PermissionAnswered, PermissionAsked, PlanEntry, PlanUpdated, PromptQueued, Prompted, Provider,
     QuestionAnswer, QuestionAnswered, QuestionAsked, QueuedPrompts, Session as Logged, SessionDown,
     SessionDownHow, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
-    SessionRestarted, SessionStarted, SetOption, SetOptionReply, Steered, SubagentBegan,
-    SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, Subagents,
-    TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled, ToolUpdated, TurnFinished,
-    TurnInterrupted, TurnOpened, TurnStarted, TurnStatus, UsageChanged,
+    SessionRestarted, SessionStarted, SessionStopped, SetOption, SetOptionReply, Steered,
+    SubagentBegan, SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted,
+    SubagentState, Subagents, TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled,
+    ToolUpdated, TurnFinished, TurnInterrupted, TurnOpened, TurnStarted, TurnStatus, UsageChanged,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
@@ -45,6 +45,7 @@ use serde_json::{Value, json};
 
 use crate::account::{Account, now};
 use crate::limits::{RATE_LIMIT, readings, refusal};
+use crate::memory::{pid_file, pids_folder, wrapped};
 use crate::reactor::{
     Command, PROVIDERS, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
     mozaic_tools, panel_name, quiet_reads, when_shell_moves, workspace_name,
@@ -319,7 +320,8 @@ async fn run(
             return settle(&shared, phase);
         }
     };
-    let process = Process::start(&command);
+    shared.borrow_mut().local_only = inside || provider.place.is_some();
+    let process = Process::start(&recorded(&stream, command));
     let (withdrawing, withdrawn) = mpsc::unbounded();
     let mut session = Session {
         stream: stream.clone(),
@@ -362,22 +364,36 @@ async fn run(
         }
     };
     process.kill();
+    forget_pid(&stream);
     let ended = match (ended, process.exit_code()) {
         (Err(_), Some(code)) => Err(stopped(code)),
         (ended, _) => ended,
     };
     let started = matches!(shared.borrow().phase, Phase::Ready { .. });
+    let stopping = shared.borrow_mut().stopping.take();
     let ending = shared
         .borrow_mut()
         .ending
         .take()
+        .or_else(|| stopping.clone())
         .unwrap_or_else(|| "it ended".to_owned());
     session.interrupt(match &ended {
         Ok(()) => &ending,
         Err(reason) => reason,
     });
-    let phase = match ended {
-        Err(reason) if !started => {
+    let phase = match (ended, stopping) {
+        (Ok(()), Some(reason)) if started || resuming => {
+            log(
+                &stream,
+                &SessionStopped {
+                    reason: reason.clone(),
+                },
+                None,
+            );
+            log_down(&stream, SessionDownHow::Stopped, &reason);
+            Phase::Ended
+        }
+        (Err(reason), _) if !started => {
             let failed = SessionFailed {
                 provider: provider.provider.clone(),
                 fallback: provider.fallback,
@@ -397,7 +413,7 @@ async fn run(
                 Phase::Failed { commands }
             }
         }
-        ended => {
+        (ended, _) => {
             let (how, reason) = match ended {
                 Ok(()) => (SessionDownHow::Ended, ending),
                 Err(reason) => (SessionDownHow::Failed, reason),
@@ -416,6 +432,28 @@ async fn run(
         }
     };
     settle(&shared, phase);
+}
+
+fn recorded(stream: &str, mut command: mozaic_reactor::Command) -> mozaic_reactor::Command {
+    let Ok(cache) = std::env::var("MOZAIC_EXTENSION_CACHE") else {
+        return command;
+    };
+    if let Err(error) = std::fs::create_dir_all(pids_folder(&cache)) {
+        eprintln!("couldn't make the folder for session pids: {error}");
+        return command;
+    }
+    let pid_file = pid_file(&cache, stream);
+    drop(std::fs::remove_file(&pid_file));
+    let (program, args) = wrapped(&command.program, &command.args, &pid_file);
+    command.program = program;
+    command.args = args;
+    command
+}
+
+fn forget_pid(stream: &str) {
+    if let Ok(cache) = std::env::var("MOZAIC_EXTENSION_CACHE") {
+        drop(std::fs::remove_file(pid_file(&cache, stream)));
+    }
 }
 
 fn settle(shared: &Rc<RefCell<Shared>>, phase: Phase) {
@@ -890,6 +928,7 @@ impl Session {
                     .await?;
                 let initialized = wire(&initialized);
                 self.steering = steering(&initialized);
+                self.shared.borrow_mut().resumable = resumes(&initialized);
                 if let Some(resumed) = &resume {
                     let attempt = if resumes(&initialized) {
                         cx.resume_session_from(
@@ -1010,6 +1049,17 @@ impl Session {
         Ok(())
     }
 
+    fn busy(&self) -> bool {
+        self.current.is_some()
+            || self.held.is_some()
+            || self.holding
+            || self.carry_at.is_some()
+            || !self.queue.is_empty()
+            || !self.asks.is_empty()
+            || !self.elicited.is_empty()
+            || self.children.values().any(Child::working)
+    }
+
     fn plan_carry_on(&mut self) {
         let now = now();
         let offer = mozaic_reactor::query(&self.stream, &CarryingOn { now: U64(now) })
@@ -1074,6 +1124,7 @@ impl Session {
             {
                 self.start_turn(session, queued)?;
             }
+            self.shared.borrow_mut().busy = self.busy();
             let next = {
                 let update = session.read_update().fuse();
                 let mut command = commands.next();

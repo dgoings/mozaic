@@ -13,6 +13,18 @@ const SECOND: &str = "terminal:b";
 const ENTRY: &str = "node_modules/@agentclientprotocol/codex-acp/dist/index.js";
 const QUIET: Duration = Duration::from_secs(1);
 
+fn launched(spawned: &Spawned) -> (String, Vec<String>) {
+    let pid_written = spawned.program == "/bin/sh"
+        && spawned
+            .args
+            .get(1)
+            .is_some_and(|script| script.starts_with("echo $$ >"));
+    if !pid_written {
+        return (spawned.program.clone(), spawned.args.clone());
+    }
+    (spawned.args[4].clone(), spawned.args[5..].to_vec())
+}
+
 fn claude_offered() -> Rig {
     let rig = Rig::new(&[
         "extensions/agent",
@@ -144,9 +156,9 @@ fn a_terminal_on_automatic_runs_claude_and_codex_prepares_nothing_for_it() {
     let rig = claude_offered();
     prompt(&rig, FIRST);
     let mut spawned = [rig.spawned(), rig.spawned()];
-    spawned.sort_by(|a, b| a.program.cmp(&b.program));
+    spawned.sort_by_key(|each| launched(each).0);
     let [probe, claude] = spawned;
-    assert_eq!(claude.program, "claude-agent-acp");
+    assert_eq!(launched(&claude).0, "claude-agent-acp");
     answer_keychain(&probe, false);
     rig.wait_for::<ProviderWanted>(PROVIDERS, |wanted| wanted.strm == FIRST);
     assert!(rig.spawned_within(QUIET).is_none());
@@ -180,8 +192,10 @@ fn a_terminal_that_chose_codex_installs_the_adapter_once_and_runs_it_with_no_bro
     keychain(&rig, false);
     let entry = installed(&probed(&rig));
     let adapter = rig.spawned();
-    assert_eq!(adapter.program, "/usr/local/bin/node");
-    assert_eq!(adapter.args, std::slice::from_ref(&entry));
+    assert_eq!(
+        launched(&adapter),
+        ("/usr/local/bin/node".into(), vec![entry.clone()])
+    );
     assert!(adapter.env.contains(&("NO_BROWSER".into(), "1".into())));
     assert!(
         adapter
@@ -196,8 +210,8 @@ fn a_terminal_that_chose_codex_installs_the_adapter_once_and_runs_it_with_no_bro
     prompt(&rig, SECOND);
     let second = rig.spawned();
     assert_eq!(
-        (second.program.as_str(), second.args.clone()),
-        ("/usr/local/bin/node", vec![entry])
+        launched(&second),
+        ("/usr/local/bin/node".into(), vec![entry])
     );
 }
 
@@ -258,9 +272,10 @@ fn a_terminal_that_chose_codex_with_an_api_key_runs_it_through_the_keychain_wrap
     assert!(home.args[1].contains("umask 077"), "{:?}", home.args);
     home.exit(Some(0));
     let adapter = rig.spawned();
-    assert_eq!(adapter.program, "/bin/sh");
+    let (program, args) = launched(&adapter);
+    assert_eq!(program, "/bin/sh");
     assert_eq!(
-        adapter.args[2..],
+        args[2..],
         [
             "sh",
             "mozaic.openai",
@@ -270,7 +285,7 @@ fn a_terminal_that_chose_codex_with_an_api_key_runs_it_through_the_keychain_wrap
             entry.as_str()
         ]
     );
-    assert!(adapter.args[1].contains("/usr/bin/security find-generic-password"));
+    assert!(args[1].contains("/usr/bin/security find-generic-password"));
     let cache = Path::new(&home.cwd);
     let keyed_home = cache.join("keyed-home").to_string_lossy().into_owned();
     let mut names: Vec<&str> = adapter.env.iter().map(|(name, _)| name.as_str()).collect();

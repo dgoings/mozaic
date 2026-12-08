@@ -1209,6 +1209,26 @@ fn a_data_only_extension_that_answers_requests_is_told_it_needs_rust() {
     );
 }
 
+#[test]
+fn the_deckard_theme_builds_as_a_data_only_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_mozaic"))
+        .arg("build")
+        .arg(repo().join("extensions/deckard-theme"))
+        .arg("--into")
+        .arg(dir.path().join("out"))
+        .env("MOZAIC_CONFIG_DIR", dir.path().join("config"))
+        .env("MOZAIC_SDK", repo())
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    assert!(dir.path().join("out/mozaic.toml").exists());
+}
+
 #[tokio::test]
 #[ignore = "loads the built devtools and catalog extensions, which the real tier builds"]
 async fn a_data_only_extension_of_yours_loads_its_theme_without_a_fold() {

@@ -1,0 +1,375 @@
+:root[data-chrome="machined"] {
+  --titlebar: 36px;
+  --machined-header: 26px;
+  --steel-hi: #717981;
+  --steel-1: #474d54;
+  --steel-2: #32373c;
+  --steel-3: #25292d;
+  --steel-edge: #08090a;
+  --steel-ink: #d9dee2;
+  --face-1: #1c1f22;
+  --face-2: #131517;
+  --face-lip: #3a4046;
+  --chassis: #0c0d0e;
+  --lamp-off: #3d3017;
+  --lamp-need: #ff6a4d;
+  --readout-bg: #090b0a;
+  --readout-ink: #ffbb45;
+  --readout-idle: #a89055;
+  --readout-need: #ff8266;
+  --grip-lines: repeating-linear-gradient(
+    180deg,
+    #7b838b 0,
+    #7b838b 1px,
+    #0b0c0d 1px,
+    #0b0c0d 2px,
+    transparent 2px,
+    transparent 4px
+  );
+  --grip-dots: radial-gradient(circle, #8a929b 0.8px, transparent 1.2px);
+}
+
+:root[data-chrome="machined"] .titlebar,
+:root[data-chrome="machined"] .tabs,
+:root[data-chrome="machined"] .rail:not(.top) {
+  background-color: var(--steel-2);
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.03) 0,
+      rgb(255 255 255 / 0.03) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, var(--steel-1) 0%, var(--steel-2) 42%, var(--steel-3) 100%);
+  box-shadow:
+    inset 0 1px 0 var(--steel-hi),
+    inset 0 -1px 0 var(--steel-edge);
+  color: var(--steel-ink);
+}
+
+:root[data-chrome="machined"] .titlebar {
+  border-bottom: 1px solid var(--steel-edge);
+  color: var(--steel-ink);
+}
+
+:root[data-chrome="machined"] .titlebar .title {
+  font-family: var(--font-frame);
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-shadow: 0 -1px 0 #000;
+  text-transform: uppercase;
+}
+
+:root[data-chrome="machined"] .titlebar .rail-toggle,
+:root[data-chrome="machined"] .tabs .tab-close,
+:root[data-chrome="machined"] .rail:not(.top) .rail-toggle {
+  color: #cdd3d8;
+}
+
+:root[data-chrome="machined"] .titlebar .hint,
+:root[data-chrome="machined"] .tabs .hint {
+  color: #c2c9cf;
+}
+
+:root[data-chrome="machined"] .titlebar .rail-toggle:hover,
+:root[data-chrome="machined"] .rail:not(.top) .rail-toggle:hover {
+  background: linear-gradient(180deg, #565d65 0%, #363b40 100%);
+  box-shadow:
+    inset 0 1px 0 #8a929b,
+    0 0 0 1px #070808;
+  color: #fff;
+}
+
+:root[data-chrome="machined"] .titlebar .rail-toggle[aria-pressed="true"],
+:root[data-chrome="machined"] .rail:not(.top) .rail-toggle[aria-pressed="true"] {
+  background: #17191c;
+  box-shadow:
+    inset 0 1px 0 #000,
+    0 0 0 1px #070808;
+  color: var(--accent);
+}
+
+:root[data-chrome="machined"] .rail.left {
+  border-right: 1px solid var(--steel-edge);
+  box-shadow:
+    inset 1px 0 0 var(--steel-hi),
+    inset -1px 0 0 #1c1f22;
+}
+
+:root[data-chrome="machined"] .rail.right {
+  border-left: 1px solid var(--steel-edge);
+  box-shadow:
+    inset -1px 0 0 var(--steel-hi),
+    inset 1px 0 0 #1c1f22;
+}
+
+:root[data-chrome="machined"] .tabs {
+  height: var(--titlebar);
+  padding: 0 10px;
+  border-bottom: 1px solid var(--steel-edge);
+}
+
+:root[data-chrome="machined"] .tab-list {
+  gap: 2px;
+}
+
+:root[data-chrome="machined"] .tab {
+  height: 28px;
+  border: 1px solid #070808;
+  border-bottom: 0;
+  border-radius: min(2px, var(--corner-max)) min(2px, var(--corner-max)) 0 0;
+  background: linear-gradient(180deg, #1b1e21 0%, #24282c 100%);
+  box-shadow:
+    inset 0 1px 0 #0b0c0d,
+    inset 1px 0 0 #2e3338;
+  color: #b6bdc4;
+}
+
+:root[data-chrome="machined"] .tab[data-selected] {
+  background: linear-gradient(180deg, #24282c 0%, #2e3338 100%);
+}
+
+:root[data-chrome="machined"] .tab[data-current] {
+  height: 30px;
+  border-color: #070808;
+  background: linear-gradient(180deg, #646c75 0%, #41474d 45%, #2f3439 100%);
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 0 3px 0 #8d959e,
+    inset 1px 0 0 #6b737b,
+    inset -1px 0 0 #1c1f22;
+  color: #f4f6f7;
+}
+
+:root[data-chrome="machined"] .tab-name {
+  color: inherit;
+  font-family: var(--font-frame);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+:root[data-chrome="machined"] .tab:hover .tab-name {
+  color: #eef1f3;
+}
+
+:root[data-chrome="machined"] .tab[data-current] .tab-name {
+  color: #f4f6f7;
+}
+
+:root[data-chrome="machined"] .tab-close:hover {
+  background: #1b1e21;
+  box-shadow: 0 0 0 1px #070808;
+  color: #fff;
+}
+
+:root[data-chrome="machined"] .tp,
+:root[data-chrome="machined"] .split-tiles .pane {
+  border-color: var(--steel-edge);
+}
+
+:root[data-chrome="machined"] .tp > header,
+:root[data-chrome="machined"] .pane > header {
+  min-height: var(--machined-header);
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--face-lip);
+  background: linear-gradient(180deg, var(--face-1) 0%, var(--face-2) 100%);
+  box-shadow:
+    inset 0 1px 0 #2d3237,
+    inset 0 -1px 0 #000;
+  color: #d3d8dc;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+:root[data-chrome="machined"] .tp.focused > header,
+:root[data-chrome="machined"] .pane.focused > header {
+  background: linear-gradient(180deg, #25292d 0%, #17191c 100%);
+  box-shadow:
+    inset 0 1px 0 #3d444a,
+    inset 0 -1px 0 #000;
+  color: #f8bd58;
+}
+
+:root[data-chrome="machined"] .tp.collapsed > header {
+  flex: 1;
+}
+
+:root[data-chrome="machined"] .tp > header .grow,
+:root[data-chrome="machined"] .pane > header .grow {
+  flex: 0 1 auto;
+  min-width: 4ch;
+}
+
+:root[data-chrome="machined"] .tp > header > :not(.grow),
+:root[data-chrome="machined"] .pane > header > :not(.grow) {
+  order: 2;
+}
+
+:root[data-chrome="machined"] .tp > header::after,
+:root[data-chrome="machined"] .pane > header::after {
+  content: "";
+  order: 1;
+  flex: 1 1 0;
+  min-width: 10px;
+  height: 10px;
+  background-image: var(--grip-dots);
+  background-size: 4px 4px;
+}
+
+:root[data-chrome="machined"] .tp > header .tp-close,
+:root[data-chrome="machined"] .pane > header .tp-close {
+  color: #aab1b8;
+  letter-spacing: 0;
+}
+
+:root[data-chrome="machined"] .tp > header .tp-close:hover,
+:root[data-chrome="machined"] .pane > header .tp-close:hover {
+  background: #262a2e;
+  color: #fff;
+}
+
+:root[data-chrome="machined"] .tp.focused {
+  outline-width: 1px;
+}
+
+:root[data-chrome="machined"] .split-tiles .split-divider::after {
+  border-radius: 0;
+  background-color: #17191b;
+}
+
+:root[data-chrome="machined"] .split-tiles .split-divider:not([data-vertical])::after {
+  height: 4px;
+  background-image: linear-gradient(180deg, #4d545b 0, #4d545b 1px, #17191b 1px, #17191b 3px, #050606 3px, #050606 4px);
+}
+
+:root[data-chrome="machined"] .split-tiles .split-divider[data-vertical]::after {
+  width: 4px;
+  background-image: linear-gradient(90deg, #4d545b 0, #4d545b 1px, #17191b 1px, #17191b 3px, #050606 3px, #050606 4px);
+}
+
+:root[data-chrome="machined"] .split-tiles .split-divider:hover::after,
+:root[data-chrome="machined"] .split-tiles .split-divider:focus-visible::after,
+:root[data-chrome="machined"] .split-tiles .split-divider[data-dragging]::after {
+  background-color: var(--accent);
+  background-image: none;
+}
+
+:root[data-chrome="machined"] .split-tiles .empty-pane {
+  border-color: #1f2326;
+  background-color: var(--chassis);
+  background-image: radial-gradient(circle, #202327 0.8px, transparent 1.2px);
+  background-size: 8px 8px;
+}
+
+:root[data-chrome="machined"] .run-mark {
+  --lamp-fill: var(--lamp-off);
+  --lamp-inset: 0 0 0 0 transparent;
+  --lamp-glow: 0 0 0 0 transparent;
+}
+
+:root[data-chrome="machined"] .run-mark.working {
+  --lamp-fill: var(--accent);
+  --lamp-glow: 0 0 5px var(--accent);
+}
+
+:root[data-chrome="machined"] .run-mark.waiting {
+  --lamp-fill: var(--lamp-need);
+  --lamp-glow: 0 0 5px var(--lamp-need);
+}
+
+:root[data-chrome="machined"] .run-mark.stopped {
+  --lamp-fill: #0a0b0c;
+  --lamp-inset: inset 0 0 0 2px var(--lamp-need);
+}
+
+:root[data-chrome="machined"] .run-mark.idle {
+  --lamp-fill: #0a0b0c;
+  --lamp-inset: inset 0 0 0 2px var(--lamp-off);
+}
+
+:root[data-chrome="machined"] :where(.tp > header, .pane > header, .progress-line) .run-mark {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 50%;
+  animation: none;
+  background: var(--lamp-fill);
+  box-shadow:
+    var(--lamp-inset),
+    0 0 0 1px #000,
+    0 1px 0 1px var(--face-lip),
+    var(--lamp-glow);
+}
+
+:root[data-chrome="machined"] :where(.tp > header, .pane > header, .progress-line) .run-mark:is(.waiting, .stopped) {
+  border-radius: 0;
+}
+
+:root[data-chrome="machined"] :where(.tp > header, .pane > header, .progress-line) .run-mark:is(.done, .failed) {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:root[data-chrome="machined"] .progress-line {
+  align-self: flex-start;
+  max-width: 100%;
+  height: 18px;
+  margin: 0 0 6px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid #040404;
+  border-radius: min(1px, var(--corner-max));
+  background-color: var(--readout-bg);
+  background-image: radial-gradient(circle, #2a210e 0.6px, transparent 0.95px);
+  background-size: 3px 3px;
+  box-shadow:
+    0 1px 0 #2d3237,
+    inset 0 1px 0 #000;
+  color: var(--readout-ink);
+  font-family: var(--font-readout);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+:root[data-chrome="machined"] .status-blocks .progress-line {
+  margin: 0 4px 0 3px;
+}
+
+:root[data-chrome="machined"] .progress-line .progress-state,
+:root[data-chrome="machined"] .progress-line .progress-doing,
+:root[data-chrome="machined"] .progress-line .progress-step,
+:root[data-chrome="machined"] .progress-line .progress-took,
+:root[data-chrome="machined"] .progress-line .progress-heard {
+  color: inherit;
+}
+
+:root[data-chrome="machined"] .progress-line.idle,
+:root[data-chrome="machined"] .progress-line.stopped,
+:root[data-chrome="machined"] .progress-line.cancelled {
+  color: var(--readout-idle);
+}
+
+:root[data-chrome="machined"] .progress-line.waiting,
+:root[data-chrome="machined"] .progress-line.failed,
+:root[data-chrome="machined"] .progress-line .progress-quiet {
+  color: var(--readout-need);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-chrome="machined"] .run-mark {
+    animation: none;
+  }
+}
