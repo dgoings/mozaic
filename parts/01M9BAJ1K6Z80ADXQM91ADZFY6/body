@@ -1,0 +1,1 @@
+An end-to-end test of an old log resuming needs a Rig::log_at; covered instead by upcasting a 0.13.0 session-started and folding it.
