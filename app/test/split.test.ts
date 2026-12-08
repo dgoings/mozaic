@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest"
 import type { Pane, TabSplit } from "../src/generated/mozaic_ui.ts"
 import {
+  cellAt,
   cells,
   closedIn,
   closePane,
+  dividers,
+  dragged,
   filled,
   fromTiling,
   GRID,
+  lineAt,
+  middled,
   openedIn,
   placed,
   returned,
+  snapLabel,
   splitPane,
 } from "../src/renderer/split.ts"
 import type { TabState } from "../src/renderer/tabs.ts"
@@ -193,6 +199,130 @@ describe("a split", () => {
       expect(back.focus).toBe(1)
       expect(back.panes).toEqual(hidden.panes)
       expect(returned(hidden, "loose").focus).toBe(0)
+    })
+  })
+
+  describe("dividers", () => {
+    const at = (column: number, row: number, columns: number, rows: number): Pane => ({
+      panel: `${column}-${row}`,
+      column,
+      row,
+      columns,
+      rows,
+    })
+    const cross: TabSplit = {
+      panes: [at(0, 0, 12, 12), at(12, 0, 12, 12), at(0, 12, 12, 12), at(12, 12, 12, 12)],
+      focus: 0,
+      shown: true,
+    }
+    const tee: TabSplit = {
+      panes: [at(0, 0, 12, 24), at(12, 0, 12, 12), at(12, 12, 12, 12)],
+      focus: 0,
+      shown: true,
+    }
+
+    it("lists one line each way for a cross of four panes, with the panes on each side", () => {
+      const lines = dividers(cross)
+      expect(lines).toHaveLength(2)
+      const [across, down] = lines
+      expect(across).toMatchObject({ vertical: true, at: 12, start: 0, end: 24, before: [0, 2], after: [1, 3] })
+      expect(down).toMatchObject({ vertical: false, at: 12, start: 0, end: 24, before: [0, 1], after: [2, 3] })
+    })
+
+    it("lists a line shared by three panes as one segment and the stacked edge as another", () => {
+      const lines = dividers(tee)
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toMatchObject({ vertical: true, at: 12, before: [0], after: [1, 2] })
+      expect(lines[1]).toMatchObject({ vertical: false, at: 12, start: 12, end: 24, before: [1], after: [2] })
+    })
+
+    it("has no lines for a single pane", () => {
+      expect(dividers({ panes: [at(0, 0, 24, 24)], focus: 0, shown: true })).toEqual([])
+    })
+
+    it("sticks to the sizes within one cell, and not further", () => {
+      const line = dividers(cross)[0]
+      if (!line) throw new Error("no line")
+      expect(dragged(cross, line, 7, false).panes[0]?.columns).toBe(8)
+      expect(dragged(cross, line, 13, false).panes[0]?.columns).toBe(12)
+      expect(dragged(cross, line, 15, false).panes[0]?.columns).toBe(16)
+      expect(dragged(cross, line, 10, false).panes[0]?.columns).toBe(10)
+      expect(dragged(cross, line, 10, true).panes[0]?.columns).toBe(10)
+      expect(dragged(cross, line, 7, true).panes[0]?.columns).toBe(7)
+      expect(dragged(cross, line, 13, true).panes[0]?.columns).toBe(13)
+    })
+
+    it("names the snap sizes and nothing between them", () => {
+      expect([6, 8, 12, 16, 18].map(snapLabel)).toEqual(["1/4", "1/3", "1/2", "2/3", "3/4"])
+      expect(snapLabel(10)).toBeUndefined()
+    })
+
+    it("moves every pane edge on the line and leaves the grid covered, whatever the shape", () => {
+      for (const split of [cross, tee]) {
+        for (const line of dividers(split)) {
+          for (let cell = -2; cell <= GRID + 2; cell += 1) {
+            for (const free of [true, false]) {
+              const next = dragged(split, line, cell, free)
+              tiles(next)
+              expect(next.panes).toHaveLength(split.panes.length)
+              expect(next.focus).toBe(split.focus)
+            }
+          }
+        }
+      }
+    })
+
+    it("keeps three cells in every pane that touches the line", () => {
+      const line = dividers(tee)[0]
+      if (!line) throw new Error("no line")
+      expect(dragged(tee, line, 0, true).panes.map((pane) => pane.column)).toEqual([0, 3, 3])
+      expect(dragged(tee, line, 99, true).panes.map((pane) => pane.columns)).toEqual([21, 3, 3])
+    })
+
+    it("moves a segment that spans only some panes without touching the others", () => {
+      const line = dividers(tee)[1]
+      if (!line) throw new Error("no line")
+      const next = dragged(tee, line, 6, true)
+      expect(next.panes[0]).toEqual(tee.panes[0])
+      expect(next.panes[1]).toMatchObject({ rows: 6 })
+      expect(next.panes[2]).toMatchObject({ row: 6, rows: 18 })
+    })
+
+    it("returns the same split when the line does not move", () => {
+      const line = dividers(cross)[0]
+      if (!line) throw new Error("no line")
+      expect(dragged(cross, line, 12, true)).toBe(cross)
+    })
+
+    it("puts a line midway between the far edges of its two sides", () => {
+      const line = dividers(tee)[1]
+      if (!line) throw new Error("no line")
+      const moved = dragged(tee, line, 18, true)
+      const again = dividers(moved)[1]
+      if (!again) throw new Error("no line")
+      expect(middled(moved, again).panes[1]?.rows).toBe(12)
+    })
+  })
+
+  describe("pointer cells", () => {
+    it("reads the cell under the pointer from the gap's centre, with and without a gap", () => {
+      expect(cellAt(250, 500, 0)).toBeCloseTo(12)
+      expect(cellAt((12 * (500 - 8)) / 24 + 4, 500, 8)).toBeCloseTo(12)
+      expect(cellAt(4, 500, 8)).toBeCloseTo(0)
+    })
+
+    it("reads where a dragged line now sits", () => {
+      const split: TabSplit = {
+        panes: [
+          { panel: "a", column: 0, row: 0, columns: 12, rows: 24 },
+          { panel: "b", column: 12, row: 0, columns: 12, rows: 24 },
+        ],
+        focus: 0,
+        shown: true,
+      }
+      const line = dividers(split)[0]
+      if (!line) throw new Error("no line")
+      expect(lineAt(dragged(split, line, 8, true), line)).toBe(8)
     })
   })
 })

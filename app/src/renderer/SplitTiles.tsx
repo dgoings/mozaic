@@ -11,6 +11,7 @@ import { MenuBox } from "./MenuBox.tsx"
 import { PanelDot } from "./PanelDot.tsx"
 import { type Kinds, PanelBody, PanelTools, PaneMenu, TabName } from "./PaneParts.tsx"
 import { panelTitle } from "./panelTypes.tsx"
+import { type Preview, SplitDividers } from "./SplitDividers.tsx"
 import { type Axis, cells, closePane, splitPane, TRACKS } from "./split.ts"
 import type { MenuAction, MenuRule } from "./textMenu.ts"
 
@@ -37,7 +38,9 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
   const holder = useRef<HTMLDivElement>(null)
   const abouts = useAtomValue(aboutAtom)
   const [menu, setMenu] = useState<{ readonly panel: string; readonly at: Point }>()
+  const [preview, setPreview] = useState<Preview>()
   const several = split.panes.length > 1
+  const shown = preview?.split ?? split
 
   const focus = useEffectEvent((event: PointerEvent) => {
     const pane = event.target instanceof Element ? event.target.closest<HTMLElement>(".pane") : null
@@ -75,7 +78,7 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
       className="tiles split-tiles"
       style={{ gridTemplateColumns: TRACKS, gridTemplateRows: TRACKS, gap, padding: gap }}
     >
-      {cells(split).map(({ pane, at, column, row }) => {
+      {cells(shown).map(({ pane, at, column, row }) => {
         const focused = at === split.focus
         const style = { gridColumn: column, gridRow: row }
         const className = focused ? "pane focused" : "pane"
@@ -148,6 +151,14 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
           </section>
         )
       })}
+      <SplitDividers
+        split={split}
+        preview={preview}
+        holder={holder}
+        gap={gap}
+        onPreview={setPreview}
+        onCommit={onSplit}
+      />
       {overlay}
       {menu && (
         <PaneMenu
