@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/reactor.rs:334","extensions/agent/src/session.rs:437"],"decided-by":"reviewer","title":"Clearing or closing a stopped session's terminal did nothing, and a stale pid file could be read for another process"}}
