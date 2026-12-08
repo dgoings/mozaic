@@ -1,0 +1,1 @@
+Todo also drops an add of an already open todo with the same text, so a lost race still adds one.
