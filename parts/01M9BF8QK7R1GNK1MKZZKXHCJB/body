@@ -1,0 +1,1 @@
+A write landing during git add can still be committed under the next message, whose commit then logs exit code 1; nothing is lost.
