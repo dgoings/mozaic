@@ -1,0 +1,1 @@
+list --json gives an array of tasks: id, title, description, status, priority, labels, assignments[{principal,...}] or null, due, overdue, dueSoon, deleted, rank, comments, attachments, and more. It has no short id or assignees field. status list gives data.head and statuses[{status,label,tags,order,tasks}].
