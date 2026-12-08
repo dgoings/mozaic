@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p todo-extension --run-ignored all","load":"2.41 2.93 3.44","result":"passed","seconds":11,"title":"Rig tests with the ignored ones","where":"laptop"}}
