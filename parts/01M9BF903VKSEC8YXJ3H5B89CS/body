@@ -1,0 +1,1 @@
+serve() takes each scripted spawn and runs it with std::process::Command, sending its stdout and exit code back, so the Rig test checks real commits in a throwaway folder. Spawns are FIFO, so a test must serve exactly as many as the reactor starts (here: rev-parse per tool, 4 first-use steps, add and commit).
