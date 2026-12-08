@@ -1,0 +1,20 @@
+not-tools = ["panel", "armed"]
+
+[[tool]]
+function = "set"
+stream = "mozaic:schedules"
+
+[[tool]]
+function = "remove"
+stream = "mozaic:schedules"
+
+[[tool]]
+function = "schedules"
+stream = "mozaic:schedules"
+
+[[section]]
+id = "schedules"
+title = "Schedules"
+icon = "update"
+query = "panel"
+rail = "left"
