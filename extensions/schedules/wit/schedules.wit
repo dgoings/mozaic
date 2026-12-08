@@ -1,0 +1,117 @@
+/// Schedules kept as facts: a time of day on chosen weekdays, or every so many minutes. When one is due Schedules records `schedule-fired`, once, even when the run was missed while Mozaic was closed or your Mac slept; it starts nothing itself, and whatever acts at a time of day listens for that fact.
+package mozaic:schedules@0.1.0;
+
+interface types {
+  enum weekday {
+    monday,
+    tuesday,
+    wednesday,
+    thursday,
+    friday,
+    saturday,
+    sunday,
+  }
+
+  /// At `time` (HH:MM, 24-hour, this computer's local time) on each of `days`; no days means every day.
+  record daily-rule {
+    time: string,
+    days: list<weekday>,
+  }
+
+  /// When a schedule is due.
+  variant rule {
+    /// At a time of day, on some days of the week.
+    daily(daily-rule),
+    /// Every this many minutes, at least 5 and at most 10080, counted from when the schedule was set.
+    every(u32),
+  }
+
+  /// What to do with a run that was due while Mozaic was closed or your Mac slept.
+  enum catch-up {
+    /// Record the latest missed run once, marked late, when it was due within the last 12 hours.
+    once,
+    /// Record nothing for a missed run.
+    skip,
+  }
+
+  /// One schedule: its `id`, a short `name`, `rule`, and what to do with a missed run.
+  record schedule {
+    id: string,
+    name: string,
+    rule: rule,
+    catch-up: catch-up,
+  }
+
+  /// When a schedule is next due, in milliseconds since 1970.
+  record next-due {
+    id: string,
+    due: u64,
+  }
+
+  /// The latest run recorded: the time it was due, when it was recorded, and whether it was late.
+  record fire {
+    due: u64,
+    at: u64,
+    late: bool,
+  }
+
+  /// A schedule as it's read back: when it was set or last changed, its latest run, and when it is next due.
+  record scheduled {
+    schedule: schedule,
+    since: u64,
+    last: option<fire>,
+    next-due: option<u64>,
+  }
+}
+
+interface facts {
+  use types.{schedule, next-due, fire};
+
+  /// A schedule was set, replacing the one with its id when there is one. A replaced schedule keeps its latest run.
+  record schedule-set {
+    schedule: schedule,
+  }
+
+  /// A schedule was removed.
+  record schedule-removed {
+    id: string,
+  }
+
+  /// The schedule `id` was due at `fire.due` and Schedules noticed at `fire.at`, both in milliseconds since 1970. `fire.late` is true when more than a minute passed in between, as after your Mac slept or Mozaic was closed. Recorded once for a due time, however many runs were missed. Nothing is started by this: other extensions listen for it.
+  record schedule-fired {
+    id: string,
+    fire: fire,
+  }
+
+  /// When each schedule is next due, as of this computer's offset from UTC in minutes (`offset-minutes`), so the app can show times without a clock. Recorded only when the list or the offset changed.
+  record schedules-armed {
+    next: list<next-due>,
+    offset-minutes: s32,
+  }
+}
+
+interface folds {
+  use facts.{schedule-set, schedule-removed, schedule-fired, schedules-armed};
+}
+
+interface requests {
+  use types.{rule, catch-up};
+
+  /// Sets a schedule. Leave `id` out to add a new one, and give an id to replace that schedule, which keeps its id and its latest run; an id that is not known adds one with that id, up to 20 schedules in all, an id at most 64 characters with no spaces. `name` is a few words, at most 80 characters. `rule` is `daily` with a `time` as HH:MM in this computer's local time and the `days` it runs on (all of them when left empty), or `every` that many minutes, from 5 to 10080. A time that doesn't exist on a daylight saving day runs when the clocks jump, and a time that exists twice runs once. `catch-up` is `once` when left out: a run missed while Mozaic was closed or the Mac slept is recorded once, marked late, if it was due in the last 12 hours; `skip` records nothing for it. A schedule only records that its time came as `schedule-fired`; it starts nothing and prompts no agent. Setting a schedule that is already as given changes nothing, and leaving the id out for one that is set already answers that one's id. Answers the schedule's id. Names are kept in Mozaic's event log, in the request itself too.
+  set: func(id: option<string>, name: string, rule: rule, catch-up: option<catch-up>) -> result<string, string>;
+  /// Removes the schedule `id`. Its past runs stay in the log.
+  remove: func(id: string) -> result<_, string>;
+}
+
+interface queries {
+  use types.{scheduled};
+  use facts.{schedules-armed};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// Every schedule with its rule, latest run, and when it is next due, in the order they were set.
+  schedules: func() -> list<scheduled>;
+  /// The latest `schedules-armed` fact: when each schedule was last worked out to be next due, and the offset those times were worked out in.
+  armed: func() -> option<schedules-armed>;
+  /// The Schedules app: each schedule in words with when it fires next and when it last did, and a Remove button.
+  panel: func() -> list<block>;
+}

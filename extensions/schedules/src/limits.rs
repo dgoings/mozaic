@@ -1,0 +1,9 @@
+pub const MOST_SCHEDULES: usize = 20;
+pub const MOST_ID: usize = 64;
+pub const MOST_NAME: usize = 80;
+pub const LEAST_EVERY: u32 = 5;
+pub const MOST_EVERY: u32 = 10_080;
+pub const LATE_AFTER_MS: i64 = 60 * 1000;
+pub const CATCH_UP_MS: i64 = 12 * 60 * 60 * 1000;
+pub const WAKE_MIN_MS: i64 = 1_000;
+pub const WAKE_MAX_MS: i64 = 5 * 60 * 1000;
