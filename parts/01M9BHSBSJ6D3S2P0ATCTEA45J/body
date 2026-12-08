@@ -1,0 +1,1 @@
+codex-acp throws RequestError.authRequired (-32000, 'Authentication required') from session/new when not signed in; the agent's session-failed reason carries that message.
