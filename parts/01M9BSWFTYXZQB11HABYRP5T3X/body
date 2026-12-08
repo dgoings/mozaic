@@ -1,0 +1,1 @@
+`stream`, `import` and `type` are WIT keywords: `%stream`, `%type`, `%import`. In Rust they are `r#stream`, `r#type` and the method `import`. A variant whose payload is another variant reads as `{ _tag, value: { _tag, ... } }`.
