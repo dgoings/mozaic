@@ -2,7 +2,7 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--group-strong);
 }
 
@@ -10,7 +10,7 @@
   height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: min(6px, var(--corner-max));
   background: transparent;
   color: var(--muted);
   font: 600 11.5px var(--font-ui);

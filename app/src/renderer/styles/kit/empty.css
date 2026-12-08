@@ -26,7 +26,7 @@
   width: 32px;
   height: 32px;
   margin-bottom: 4px;
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface-sunken);
   color: var(--muted);
 }

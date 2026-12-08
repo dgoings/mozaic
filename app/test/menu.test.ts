@@ -2,7 +2,14 @@
 import { act, createElement, Fragment } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it } from "vitest"
-import { CLOSE, panelArranged, useCloses, useClosesFirst, workspaceNumbered } from "../src/renderer/menu.ts"
+import {
+  CLOSE,
+  panelArranged,
+  splitCommand,
+  useCloses,
+  useClosesFirst,
+  workspaceNumbered,
+} from "../src/renderer/menu.ts"
 
 function Panel({ closed }: { closed: string[] }) {
   useCloses(() => {
@@ -83,5 +90,30 @@ describe("menu commands", () => {
     expect(panelArranged("resize-down")).toEqual({ resize: true, direction: "down" })
     expect(panelArranged("move-sideways")).toBeNull()
     expect(panelArranged("next-panel")).toBeNull()
+  })
+})
+
+describe("the keys that mean something in a split", () => {
+  const ways = ["left", "right", "up", "down"]
+  const shared = [...ways.flatMap((way) => [`move-${way}`, `resize-${way}`]), "next-panel", "previous-panel"]
+
+  it("keep today's meaning whenever no split is shown", () => {
+    for (const command of shared) expect(splitCommand(command, false)).toBeNull()
+    expect(panelArranged("move-left")).toEqual({ resize: false, direction: "left" })
+    expect(panelArranged("resize-down")).toEqual({ resize: true, direction: "down" })
+  })
+
+  it("move focus, step a divider and cycle panes while one is shown", () => {
+    expect(splitCommand("move-up", true)).toEqual({ kind: "focus", direction: "up" })
+    expect(splitCommand("resize-right", true)).toEqual({ kind: "step", direction: "right" })
+    expect(splitCommand("next-panel", true)).toEqual({ kind: "cycle", by: 1 })
+    expect(splitCommand("previous-panel", true)).toEqual({ kind: "cycle", by: -1 })
+    expect(splitCommand("new-terminal", true)).toBeNull()
+  })
+
+  it("splits the focused pane whether or not a split is shown", () => {
+    expect(splitCommand("split-right", false)).toEqual({ kind: "split", axis: "right" })
+    expect(splitCommand("split-down", true)).toEqual({ kind: "split", axis: "down" })
+    expect(splitCommand("split-alone", false)).toEqual({ kind: "alone" })
   })
 })

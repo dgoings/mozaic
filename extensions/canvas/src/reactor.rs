@@ -365,6 +365,12 @@ impl Restarted for Canvas {
 #[cfg(test)]
 mod tests {
     use super::renamed;
+    use crate::mozaic_canvas::{CanvasSnap, Settings};
+
+    #[test]
+    fn canvas_snap_starts_off() {
+        assert_eq!(Settings::defaults().canvas_snap, CanvasSnap::Off);
+    }
 
     #[test]
     fn an_old_rail_name_is_saved_as_todays() {

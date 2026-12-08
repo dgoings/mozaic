@@ -45,7 +45,7 @@
 :is(.kit-pages, .kit-fact-changing) .kit-pick {
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface-sunken);
 }
 

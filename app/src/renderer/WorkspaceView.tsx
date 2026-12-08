@@ -28,6 +28,7 @@ import {
   revealAllAtom,
   revealAtom,
   settingsDialogAtom,
+  settingValuesAtom,
   tilingAtom,
   undockedAtom,
   workspaceViewAtom,
@@ -41,7 +42,7 @@ import { useHeld } from "./held.ts"
 import { APP, TERMINAL, WORKSPACE } from "./kinds.ts"
 import { ListView } from "./ListView.tsx"
 import { MenuBox } from "./MenuBox.tsx"
-import { useCloses, useMenuCommands } from "./menu.ts"
+import { type SplitCommand, splitCommand, useCloses, useMenuCommands } from "./menu.ts"
 import { NewPanelButton } from "./NewPanelButton.tsx"
 import { useNewPanel } from "./newPanel.tsx"
 import { PanelDot } from "./PanelDot.tsx"
@@ -68,9 +69,25 @@ import {
 } from "./panels.ts"
 import { Edited, panelTitle } from "./panelTypes.tsx"
 import { type PaneChoices, SplitTiles } from "./SplitTiles.tsx"
+import { MOZAIC } from "./settingsPage.ts"
 import { openPanelSheet } from "./sheets.ts"
+import { shortcutsIn, splitKeysIn } from "./shortcutKeys.ts"
 import { placedBefore, useSortable } from "./sortable.ts"
-import { closedIn, fillPane, focused, fromTiling, inPanes, openedIn, returned, showing, synced } from "./split.ts"
+import {
+  closedIn,
+  stepped as dividerStepped,
+  fillPane,
+  focused,
+  fromTiling,
+  inPanes,
+  neighbour,
+  openedIn,
+  paneAfter,
+  returned,
+  showing,
+  splitPane,
+  synced,
+} from "./split.ts"
 import { closed, members, NO_TABS, only, opened, stepped, type TabState, TILINGS, tiled } from "./tabs.ts"
 import { RULE } from "./textMenu.ts"
 import { useHere } from "./useHere.ts"
@@ -112,6 +129,8 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const split = kept && showing(kept, tabs.open)
   const splitShown = split?.shown === true && tabs.active !== null
   const filling = useRef<number>(undefined)
+
+  const splitKeys = splitKeysIn(shortcutsIn(useAtomValue(settingValuesAtom(MOZAIC))))
 
   const failed = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error))
 
@@ -191,6 +210,33 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     arrange({ tabs: synced(opened(tabs, panel), next), split: next })
   }
 
+  const splitKeyed = (action: SplitCommand) => {
+    if (!canSplit(laying) || tabs.active === null) return
+    const live = splitShown ? split : null
+    if (action.kind === "split") {
+      const base = live ?? { ...(split ?? fromTiling(tabs, share)), shown: true }
+      const next = splitPane(base, base.focus, action.axis)
+      return next && arrange({ tabs: synced(tabs, next), split: next })
+    }
+    if (action.kind === "alone") {
+      const panel = live?.panes[live.focus]?.panel
+      if (panel) return alone(panel)
+      return split !== null && !split.shown ? backToSplit() : undefined
+    }
+    if (live === null) return
+    const at =
+      action.kind === "cycle"
+        ? paneAfter(live, action.by)
+        : action.kind === "focus"
+          ? neighbour(live, live.focus, action.direction)
+          : undefined
+    if (action.kind === "step") {
+      const next = dividerStepped(live, live.focus, action.direction)
+      return next && paneClosed(next)
+    }
+    if (at !== undefined && at !== live.focus) paneFocused(at)
+  }
+
   const madeInPane = useEffectEvent((at: number, panel: string) => paneFilled(at, panel))
 
   const alone = (panel: string) => {
@@ -226,6 +272,8 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     if (command === "previous-tab") stepTab(-1)
     if (command === "new-terminal") newTerminal()
     if (command === "new-panel") chooseNewPanel()
+    const keyed = splitCommand(command, splitShown)
+    if (keyed) splitKeyed(keyed)
   })
 
   const show = (panel: string, line: number | null) => {
@@ -547,6 +595,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
                   choices={paneChoices}
                   overlay={newPanel.overlay}
                   onSplit={paneClosed}
+                  keys={splitKeys}
                   onFocus={paneFocused}
                   onAlone={alone}
                 />
@@ -878,6 +927,7 @@ function Tiles({ connection, tabs, kinds, onChange }: TilesProps) {
           panel={menu.panel}
           kind={kinds.get(menu.panel) ?? ""}
           at={menu.at}
+          before={[]}
           onClose={() => setMenu(undefined)}
         />
       )}

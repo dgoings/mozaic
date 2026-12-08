@@ -224,6 +224,10 @@ impl Rig {
     pub fn spawned(&self) -> Spawned {
         self.scripted.next()
     }
+
+    pub fn spawned_within(&self, wait: Duration) -> Option<Spawned> {
+        self.scripted.next_within(wait)
+    }
 }
 
 pub fn until<T>(what: &str, found: impl FnMut() -> Option<T>) -> T {
@@ -253,14 +257,17 @@ struct Scripted {
 
 impl Scripted {
     fn next(&self) -> Spawned {
+        self.next_within(WAIT)
+            .expect("no process was started within 10 s")
+    }
+
+    fn next_within(&self, wait: Duration) -> Option<Spawned> {
         let started = locked(&self.started);
         let (mut started, _) = self
             .arrived
-            .wait_timeout_while(started, WAIT, |started| started.is_empty())
+            .wait_timeout_while(started, wait, |started| started.is_empty())
             .unwrap_or_else(PoisonError::into_inner);
-        started
-            .pop_front()
-            .expect("no process was started within 10 s")
+        started.pop_front()
     }
 }
 

@@ -11,7 +11,7 @@
   display: block;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: min(8px, var(--corner-max));
   background: var(--surface-sunken);
   cursor: zoom-in;
   overflow: hidden;

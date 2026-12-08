@@ -217,6 +217,14 @@ interface settings {
     footer,
   }
 
+  /// Whether a panel you move or resize on the canvas lines up with its neighbours.
+  enum canvas-snap {
+    /// Panels move and resize freely.
+    off,
+    /// A panel's edges snap to the edges of other panels, aligned, flush, or one tile gap apart.
+    edges,
+  }
+
   /// What text you select in a panel offers, from every extension's selection actions.
   record selection {
     /// A bar of actions over text you select.
@@ -249,6 +257,8 @@ interface settings {
     panel-width: pixels,
     /// How tall a new panel is on the canvas.
     panel-height: pixels,
+    /// Whether a panel you move or resize on the canvas lines up with its neighbours' edges. Hold ⌥ while dragging to skip it.
+    canvas-snap: canvas-snap,
     /// Apps whose buttons are hidden from every rail.
     hidden-apps: list<string>,
     /// The apps on the left rail, top to bottom. Empty means each app's own place.
