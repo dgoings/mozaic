@@ -1,0 +1,1 @@
+Relies on the SDK routing replay notifications before start_session resolves, which its load_session docs promise. Requests (permission, elicitation) arriving during the drain are still dispatched.
