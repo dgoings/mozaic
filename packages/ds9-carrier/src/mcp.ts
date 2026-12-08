@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { errorReply, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
+import { type Asking, card, chosen, decided, NO_ANSWER, type Place, SAID_NO, settled, TOO_LONG } from "./cards.ts"
 import { MAX_LINE } from "./frames.ts"
 import { eachLine } from "./lines.ts"
-import { judged, OFFERED_SERVERS, SANDBOX_INSTRUCTIONS, shaped } from "./policy.ts"
+import { type Asked, judged, type Known, offered, type Rules, SANDBOX_INSTRUCTIONS, shaped, toolsIn } from "./policy.ts"
 
 export const MCP_IDLE = 300_000
 export const MCP_HOLD = 60_000
@@ -10,6 +11,8 @@ const MAX_CHANNELS = 16
 const MAX_PENDING = 1024
 const MAX_QUEUED = 256
 const MAX_HELD = 64
+const MAX_CARDS = 4
+const MAX_KNOWN = 512
 const WRITE_CAP = 16 * 1024 * 1024
 const OWN = "mozaic-ds9-mcp-"
 
@@ -18,27 +21,42 @@ export type ToSandbox = { ch: "mcp"; id: string; line: string } | { ch: "mcp-clo
 
 export type ReachOptions = {
   free: Set<string>
+  acts?: boolean
+  own?: string | null
   send: (frame: ToSandbox) => boolean
+  toMozaic: (line: string) => void
   log: (text: string) => void
-  started: () => boolean
+  sessionId: () => string | null
+  place: () => Place
   idleMs?: number
   holdMs?: number
 }
 
 type Given = { command: string; args: string[]; env: Record<string, string> }
-type Asked = { method: string }
+type Sent = { method: string }
 type Channel = {
   id: string
   server: string
   given: Given
   child: ChildProcess | null
   init: unknown
-  pending: Map<string, Asked>
+  pending: Map<string, Sent>
+  known: Known
   own: string | null
   queue: string[]
   idle: ReturnType<typeof setTimeout> | undefined
 }
 type Held = { channel: string; m: Message; text: string; timer: ReturnType<typeof setTimeout> }
+type Waiting = {
+  id: string
+  channel: string
+  call: string
+  m: Message
+  text: string
+  name: string
+  remember: boolean
+  sessionId: string
+}
 
 type Fields = Record<string, unknown>
 
@@ -65,6 +83,7 @@ function givenFrom(server: Fields): Given | null {
 
 export class Reach {
   readonly #options: ReachOptions
+  readonly #rules: Rules
   readonly #idleMs: number
   readonly #holdMs: number
   readonly #link: string
@@ -74,6 +93,9 @@ export class Reach {
   readonly #channels = new Map<string, Channel>()
   #held: Held[] = []
   #count = 0
+  readonly #cards = new Map<string, Waiting>()
+  readonly #allowed = new Set<string>()
+  #asked = 0
 
   constructor(link: string, key: string, options: ReachOptions) {
     this.#link = link
@@ -81,6 +103,7 @@ export class Reach {
     this.#options = options
     this.#idleMs = options.idleMs ?? MCP_IDLE
     this.#holdMs = options.holdMs ?? MCP_HOLD
+    this.#rules = { free: options.free, acts: options.acts ?? false, own: options.own ?? null }
   }
 
   get shims(): Shim[] {
@@ -92,7 +115,7 @@ export class Reach {
     for (const server of Array.isArray(servers) ? servers : []) {
       const named = fields(server)
       const name = named?.name
-      if (!named || typeof name !== "string" || !OFFERED_SERVERS.has(name)) continue
+      if (!named || typeof name !== "string" || !offered(this.#rules.acts).has(name)) continue
       const given = givenFrom(named)
       if (given) this.#given.set(name, given)
     }
@@ -115,6 +138,7 @@ export class Reach {
       child: null,
       init: null,
       pending: new Map(),
+      known: new Map(),
       own: null,
       queue: [],
       idle: undefined,
@@ -132,7 +156,41 @@ export class Reach {
     }
     const m = message(text)
     if (!m || isReply(m)) return
-    const verdict = judged(m, this.#options.free)
+    if (this.#withdrawn(channel, m)) return
+    this.#judge(channel, m, text)
+  }
+
+  answered(m: Message): void {
+    const waiting = typeof m.id === "string" ? this.#cards.get(m.id) : undefined
+    if (!waiting) {
+      this.#options.log("dropped an answer to a card that isn't waiting")
+      return
+    }
+    this.#cards.delete(waiting.id)
+    const answer = chosen(m, waiting.remember)
+    const allowed = answer === "once" || answer === "session"
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, allowed))
+    this.#options.log(decided(answer, waiting.name))
+    const channel = this.#channels.get(waiting.channel)
+    if (!channel) return
+    if (!allowed) {
+      this.#answer(channel, errorReply(waiting.m.id, answer === "no" ? SAID_NO : NO_ANSWER))
+      return
+    }
+    if (answer === "session") this.#allowed.add(waiting.name)
+    this.#forward(channel, waiting.m, waiting.text)
+  }
+
+  get waitingCards(): number {
+    return this.#cards.size
+  }
+
+  #judge(channel: Channel, m: Message, text: string): void {
+    if (isRequest(m) && this.#cardOn(channel.id, idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."))
+      return
+    }
+    const verdict = judged(m, this.#rules, channel.known, this.#allowed)
     if (verdict.kind === "drop") return
     if (verdict.kind === "answer") {
       this.#options.log(`refused the sandbox's ${summary(m, text.length)}`)
@@ -140,12 +198,74 @@ export class Reach {
       else this.#answer(channel, JSON.stringify({ jsonrpc: "2.0", id: m.id, result: verdict.result }))
       return
     }
-    if (verdict.kind === "call" && !this.#options.started()) {
+    const sessionId = this.#options.sessionId()
+    if ((verdict.kind === "call" || verdict.kind === "ask") && sessionId === null) {
       this.#hold(channel, m, text)
+      return
+    }
+    if (verdict.kind === "ask" && sessionId !== null) {
+      this.#ask(channel, m, text, verdict, sessionId)
       return
     }
     if (m.method === "initialize") channel.init = m.params
     this.#forward(channel, m, text)
+  }
+
+  #cardOn(channel: string, call: string): Waiting | undefined {
+    for (const waiting of this.#cards.values()) if (waiting.channel === channel && waiting.call === call) return waiting
+    return undefined
+  }
+
+  #withdrawn(channel: Channel, m: Message): boolean {
+    if (m.method !== "notifications/cancelled" || isRequest(m)) return false
+    const requestId = (m.params as { requestId?: unknown } | undefined)?.requestId
+    const waiting = this.#cardOn(channel.id, idKey(requestId))
+    if (!waiting) return false
+    this.#drop(waiting, "the sandbox withdrew it")
+    return true
+  }
+
+  #ask(channel: Channel, m: Message, text: string, asked: Asked, sessionId: string): void {
+    const kind = asked.act ? "act" : "read"
+    if (this.#cards.size >= MAX_CARDS) {
+      this.#options.log(`refused ${asked.name} (${kind}): ${MAX_CARDS} cards already wait`)
+      this.#answer(channel, errorReply(m.id, "Too many of the sandbox's calls are waiting for the person at the Mac."))
+      return
+    }
+    if (channel.pending.has(idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."))
+      return
+    }
+    this.#asked += 1
+    const id = `ds9-ask-${this.#asked}`
+    const asking: Asking = { ...asked, description: channel.known.get(asked.name)?.description ?? "" }
+    const made = card(id, sessionId, this.#options.place(), asking)
+    if (!made) {
+      this.#options.log(`refused ${asked.name} (${kind}), ${text.length} bytes: too long to show`)
+      this.#answer(channel, errorReply(m.id, TOO_LONG))
+      return
+    }
+    const call = idKey(m.id)
+    this.#cards.set(id, {
+      id,
+      channel: channel.id,
+      call,
+      m,
+      text,
+      name: asked.name,
+      remember: asked.remember,
+      sessionId,
+    })
+    const where = asked.target === null ? "" : ", another terminal"
+    this.#options.log(`asking the person about ${asked.name} (${kind}${where}), ${text.length} bytes`)
+    this.#options.toMozaic(made.update)
+    this.#options.toMozaic(made.request)
+  }
+
+  #drop(waiting: Waiting, why: string): void {
+    if (!this.#cards.delete(waiting.id)) return
+    this.#options.log(`dropped the card about ${waiting.name}: ${why}`)
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, false))
   }
 
   closed(id: string): void {
@@ -153,6 +273,7 @@ export class Reach {
     if (!channel) return
     this.#channels.delete(id)
     this.#stopServer(channel, "its shim closed")
+    for (const waiting of [...this.#cards.values()]) if (waiting.channel === id) this.#drop(waiting, "its shim closed")
     this.#held = this.#held.filter((held) => {
       if (held.channel !== id) return true
       clearTimeout(held.timer)
@@ -164,17 +285,19 @@ export class Reach {
     if (this.#held.length === 0) return
     const held = this.#held
     this.#held = []
-    this.#options.log(`the session started; passing ${held.length} held call(s)`)
+    this.#options.log(`the session started; judging ${held.length} held call(s)`)
     for (const call of held) {
       clearTimeout(call.timer)
       const channel = this.#channels.get(call.channel)
-      if (channel) this.#forward(channel, call.m, call.text)
+      if (channel) this.#judge(channel, call.m, call.text)
     }
   }
 
   stop(): void {
     for (const held of this.#held) clearTimeout(held.timer)
     this.#held = []
+    for (const waiting of [...this.#cards.values()]) this.#drop(waiting, "the sandbox side is gone")
+    this.#allowed.clear()
     for (const channel of this.#channels.values()) this.#stopServer(channel, "the carrier is done with it")
     this.#channels.clear()
   }
@@ -289,10 +412,19 @@ export class Reach {
     if (!asked) return
     channel.pending.delete(key)
     this.#touch(channel)
-    const text = JSON.stringify(shaped(asked.method, m, this.#options.free))
+    const answer = shaped(asked.method, m, this.#rules)
+    if (asked.method === "tools/list") this.#learn(channel, answer.result)
+    const text = JSON.stringify(answer)
     if (!this.#options.send({ ch: "mcp", id: channel.id, line: text })) {
       this.#options.log(`an answer of ${text.length} bytes is too large for the link`)
       this.#answer(channel, errorReply(m.id, "That answer is too large to send to the sandbox."))
+    }
+  }
+
+  #learn(channel: Channel, result: unknown): void {
+    for (const [name, info] of toolsIn(result)) {
+      if (channel.known.size >= MAX_KNOWN && !channel.known.has(name)) break
+      channel.known.set(name, info)
     }
   }
 

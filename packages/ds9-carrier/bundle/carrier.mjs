@@ -44,6 +44,141 @@ function forSandbox(m, servers = () => []) {
   return true;
 }
 
+// packages/ds9-carrier/src/cards.ts
+var CARD_PREFIX = "ds9-";
+var SAID_NO = "The person at the Mac said no.";
+var NO_ANSWER = "The person at the Mac didn't answer, so Mozaic didn't run it.";
+var TOO_LONG = "That is too long to show the person at the Mac in full, so Mozaic won't ask them to run it.";
+var OPEN_LINE = "Its network is open, so what it reads can leave this Mac.";
+var SHOWN = 2000;
+var ACT_SHOWN = 64 * 1024;
+var MAX_ITEMS = 50;
+var DEPTH = 4;
+var TARGET = 40;
+var DESCRIPTION = 120;
+var PHRASES = {
+  terminal_command_output: { says: "read the output of a command", where: true },
+  terminal_commands: { says: "read the commands you ran", where: true },
+  terminal_cwd: { says: "read which folder is open", where: true },
+  terminal_busy: { says: "see whether a command is running", where: true },
+  terminal_ports: { says: "read which ports are open", where: true },
+  terminal_run: { says: "run a command", where: true },
+  terminal_stop_process: { says: "stop a process", where: true },
+  agent_last_turns: { says: "read your conversation with Claude", where: true },
+  agent_prompts: { says: "read the prompts you sent Claude", where: true },
+  agent_current_session: { says: "read which Claude session runs", where: true },
+  agent_prompt: { says: "send Claude a prompt", where: true },
+  ask_and_run_ask: { says: "ask Claude something", where: true },
+  ask_and_run_run: { says: "run a command", where: true },
+  workspace_list_panels: { says: "read the names of your panels", where: false },
+  workspace_workspaces: { says: "read the names of your workspaces", where: false },
+  mozaic_settings: { says: "read your settings", where: false },
+  mozaic_commands: { says: "read the commands ⌘P offers", where: false },
+  mozaic_run_command: { says: "run one of ⌘P's commands", where: false }
+};
+var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var isCardId = (id) => typeof id === "string" && id.startsWith(CARD_PREFIX);
+function namesCard(m) {
+  const params = fields(m.params);
+  return isCardId(m.id) || isCardId(fields(params?.update)?.toolCallId) || isCardId(fields(params?.toolCall)?.toolCallId);
+}
+function plain(text, most) {
+  const flat = text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
+  return flat.length > most ? `${flat.slice(0, most)}…` : flat;
+}
+var sideName = (side) => side === "cloud" ? " (cloud)" : side === "local" ? " (laptop)" : "";
+function sentence(place, asking) {
+  const who = `${place.box}${sideName(place.side)}`;
+  const where = asking.target === null ? " in this terminal" : ` in your terminal “${plain(asking.target, TARGET)}”`;
+  const phrase = PHRASES[asking.name];
+  if (phrase)
+    return `${who} wants to ${phrase.says}${phrase.where || asking.target !== null ? where : ""}`;
+  const what = plain(asking.description.split(`
+`)[0] ?? "", DESCRIPTION);
+  const described = what ? ` (“${what}”)` : "";
+  return `${who} wants to use Mozaic's ${plain(asking.name, 80)}${described}${asking.target === null ? "" : where}`;
+}
+function shown(value, depth = 0) {
+  if (typeof value === "string")
+    return value.length <= SHOWN ? value : `${value.slice(0, SHOWN)}… (cut: ${value.length} characters in all)`;
+  if (value === null || typeof value !== "object")
+    return value;
+  if (depth >= DEPTH)
+    return "… (cut)";
+  if (Array.isArray(value)) {
+    const items = value.slice(0, MAX_ITEMS).map((item) => shown(item, depth + 1));
+    if (value.length > MAX_ITEMS)
+      items.push(`… (cut: ${value.length} items in all)`);
+    return items;
+  }
+  const entries = Object.entries(value);
+  const out = Object.fromEntries(entries.slice(0, MAX_ITEMS).map(([key, item]) => [key, shown(item, depth + 1)]));
+  if (entries.length > MAX_ITEMS)
+    out["…"] = `cut: ${entries.length} fields in all`;
+  return out;
+}
+function argumentsFor(asking) {
+  if (!asking.act)
+    return shown(asking.args);
+  return (JSON.stringify(asking.args) ?? "").length <= ACT_SHOWN ? asking.args : null;
+}
+var options = (remember) => [
+  { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+  ...remember ? [{ optionId: "allow-session", name: "Allow for this session", kind: "allow_always" }] : [],
+  { optionId: "reject", name: "Reject", kind: "reject_once" }
+];
+function card(id, sessionId, place, asking) {
+  const given = argumentsFor(asking);
+  if (given === null)
+    return null;
+  const lines = [sentence(place, asking)];
+  if (place.network !== "restricted")
+    lines.push(OPEN_LINE);
+  const toolCall = {
+    toolCallId: id,
+    title: lines.join(`
+`),
+    kind: asking.act ? "execute" : "read",
+    status: "pending",
+    rawInput: { description: lines.join(" "), tool: asking.name, arguments: given }
+  };
+  const update = { sessionId, update: { sessionUpdate: "tool_call", ...toolCall } };
+  return {
+    update: JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: update }),
+    request: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "session/request_permission",
+      params: { sessionId, toolCall, options: options(asking.remember) }
+    })
+  };
+}
+var settled = (id, sessionId, allowed) => JSON.stringify({
+  jsonrpc: "2.0",
+  method: "session/update",
+  params: {
+    sessionId,
+    update: { sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" }
+  }
+});
+function chosen(reply, remember) {
+  const outcome = fields(fields(reply.result)?.outcome);
+  if (outcome?.outcome !== "selected")
+    return "unanswered";
+  if (outcome.optionId === "allow-once")
+    return "once";
+  if (outcome.optionId === "allow-session" && remember)
+    return "session";
+  return "no";
+}
+var DECIDED = {
+  once: "allowed {} once",
+  session: "allowed {} for this session",
+  no: "said no to {}",
+  unanswered: "didn't answer about {}"
+};
+var decided = (answer, name) => `the person ${DECIDED[answer].replace("{}", name)}`;
+
 // packages/ds9-carrier/src/frames.ts
 var VERSION = 2;
 var MAX_LINE = 8 * 1024 * 1024;
@@ -270,19 +405,55 @@ import { spawn } from "node:child_process";
 // packages/ds9-carrier/src/policy.ts
 var FREE_READS = "catalog_installed,catalog_about";
 var READS_SERVER = "mozaic";
-var OFFERED_SERVERS = new Set([READS_SERVER]);
+var ACTS_SERVER = "mozaic-act";
 var NEVER_FREE = /^(memory|todo|agenda)_/;
 var NEVER = new Set(["mozaic_change_setting", "mozaic_apply_preset"]);
 var PASSED = new Set(["initialize", "ping", "tools/list"]);
 var NOTICES = new Set(["notifications/initialized", "notifications/cancelled"]);
+var STREAM_ARGS = ["terminal", "strm", "stream", "panel", "panels", "beside"];
+var MAX_KNOWN = 512;
+var DESCRIBED = 2000;
 var SANDBOX_INSTRUCTIONS = "You are running in a sandbox, away from the person's Mac. Mozaic, the terminal app they use there, lends you a few of its tools over the sandbox's link. When they ask what Mozaic or one of its extensions does, look it up with these tools rather than answering from memory: a name like git or terminal may mean Mozaic's extension rather than the program. The files you change and the commands you run are in the sandbox, not on the Mac.";
-var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var fields2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var offered = (acts) => new Set(acts ? [READS_SERVER, ACTS_SERVER] : [READS_SERVER]);
 function freeReads(list = FREE_READS) {
   const names = list.split(",").map((name) => name.trim()).filter((name) => name && !NEVER_FREE.test(name) && !NEVER.has(name));
   return new Set(names);
 }
 var refusal = (name) => `Mozaic doesn't offer ${name.slice(0, 80)} to a sandbox.`;
-function judged(m, free) {
+function classOf(name, tool, rules) {
+  if (NEVER.has(name))
+    return "refused";
+  if (rules.free.has(name) && tool?.reads !== false)
+    return "free";
+  if (!tool)
+    return "refused";
+  if (tool.reads)
+    return "ask";
+  return rules.acts ? "act" : "refused";
+}
+function elsewhere(args, own) {
+  for (const key of STREAM_ARGS) {
+    const value = args[key];
+    if (value === undefined || value === null)
+      continue;
+    const other = (Array.isArray(value) ? value : [value]).find((named) => named !== own);
+    if (other === undefined)
+      continue;
+    return typeof other === "string" ? other : JSON.stringify(other) ?? "?";
+  }
+  return null;
+}
+function called(name, args, rules, known, allowed) {
+  const sort = classOf(name, known.get(name), rules);
+  if (sort === "refused")
+    return { kind: "answer", error: refusal(name) };
+  const target = elsewhere(args, rules.own);
+  if (target === null && (sort === "free" || sort === "ask" && allowed.has(name)))
+    return { kind: "call", name };
+  return { kind: "ask", name, act: sort === "act", remember: sort === "ask" && target === null, target, args };
+}
+function judged(m, rules, known = new Map, allowed = new Set) {
   const method = typeof m.method === "string" ? m.method : null;
   const isCall = method !== null && m.id !== undefined && m.id !== null;
   if (!method)
@@ -292,10 +463,11 @@ function judged(m, free) {
   if (PASSED.has(method))
     return { kind: "pass" };
   if (method === "tools/call") {
-    const name = fields(m.params)?.name;
+    const params = fields2(m.params);
+    const name = params?.name;
     if (typeof name !== "string")
       return { kind: "answer", error: "Which tool?" };
-    return free.has(name) ? { kind: "call", name } : { kind: "answer", error: refusal(name) };
+    return called(name, fields2(params?.arguments) ?? {}, rules, known, allowed);
   }
   if (method === "resources/list")
     return { kind: "answer", result: { resources: [] } };
@@ -305,8 +477,22 @@ function judged(m, free) {
     return { kind: "answer", error: "Mozaic's records don't reach a sandbox." };
   return { kind: "answer", error: `Mozaic doesn't offer ${method.slice(0, 80)} to a sandbox.` };
 }
+var infoOf = (tool) => ({
+  description: typeof tool.description === "string" ? tool.description.slice(0, DESCRIBED) : "",
+  reads: fields2(tool.annotations)?.readOnlyHint === true
+});
+function toolsIn(result) {
+  const tools = fields2(result)?.tools;
+  const named = [];
+  for (const tool of Array.isArray(tools) ? tools : []) {
+    const found = fields2(tool);
+    if (found && typeof found.name === "string")
+      named.push([found.name, infoOf(found)]);
+  }
+  return named.slice(0, MAX_KNOWN);
+}
 function initializedFor(result) {
-  const capabilities = fields(result.capabilities);
+  const capabilities = fields2(result.capabilities);
   const shaped = {
     protocolVersion: result.protocolVersion,
     capabilities: capabilities?.tools === undefined ? {} : { tools: capabilities.tools },
@@ -316,21 +502,27 @@ function initializedFor(result) {
     shaped.serverInfo = result.serverInfo;
   return shaped;
 }
-function listedFor(result, free) {
+function listedFor(result, rules) {
   const tools = Array.isArray(result.tools) ? result.tools : [];
-  const shaped = { tools: tools.filter((tool) => free.has(String(fields(tool)?.name))) };
+  const offers = (tool) => {
+    const found = fields2(tool);
+    if (!found || typeof found.name !== "string")
+      return false;
+    return classOf(found.name, infoOf(found), rules) !== "refused";
+  };
+  const shaped = { tools: tools.filter(offers).slice(0, MAX_KNOWN) };
   if (typeof result.nextCursor === "string")
     shaped.nextCursor = result.nextCursor;
   return shaped;
 }
-function shaped(asked, reply, free) {
-  const result = fields(reply.result);
+function shaped(asked, reply, rules) {
+  const result = fields2(reply.result);
   if (!result)
     return reply;
   if (asked === "initialize")
     return { ...reply, result: initializedFor(result) };
   if (asked === "tools/list")
-    return { ...reply, result: listedFor(result, free) };
+    return { ...reply, result: listedFor(result, rules) };
   return reply;
 }
 
@@ -341,9 +533,11 @@ var MAX_CHANNELS = 16;
 var MAX_PENDING = 1024;
 var MAX_QUEUED = 256;
 var MAX_HELD = 64;
+var MAX_CARDS = 4;
+var MAX_KNOWN2 = 512;
 var WRITE_CAP = 16 * 1024 * 1024;
 var OWN = "mozaic-ds9-mcp-";
-var fields2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var fields3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 var shim = (link, key, name) => ({
   name,
   command: "node",
@@ -356,7 +550,7 @@ function givenFrom(server) {
   const args = Array.isArray(server.args) ? server.args.filter((arg) => typeof arg === "string") : [];
   const env = {};
   for (const pair of Array.isArray(server.env) ? server.env : []) {
-    const named = fields2(pair);
+    const named = fields3(pair);
     if (named && typeof named.name === "string" && typeof named.value === "string")
       env[named.name] = named.value;
   }
@@ -365,6 +559,7 @@ function givenFrom(server) {
 
 class Reach {
   #options;
+  #rules;
   #idleMs;
   #holdMs;
   #link;
@@ -374,12 +569,16 @@ class Reach {
   #channels = new Map;
   #held = [];
   #count = 0;
+  #cards = new Map;
+  #allowed = new Set;
+  #asked = 0;
   constructor(link, key, options) {
     this.#link = link;
     this.#key = key;
     this.#options = options;
     this.#idleMs = options.idleMs ?? MCP_IDLE;
     this.#holdMs = options.holdMs ?? MCP_HOLD;
+    this.#rules = { free: options.free, acts: options.acts ?? false, own: options.own ?? null };
   }
   get shims() {
     return this.#shims;
@@ -387,9 +586,9 @@ class Reach {
   rewrite(servers) {
     this.#given = new Map;
     for (const server of Array.isArray(servers) ? servers : []) {
-      const named = fields2(server);
+      const named = fields3(server);
       const name = named?.name;
-      if (!named || typeof name !== "string" || !OFFERED_SERVERS.has(name))
+      if (!named || typeof name !== "string" || !offered(this.#rules.acts).has(name))
         continue;
       const given = givenFrom(named);
       if (given)
@@ -414,6 +613,7 @@ class Reach {
       child: null,
       init: null,
       pending: new Map,
+      known: new Map,
       own: null,
       queue: [],
       idle: undefined
@@ -431,7 +631,41 @@ class Reach {
     const m = message(text);
     if (!m || isReply(m))
       return;
-    const verdict = judged(m, this.#options.free);
+    if (this.#withdrawn(channel, m))
+      return;
+    this.#judge(channel, m, text);
+  }
+  answered(m) {
+    const waiting = typeof m.id === "string" ? this.#cards.get(m.id) : undefined;
+    if (!waiting) {
+      this.#options.log("dropped an answer to a card that isn't waiting");
+      return;
+    }
+    this.#cards.delete(waiting.id);
+    const answer = chosen(m, waiting.remember);
+    const allowed = answer === "once" || answer === "session";
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, allowed));
+    this.#options.log(decided(answer, waiting.name));
+    const channel = this.#channels.get(waiting.channel);
+    if (!channel)
+      return;
+    if (!allowed) {
+      this.#answer(channel, errorReply(waiting.m.id, answer === "no" ? SAID_NO : NO_ANSWER));
+      return;
+    }
+    if (answer === "session")
+      this.#allowed.add(waiting.name);
+    this.#forward(channel, waiting.m, waiting.text);
+  }
+  get waitingCards() {
+    return this.#cards.size;
+  }
+  #judge(channel, m, text) {
+    if (isRequest(m) && this.#cardOn(channel.id, idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+      return;
+    }
+    const verdict = judged(m, this.#rules, channel.known, this.#allowed);
     if (verdict.kind === "drop")
       return;
     if (verdict.kind === "answer") {
@@ -442,13 +676,76 @@ class Reach {
         this.#answer(channel, JSON.stringify({ jsonrpc: "2.0", id: m.id, result: verdict.result }));
       return;
     }
-    if (verdict.kind === "call" && !this.#options.started()) {
+    const sessionId = this.#options.sessionId();
+    if ((verdict.kind === "call" || verdict.kind === "ask") && sessionId === null) {
       this.#hold(channel, m, text);
+      return;
+    }
+    if (verdict.kind === "ask" && sessionId !== null) {
+      this.#ask(channel, m, text, verdict, sessionId);
       return;
     }
     if (m.method === "initialize")
       channel.init = m.params;
     this.#forward(channel, m, text);
+  }
+  #cardOn(channel, call) {
+    for (const waiting of this.#cards.values())
+      if (waiting.channel === channel && waiting.call === call)
+        return waiting;
+    return;
+  }
+  #withdrawn(channel, m) {
+    if (m.method !== "notifications/cancelled" || isRequest(m))
+      return false;
+    const requestId = m.params?.requestId;
+    const waiting = this.#cardOn(channel.id, idKey(requestId));
+    if (!waiting)
+      return false;
+    this.#drop(waiting, "the sandbox withdrew it");
+    return true;
+  }
+  #ask(channel, m, text, asked, sessionId) {
+    const kind = asked.act ? "act" : "read";
+    if (this.#cards.size >= MAX_CARDS) {
+      this.#options.log(`refused ${asked.name} (${kind}): ${MAX_CARDS} cards already wait`);
+      this.#answer(channel, errorReply(m.id, "Too many of the sandbox's calls are waiting for the person at the Mac."));
+      return;
+    }
+    if (channel.pending.has(idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+      return;
+    }
+    this.#asked += 1;
+    const id = `ds9-ask-${this.#asked}`;
+    const asking = { ...asked, description: channel.known.get(asked.name)?.description ?? "" };
+    const made = card(id, sessionId, this.#options.place(), asking);
+    if (!made) {
+      this.#options.log(`refused ${asked.name} (${kind}), ${text.length} bytes: too long to show`);
+      this.#answer(channel, errorReply(m.id, TOO_LONG));
+      return;
+    }
+    const call = idKey(m.id);
+    this.#cards.set(id, {
+      id,
+      channel: channel.id,
+      call,
+      m,
+      text,
+      name: asked.name,
+      remember: asked.remember,
+      sessionId
+    });
+    const where = asked.target === null ? "" : ", another terminal";
+    this.#options.log(`asking the person about ${asked.name} (${kind}${where}), ${text.length} bytes`);
+    this.#options.toMozaic(made.update);
+    this.#options.toMozaic(made.request);
+  }
+  #drop(waiting, why) {
+    if (!this.#cards.delete(waiting.id))
+      return;
+    this.#options.log(`dropped the card about ${waiting.name}: ${why}`);
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, false));
   }
   closed(id) {
     const channel = this.#channels.get(id);
@@ -456,6 +753,9 @@ class Reach {
       return;
     this.#channels.delete(id);
     this.#stopServer(channel, "its shim closed");
+    for (const waiting of [...this.#cards.values()])
+      if (waiting.channel === id)
+        this.#drop(waiting, "its shim closed");
     this.#held = this.#held.filter((held) => {
       if (held.channel !== id)
         return true;
@@ -468,18 +768,21 @@ class Reach {
       return;
     const held = this.#held;
     this.#held = [];
-    this.#options.log(`the session started; passing ${held.length} held call(s)`);
+    this.#options.log(`the session started; judging ${held.length} held call(s)`);
     for (const call of held) {
       clearTimeout(call.timer);
       const channel = this.#channels.get(call.channel);
       if (channel)
-        this.#forward(channel, call.m, call.text);
+        this.#judge(channel, call.m, call.text);
     }
   }
   stop() {
     for (const held of this.#held)
       clearTimeout(held.timer);
     this.#held = [];
+    for (const waiting of [...this.#cards.values()])
+      this.#drop(waiting, "the sandbox side is gone");
+    this.#allowed.clear();
     for (const channel of this.#channels.values())
       this.#stopServer(channel, "the carrier is done with it");
     this.#channels.clear();
@@ -596,10 +899,20 @@ class Reach {
       return;
     channel.pending.delete(key);
     this.#touch(channel);
-    const text = JSON.stringify(shaped(asked.method, m, this.#options.free));
+    const answer = shaped(asked.method, m, this.#rules);
+    if (asked.method === "tools/list")
+      this.#learn(channel, answer.result);
+    const text = JSON.stringify(answer);
     if (!this.#options.send({ ch: "mcp", id: channel.id, line: text })) {
       this.#options.log(`an answer of ${text.length} bytes is too large for the link`);
       this.#answer(channel, errorReply(m.id, "That answer is too large to send to the sandbox."));
+    }
+  }
+  #learn(channel, result) {
+    for (const [name, info] of toolsIn(result)) {
+      if (channel.known.size >= MAX_KNOWN2 && !channel.known.has(name))
+        break;
+      channel.known.set(name, info);
     }
   }
   #answer(channel, text) {
@@ -649,9 +962,9 @@ var RESTING = new Set(["moving", "unclear"]);
 var MAX_OPTIONS = 64;
 var MAX_ASKS = 1024;
 var cutTurn = (box) => `${box} stopped while Claude was working. Its files and conversation are kept.`;
-var fields3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var fields4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 var child = (parent, name) => {
-  const found = fields3(parent[name]);
+  const found = fields4(parent[name]);
   if (found)
     return found;
   const made = {};
@@ -670,8 +983,8 @@ function waitsFrom(text) {
   return waits.length > 0 && waits.every((wait) => wait >= 0) ? waits : REHOME_WAITS;
 }
 function canResume(initialized) {
-  const caps = fields3(fields3(initialized.result)?.agentCapabilities);
-  if (fields3(caps?.sessionCapabilities)?.resume != null)
+  const caps = fields4(fields4(initialized.result)?.agentCapabilities);
+  if (fields4(caps?.sessionCapabilities)?.resume != null)
     return "resume";
   return caps?.loadSession === true ? "load" : null;
 }
@@ -687,7 +1000,7 @@ class Session {
   #asks = new Set;
   #oldAsks = new Set;
   fromMozaic(m) {
-    const params = fields3(m.params);
+    const params = fields4(m.params);
     if (isReply(m)) {
       this.#asks.delete(idKey(m.id));
       return;
@@ -728,7 +1041,7 @@ class Session {
     if (this.#starts.has(id)) {
       const named = this.#starts.get(id) ?? null;
       this.#starts.delete(id);
-      const result = fields3(m.result);
+      const result = fields4(m.result);
       if (result && typeof result.sessionId === "string")
         this.sessionId = result.sessionId;
       else if (result && named)
@@ -736,7 +1049,7 @@ class Session {
     }
     if (!this.#inits.delete(id))
       return false;
-    const result = fields3(m.result);
+    const result = fields4(m.result);
     if (!result)
       return false;
     child(child(result, "agentCapabilities"), "sessionCapabilities").close = {};
@@ -895,6 +1208,10 @@ function savedState(state, box) {
   const said = saved(state, box)?.state;
   return typeof said === "string" ? said : null;
 }
+function savedNetwork(state, box) {
+  const network = saved(state, box)?.network;
+  return typeof network === "string" ? network : null;
+}
 function listedBox(listing, box) {
   try {
     const listed = JSON.parse(listing);
@@ -942,6 +1259,7 @@ var { values, positionals } = parseArgs({
     "silent-after": { type: "string" },
     "rehome-waits": { type: "string" },
     reads: { type: "string", default: FREE_READS },
+    acts: { type: "string", default: "0" },
     "mcp-idle": { type: "string" },
     "mcp-hold": { type: "string" }
   },
@@ -954,7 +1272,7 @@ var seconds2 = (text, fallback) => {
   return text && value > 0 ? value : fallback;
 };
 if (!box || !values.state || !values.logs || positionals.length === 0 || !(silentAfter > 0)) {
-  process.stderr.write(`usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> -- <adapter argv>
+  process.stderr.write(`usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> --acts <0|1> -- <adapter argv>
 `);
   process.exit(64);
 }
@@ -971,11 +1289,16 @@ var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync2
 var hash = createHash("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
 var link = sandboxLink(hash);
 var ring = new Ring;
+var sideNow = null;
 var reach = new Reach(link, key, {
   free: freeReads(values.reads),
+  acts: values.acts === "1",
+  own: terminal ?? null,
   send: toShim,
+  toMozaic,
   log: (text) => log.write(text),
-  started: () => session.sessionId !== null,
+  sessionId: () => session.sessionId,
+  place: () => ({ box, side: sideNow, network: savedNetwork(state, box) }),
   idleMs: seconds2(values["mcp-idle"], MCP_IDLE),
   holdMs: seconds2(values["mcp-hold"], MCP_HOLD)
 });
@@ -1057,6 +1380,10 @@ function sendAck() {
 }
 function fromMozaic(line) {
   const m = message(line);
+  if (m && isReply(m) && isCardId(m.id)) {
+    reach.answered(m);
+    return;
+  }
   let text = line;
   if (m && forSandbox(m, (given) => reach.rewrite(given)))
     text = JSON.stringify(m);
@@ -1116,6 +1443,10 @@ function accepted(seq) {
 }
 function fromHolderAcp(line) {
   const m = message(line);
+  if (m && namesCard(m)) {
+    log.write(`dropped the sandbox's ${summary(m, line.length)}: that id is the carrier's own`);
+    return;
+  }
   if (m && isReply(m)) {
     const id = idKey(m.id);
     const call = calls.get(id);
@@ -1157,6 +1488,7 @@ function noteHolderLost() {
     return;
   lostHolder = true;
   lostAt = ring.next;
+  reach.stop();
   log.write(`the holder in ${box} is gone`);
   failPrompts(cutTurn(box), "losing the holder");
 }
@@ -1262,6 +1594,7 @@ function park(reason) {
     return;
   lostHolder = true;
   lostAt = ring.next;
+  reach.stop();
   control({ ch: "stop" });
 }
 function unpark() {
@@ -1476,6 +1809,7 @@ async function connect() {
     return;
   if (!side)
     return failed(`can't tell where ${box} is`);
+  sideNow = side;
   const attach = spawn3(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
     env: outside(),
     stdio: ["pipe", "pipe", "pipe"]

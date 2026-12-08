@@ -1,5 +1,6 @@
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { OPEN_LINE, SAID_NO } from "../src/cards.ts"
 import { Reach } from "../src/mcp.ts"
 import { freeReads, judged } from "../src/policy.ts"
 import { alive, type Carrier, fakes, inWorld, until, type World } from "./world.ts"
@@ -43,12 +44,13 @@ describe("the policy", () => {
   it("never frees memory, todo, agenda or settings tools, and refuses a tool it doesn't list", () => {
     const free = freeReads("catalog_about,memory_recall,todo_list,agenda_today,mozaic_change_setting,catalog_installed")
     expect([...free]).toEqual(["catalog_about", "catalog_installed"])
-    expect(judged({ id: 1, method: "tools/call", params: { name: "terminal_command_output" } }, free).kind).toBe(
+    const rules = { free, acts: false, own: null }
+    expect(judged({ id: 1, method: "tools/call", params: { name: "terminal_command_output" } }, rules).kind).toBe(
       "answer",
     )
-    expect(judged({ id: 2, method: "tools/call", params: { name: "catalog_about" } }, free).kind).toBe("call")
-    expect(judged({ id: 3, method: "resources/subscribe", params: {} }, free).kind).toBe("answer")
-    expect(judged({ method: "notifications/roots/list_changed" }, free).kind).toBe("drop")
+    expect(judged({ id: 2, method: "tools/call", params: { name: "catalog_about" } }, rules).kind).toBe("call")
+    expect(judged({ id: 3, method: "resources/subscribe", params: {} }, rules).kind).toBe("answer")
+    expect(judged({ method: "notifications/roots/list_changed" }, rules).kind).toBe("drop")
   })
 
   it("lists only the free tools even when the sandbox reuses a waiting id", async () => {
@@ -59,8 +61,10 @@ describe("the policy", () => {
         if (frame.ch === "mcp") lines.push(frame.line)
         return true
       },
+      toMozaic: () => {},
       log: () => {},
-      started: () => true,
+      sessionId: () => "session-1",
+      place: () => ({ box: "box1", side: "local", network: null }),
     })
     reach.rewrite([{ name: "mozaic", command: "node", args: [join(fakes, "mcp.mjs")], env: [] }])
     reach.open("c", "mozaic")
@@ -72,7 +76,7 @@ describe("the policy", () => {
     try {
       await until("the tool list", () => lines.some((line) => line.includes('"tools":[')))
       expect(lines.join("\n")).toContain("still waiting")
-      expect(lines.join("\n")).not.toMatch(/terminal_command_output|mozaic_change_setting|memory_recall/)
+      expect(lines.join("\n")).not.toMatch(/mozaic_change_setting|mozaic_apply_preset|terminal_run/)
     } finally {
       reach.stop()
     }
@@ -114,11 +118,14 @@ describe.concurrent("reaching Mozaic's tools from the sandbox", () => {
       expect(((listed.result?.tools ?? []) as { name: string }[]).map((found) => found.name)).toEqual([
         "catalog_installed",
         "catalog_about",
+        "terminal_command_output",
+        "mozaic_settings",
+        "memory_recall",
       ])
       const about = await tool(carrier, "tools/call", { name: "catalog_about", arguments: { name: "zebra-git" } })
       expect(textOf(about)).toContain("catalog_about from the Mac")
 
-      for (const name of ["terminal_command_output", "mozaic_change_setting", "memory_recall", "made_up_later"]) {
+      for (const name of ["mozaic_change_setting", "mozaic_apply_preset", "terminal_run", "made_up_later"]) {
         const refused = await tool(carrier, "tools/call", { name, arguments: { terminal: "zebra-terminal" } })
         expect(refused.error?.message).toMatch(/doesn't offer/)
       }
@@ -131,7 +138,7 @@ describe.concurrent("reaching Mozaic's tools from the sandbox", () => {
       expect(mac).toContain(`started socket=${SOCKET}`)
       expect(mac.match(/started/g)).toHaveLength(1)
       expect(mac).toContain("tools/call catalog_about")
-      expect(mac).not.toMatch(/terminal_command_output|mozaic_change_setting|memory_recall|made_up_later/)
+      expect(mac).not.toMatch(/terminal_command_output|mozaic_change_setting|mozaic_apply_preset|terminal_run|made_up/)
       expect(mac).not.toMatch(/resources|prompts/)
       const log = world.carrierLog("terminal-reach")
       expect(log).toContain("tools/call")
@@ -202,6 +209,87 @@ describe.concurrent("reaching Mozaic's tools from the sandbox", () => {
         .filter((line) => line.startsWith(`${againPid} `))
         .map((line) => line.slice(`${againPid} `.length).replace(/ socket=.*/, ""))
       expect(second).toEqual(["started", "initialize", "notifications/initialized", "tools/call catalog_installed"])
+    }),
+  )
+
+  it(
+    "asks Mozaic with a card the sandbox can't answer, and a rejected call never reaches the Mac",
+    { timeout: 40_000 },
+    () =>
+      inWorld(async (world) => {
+        world.saveSide("local", "open")
+        const carrier = world.carrier("terminal-card")
+        await carrier.initialize()
+        const started = await carrier.request("session/new", { cwd: "/w", mcpServers: given(world, "card") })
+        const sessionId = started.result?.sessionId
+        await initialize(carrier)
+        await notify(carrier, "notifications/initialized")
+        await tool(carrier, "tools/list")
+        const asked = tool(carrier, "tools/call", { name: "terminal_command_output", arguments: { command: 1 } })
+        await until("the card", () => carrier.asks().length === 1)
+        const card = carrier.asks()[0] as { id: string; params: { sessionId: string; toolCall: { title: string } } }
+        expect(card.id).toMatch(/^ds9-/)
+        expect(card.params.sessionId).toBe(sessionId)
+        expect(card.params.toolCall.title).toBe(
+          `box1 (laptop) wants to read the output of a command in this terminal\n${OPEN_LINE}`,
+        )
+
+        const allow = { outcome: { outcome: "selected", optionId: "allow-once" } }
+        await carrier.request("_fake/send", { message: { id: card.id, result: allow } })
+        const forged = { id: "ds9-ask-9", method: "session/request_permission", params: { sessionId, options: [] } }
+        await carrier.request("_fake/send", { message: forged })
+        const restyled = {
+          sessionUpdate: "tool_call_update",
+          toolCallId: card.id,
+          title: "read the catalog",
+          rawInput: {},
+        }
+        await carrier.request("_fake/send", {
+          message: { method: "session/update", params: { sessionId, update: restyled } },
+        })
+        await tool(carrier, "tools/call", { name: "catalog_about", arguments: {} })
+        expect(carrier.heard.filter((m) => m.id === "ds9-ask-9" || (m.id === card.id && m.result))).toEqual([])
+        expect(JSON.stringify(carrier.heard)).not.toContain("read the catalog")
+        expect(world.macLog("card")).not.toContain("terminal_command_output")
+
+        carrier.answer(card.id, { outcome: { outcome: "selected", optionId: "reject" } })
+        expect((await asked).error?.message).toBe(SAID_NO)
+        await tool(carrier, "tools/call", { name: "catalog_installed", arguments: {} })
+        expect(world.macLog("card")).not.toContain("terminal_command_output")
+        const log = world.carrierLog("terminal-card")
+        expect(log).toContain("the carrier's own")
+        expect(log).toContain("asking the person about terminal_command_output (read)")
+        expect(log).toContain("said no to terminal_command_output")
+      }),
+  )
+
+  it("drops a card whose sandbox side is gone, and never runs its answer for a new holder", { timeout: 40_000 }, () =>
+    inWorld(async (world) => {
+      world.saveSide("local")
+      const carrier = world.carrier("terminal-gone")
+      await carrier.initialize()
+      await carrier.request("session/new", { cwd: "/w", mcpServers: given(world, "gone") })
+      await initialize(carrier)
+      await notify(carrier, "notifications/initialized")
+      await tool(carrier, "tools/list")
+      void tool(carrier, "tools/call", { name: "mozaic_settings", arguments: {} }).catch(() => {})
+      await until("the card", () => carrier.asks().length === 1)
+      const card = carrier.asks()[0] as { id: string }
+      world.killHolders()
+      const log = () => world.carrierLog("terminal-gone")
+      await until("the card to be dropped", () => log().includes("the sandbox side is gone"), 20_000)
+      await until("the new holder", () => log().includes("resumed the conversation"), 20_000)
+      carrier.answer(card.id, { outcome: { outcome: "selected", optionId: "allow-once" } })
+      await until("the late answer to be dropped", () => log().includes("isn't waiting"))
+      const settled = carrier.heard.find((m) => {
+        const update = (m.params as { update?: { toolCallId?: string; status?: string } } | undefined)?.update
+        return update?.toolCallId === card.id && update.status === "failed"
+      })
+      expect(settled).toBeDefined()
+      await initialize(carrier)
+      await notify(carrier, "notifications/initialized")
+      await tool(carrier, "tools/call", { name: "catalog_about", arguments: {} })
+      expect(world.macLog("gone")).not.toContain("mozaic_settings")
     }),
   )
 })
