@@ -1,0 +1,1 @@
+Re-ensuring covers a stream whose phase is Ended (a fallback that failed, or an agent restart), using the terminal's folder.
