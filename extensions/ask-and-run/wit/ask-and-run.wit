@@ -105,7 +105,7 @@ interface folds {
 
 interface reacts {
   use mozaic:terminal/facts@0.6.0.{block-started};
-  use mozaic:agent/facts@0.13.0.{turn-started};
+  use mozaic:agent/facts@0.14.0.{turn-started};
 }
 
 interface queries {
@@ -127,5 +127,5 @@ world uses {
 }
 
 world optional {
-  import mozaic:agent/facts@0.13.0;
+  import mozaic:agent/facts@0.14.0;
 }

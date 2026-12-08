@@ -28,6 +28,13 @@ pub fn provider_for(
     offers.get(&wanted(open, chosen, setting))
 }
 
+pub fn session_cwd(provider: &Provider, terminal: &str) -> String {
+    provider
+        .folder
+        .clone()
+        .unwrap_or_else(|| terminal.to_owned())
+}
+
 impl Offers {
     pub fn get(&self, id: &str) -> Option<Provider> {
         let id = if id.is_empty() {
@@ -132,6 +139,8 @@ mod tests {
             sign_in: None,
             start_mode: None,
             fallback: false,
+            folder: None,
+            place: None,
         }
     }
 
@@ -258,6 +267,17 @@ mod tests {
         assert_eq!(offers.unlogged(), None);
         offers.offer(offered("codex"), None);
         assert_eq!(offers.unlogged().as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn a_provider_that_names_a_folder_works_there_and_any_other_in_the_terminals() {
+        let mut remote = offered("remote");
+        remote.folder = Some("/sandbox/repo".to_owned());
+        assert_eq!(session_cwd(&remote, "/Users/a/repo"), "/sandbox/repo");
+        assert_eq!(
+            session_cwd(&offered("claude"), "/Users/a/repo"),
+            "/Users/a/repo"
+        );
     }
 
     #[test]

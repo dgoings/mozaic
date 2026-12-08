@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use mozaic_agent::{
-    AutomaticPicked, ChooseProvider, ChooseProviderReply, CurrentSession, Prompt, PromptReply,
-    Prompted, Provider, ProviderReady, ResumeWanted, ResumeWantedReply, SessionEnded,
-    SessionStarted, StreamProvider, TurnFinished, TurnStarted,
+    AutomaticPicked, ChooseProvider, ChooseProviderReply, CurrentSession, Items, Prompt,
+    PromptReply, Prompted, Provider, ProviderReady, ResumeWanted, ResumeWantedReply, RetryStart,
+    RetryStartReply, SessionEnded, SessionFailed, SessionStarted, StreamProvider, TurnFinished,
+    TurnStarted,
 };
 use mozaic_test::{Line, Player, Rig, Spawned, Transcript};
 use serde_json::json;
@@ -13,6 +14,7 @@ const FIRST: &str = "terminal:a";
 const SECOND: &str = "terminal:b";
 const CLAUDE: &str = "claude-agent-acp";
 const FIXTURE_B: &str = "fixture-b";
+const REMOTE: &str = "remote";
 
 fn transcript(name: &str) -> Transcript {
     Transcript::load(
@@ -42,6 +44,8 @@ fn started() -> Rig {
                 sign_in: None,
                 start_mode: None,
                 fallback: false,
+                folder: None,
+                place: None,
             },
         },
     );
@@ -178,6 +182,7 @@ fn logged_session(rig: &Rig, stream: &str, provider: &str) {
             modes: vec!["default".into()],
             steering: true,
             options: Vec::new(),
+            place: None,
         },
     );
 }
@@ -218,4 +223,81 @@ fn a_restart_resumes_each_terminal_with_the_provider_that_started_it() {
     resume(&rig, SECOND, FIXTURE_B);
     assert_eq!(rig.query(FIRST, &StreamProvider {}), "claude");
     assert_eq!(rig.query(SECOND, &StreamProvider {}), FIXTURE_B);
+}
+
+fn remote() -> ProviderReady {
+    ProviderReady {
+        provider: Provider {
+            provider: REMOTE.into(),
+            name: "Remote".into(),
+            program: REMOTE.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            agent_version: "1.0.0".into(),
+            adapter_version: None,
+            adapter: None,
+            meta: None,
+            sign_in: None,
+            start_mode: None,
+            fallback: false,
+            folder: Some("/sandbox/work".into()),
+            place: Some("sandbox ds9-x, cloud".into()),
+        },
+    }
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_provider_that_runs_elsewhere_works_in_its_folder_and_says_where_it_runs() {
+    let rig = started();
+    rig.log(PROVIDERS, &remote());
+    choose(&rig, FIRST, REMOTE);
+    prompt(&rig, FIRST);
+    let spawned = rig.spawned();
+    assert_eq!(spawned.cwd, "/work");
+    assert!(
+        spawned
+            .env
+            .contains(&("MOZAIC_STREAM".to_owned(), FIRST.to_owned()))
+    );
+    let mut player = spawned.play(transcript("read-file"));
+    rig.wait_for::<TurnFinished>(FIRST, |_| true);
+    player.finished().unwrap();
+    assert_eq!(
+        player.sent("session/new")[0]["params"]["cwd"],
+        "/sandbox/work"
+    );
+    let session = rig.query(FIRST, &CurrentSession {}).expect("a session");
+    assert_eq!(session.place.as_deref(), Some("sandbox ds9-x, cloud"));
+    let logged = rig.facts::<ProviderReady>(PROVIDERS);
+    assert!(logged.iter().all(|ready| ready.provider.env.is_empty()));
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_provider_that_couldnt_start_says_so_and_retry_starts_it_again() {
+    let rig = started();
+    choose(&rig, FIRST, FIXTURE_B);
+    prompt(&rig, FIRST);
+    let failing = rig.spawned();
+    assert_eq!(failing.program, FIXTURE_B);
+    failing.exit(Some(1));
+    let failed = rig.wait_for::<SessionFailed>(FIRST, |_| true);
+    assert_eq!(failed.name.as_deref(), Some("Fixture B"));
+    let items = rig.query(FIRST, &Items { count: 10 });
+    let line = serde_json::to_value(items.last().expect("a line")).unwrap();
+    assert_eq!(
+        line["title"],
+        format!("Fixture B couldn't start: {}", failed.reason)
+    );
+    assert_eq!(line["buttons"][0]["label"], "Retry");
+    let reply = rig.request(FIRST, &RetryStart {});
+    assert_eq!(reply, RetryStartReply::Ok { value: () });
+    let _again = answered(&rig, FIRST, FIXTURE_B);
+    assert_eq!(session_provider(&rig, FIRST), FIXTURE_B);
+    assert!(rig.query(FIRST, &Items { count: 10 }).iter().all(|item| {
+        !serde_json::to_value(item).unwrap()["title"]
+            .as_str()
+            .is_some_and(|title| title.contains("couldn't start"))
+    }));
 }

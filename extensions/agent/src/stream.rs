@@ -19,6 +19,7 @@ use mozaic_ui::{
     StepTuning, Steps, StreamDivider, StreamEntry, StreamItem, Streaming, Tone,
 };
 use mozaic_wit_json::U64;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const SIGN: &str = "@";
@@ -36,6 +37,7 @@ const TOLD_ABOUT: &str = "told the agent why it stopped and what didn't finish";
 const CARRY_ON_NOW: &str = "carry-on-now";
 const CANCEL_CARRY_ON: &str = "cancel-carry-on";
 const START_FRESH: &str = "start-fresh";
+const RETRY_START: &str = "retry-start";
 
 pub type Changed = HashMap<String, QuestionAnswer>;
 
@@ -827,6 +829,40 @@ fn restart_banner(mark: &Mark, failure: &Failure) -> Block {
         output: Some(output.clone()),
         primary: Some(turn_action("Continue", CARRY_ON_NOW, mark.turn)),
         actions: vec![turn_action("Start fresh", START_FRESH, mark.turn)],
+    })
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StartFailure {
+    pub name: String,
+    pub reason: String,
+    pub at: u64,
+}
+
+pub fn start_failed(failure: &StartFailure) -> StreamItem {
+    StreamItem::Entry(StreamEntry {
+        id: format!("start-failed-{}", failure.at),
+        started_at: U64(failure.at),
+        duration_ms: None,
+        folder: None,
+        title: format!("{} couldn't start: {}", failure.name, failure.reason),
+        styled_title: None,
+        sign: Some(MOZAIC_SIGN.to_owned()),
+        about: Vec::new(),
+        tone: Tone::Bad,
+        chip: "failed".to_owned(),
+        note: None,
+        body: Vec::new(),
+        buttons: vec![Entry {
+            label: "Retry".to_owned(),
+            description: None,
+            current: false,
+            does: Does::Request(sent(RETRY_START, &json!({}))),
+        }],
+        menu: Vec::new(),
+        opens: Opening::AsLeft,
+        stop: None,
+        counts_to: None,
     })
 }
 

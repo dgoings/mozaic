@@ -114,6 +114,8 @@ export const Provider = Schema.Struct({
   signIn: OptionalField(WitString),
   startMode: OptionalField(WitString),
   fallback: WitBool,
+  folder: OptionalField(WitString),
+  place: OptionalField(WitString),
 })
 export type Provider = typeof Provider.Type
 
@@ -140,6 +142,7 @@ export const Session = Schema.Struct({
   options: Schema.Array(ConfigOption),
   usage: OptionalField(Usage),
   ended: OptionalField(WitString),
+  place: OptionalField(WitString),
 })
 export type Session = typeof Session.Type
 
@@ -367,6 +370,7 @@ export const SessionStarted = Schema.Struct({
   modes: Schema.Array(WitString),
   steering: WitBool,
   options: Schema.Array(ConfigOption),
+  place: OptionalField(WitString),
 })
 export type SessionStarted = typeof SessionStarted.Type
 
@@ -384,6 +388,7 @@ export const SessionFailed = Schema.Struct({
   provider: WitString,
   fallback: WitBool,
   reason: WitString,
+  name: OptionalField(WitString),
 })
 export type SessionFailed = typeof SessionFailed.Type
 
@@ -841,6 +846,12 @@ export type StartFresh = typeof StartFresh.Type
 export const StartFreshReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
 export type StartFreshReply = typeof StartFreshReply.Type
 
+export const RetryStart = Schema.Struct({})
+export type RetryStart = typeof RetryStart.Type
+
+export const RetryStartReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type RetryStartReply = typeof RetryStartReply.Type
+
 export const ToolText = Schema.Struct({
   text: ContentRef,
   part: ToolPart,
@@ -1204,6 +1215,7 @@ export const requests = {
   "mozaic:agent/carry-on-now": { payload: CarryOnNow, reply: CarryOnNowReply },
   "mozaic:agent/cancel-carry-on": { payload: CancelCarryOn, reply: CancelCarryOnReply },
   "mozaic:agent/start-fresh": { payload: StartFresh, reply: StartFreshReply },
+  "mozaic:agent/retry-start": { payload: RetryStart, reply: RetryStartReply },
   "mozaic:agent/tool-text": { payload: ToolText, reply: ToolTextReply },
   "mozaic:agent/subagent-text": { payload: SubagentText, reply: SubagentTextReply },
   "mozaic:agent/answer-ask": { payload: AnswerAsk, reply: AnswerAskReply },

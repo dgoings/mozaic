@@ -174,6 +174,8 @@ fn ready(
             sign_in: Some(SIGN_IN.into()),
             start_mode,
             fallback,
+            folder: None,
+            place: None,
         },
     }
 }

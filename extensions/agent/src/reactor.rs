@@ -18,9 +18,10 @@ use crate::mozaic_agent::{
     PromptReply, Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply,
     ProviderChosen, ProviderReady, ProviderStatuses, ProviderWanted, Providers, Question,
     QuestionAnswer, Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply,
-    SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SetOption, SetOptionReply, Settings,
-    StartFresh, StartFreshReply, SubagentPart, SubagentText, SubagentTextReply, TellClaude,
-    TellClaudeReply, ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
+    RetryStart, RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply,
+    SetOption, SetOptionReply, Settings, StartFresh, StartFreshReply, SubagentPart, SubagentText,
+    SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText, ToolTextReply,
+    WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
@@ -716,6 +717,15 @@ impl Agent {
         Ok(())
     }
 
+    fn retrying(&mut self, stream: &str) -> Result<(), String> {
+        if self.existing(stream).is_err() {
+            let cwd = self.cwd_of(stream)?;
+            self.ensure(stream, &cwd);
+            return Ok(());
+        }
+        self.retry(stream)
+    }
+
     fn carrying_on(&mut self, stream: &str, turn: u32) -> Result<(), String> {
         let now = U64(crate::account::now());
         mozaic_reactor::query(stream, &CarryingOn { now })?
@@ -1282,6 +1292,11 @@ impl Reactor for Agent {
 
     fn start_fresh(&mut self, event: Event<StartFresh>) -> Result<Answer<StartFreshReply>, String> {
         let reply = self.starting_fresh(&event.stream, event.payload.turn, &event.id);
+        Ok(Answer::Now(WitResult::from(reply)))
+    }
+
+    fn retry_start(&mut self, event: Event<RetryStart>) -> Result<Answer<RetryStartReply>, String> {
+        let reply = self.retrying(&event.stream);
         Ok(Answer::Now(WitResult::from(reply)))
     }
 

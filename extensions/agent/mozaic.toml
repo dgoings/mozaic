@@ -25,6 +25,7 @@ not-tools = [
   "providers",
   "queued-prompts",
   "resume-wanted",
+  "retry-start",
   "run-steps",
   "running",
   "said-at",
