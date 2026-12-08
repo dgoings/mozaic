@@ -1,0 +1,1 @@
+layout_problem reads only the keys it knows, so `split = "set-split"` passes. The arrangement query is checked with same_encoding against ui.wit's arrangement, and that passes once both WITs change together. Confirmed by the canvas Rig test, six daemon workspace tests, and a scripts/window run. No daemon change was needed.
