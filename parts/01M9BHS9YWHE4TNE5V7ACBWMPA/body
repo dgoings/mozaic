@@ -1,0 +1,1 @@
+Install runs at most once per version: a .installed marker in <cache>/adapters/2.13.0 is written only after npm succeeds and the entry exists, so a killed or partial install is never taken as installed. npm runs under a 300 s limit and is killed (process group) after it; the probe has a 30 s limit.
