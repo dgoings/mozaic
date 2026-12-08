@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run test","load":"3.08 3.18 3.25","result":"passed","seconds":10.13,"title":"full vitest suite","where":"laptop"}}
