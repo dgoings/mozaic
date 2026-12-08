@@ -1,0 +1,3 @@
+Facts `session-live {strm, provider, cwd, panel, workspace}` and `session-down {strm, how, reason}` on `mozaic:agent`, recorded by `run` at lifecycle edges only. Fold query `sessions() -> list<session-row>` (stream, panel, workspace, provider id and name, place, state, since, reason), at most 200 rows. A `sessions-printed` request and `[[shell-command]] name = "sessions"` printing text, or JSON with `--json`. `restarted()` reads live rows from `sessions` as well as the workspace terminals.
+
+Tests first: fold tests (live, then down; 200-row bound; newest first); a unit test of the printed text and JSON. Checks: `cargo test -p agent-extension`, `scripts/build-wasm`.

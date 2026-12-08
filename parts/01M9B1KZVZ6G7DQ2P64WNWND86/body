@@ -1,0 +1,10 @@
+One stack of stacked pull requests on the fork (X-2), in this order: A1, A2, A3, A4, A5, A6a, A6b, A7, A8.
+
+- A1 and A2 come first because the DS9 feature's extension story (S3) needs both. A2 is the only `mozaic:agent` bump; it repins `extensions/claude`, `extensions/ask-and-run`, `extensions/devtools` and `fixtures/extensions/provider`, so it touches `Cargo.lock` only if a crate version moves.
+- A3 changes `wit/ui.wit`, the generated types in `app/src/generated` and the witgen goldens. The window feature changes `wit/ui.wit` too (W1, W5). Whichever lands later rebases on the other and regenerates the types and goldens (`cargo run -q -p mozaic-witgen -- wit/ui.wit --rs /tmp/witgen-out --ts app/src/generated`, `UPDATE_GOLDEN=1 cargo test -p mozaic-witgen`, `UPDATE_GOLDEN=1 cargo test -p mozaicd --test daemon the_app_has_the_generated_types_for_each_protocol`).
+- A4 adds a workspace member (`extensions/codex`), so it touches `Cargo.toml` and `Cargo.lock`.
+- A5 needs A4 (Codex's keyed id) and touches the `mozaic` CLI.
+- A6a and A6b add the listing and stop; the components feature's Control (C7) needs A6b.
+- A7 and A8 add the limits; the components feature's Deckard preset (C8) uses A8's "Light on memory".
+
+Every heavy command goes through `scripts/heavy`, in a `/tmp/mozaic-wt-*` worktree, never in the checkout Mozaic runs from.

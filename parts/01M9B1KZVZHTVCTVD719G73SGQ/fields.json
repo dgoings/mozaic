@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaicd/src/bin/mozaic/main.rs:57","extensions/claude/src/reactor.rs:128","extensions/claude/src/reactor.rs:319","extensions/agent/wit/agent.wit:411"],"needs":["Codex is a provider you can pick, and agent is tested against a fake Codex"],"title":"Use an Anthropic or OpenAI API key kept in the Keychain"}}

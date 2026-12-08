@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/mozaic.toml:282","extensions/agent/src/reactor.rs:482"],"needs":["Idle sessions stop on their own and resume when you type"],"title":"Cap live sessions, stop idle ones under memory pressure, and turn it all on with Light on memory"}}
