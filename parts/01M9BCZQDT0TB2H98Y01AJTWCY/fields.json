@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run typecheck; bun run check; scripts/renderer-purity","load":"12.76","result":"passed","seconds":1,"title":"typecheck, biome, renderer-purity","where":"laptop"}}
