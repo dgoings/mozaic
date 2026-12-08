@@ -1,0 +1,1 @@
+The card stays drawn in Mozaic until its turn ends (the agent doesn't watch permission cancellation); its answer is dropped as not waiting.
