@@ -1,0 +1,1 @@
+CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 strips the key from Bash tool results, ACP stream and transcript
