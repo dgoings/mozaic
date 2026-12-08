@@ -1,0 +1,1 @@
+FolderWatch needs the folder to exist, so a board showing 'No Workbook' won't notice workbook setup until it's reopened.
