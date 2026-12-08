@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/reactor.rs"],"decided-by":"reviewer","title":"A restarted session forgot a command it was watching, so an idle stop could fire while it ran"}}
