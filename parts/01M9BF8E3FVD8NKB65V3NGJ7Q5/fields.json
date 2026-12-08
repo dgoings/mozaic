@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"alternatives":[{"option":"Snap like a drag","rejected-because":"A press near a snap size would not move"}],"chosen":"No, one whole cell per press","code":["app/src/renderer/SplitDividers.tsx"],"decided-by":"implementer","status":"decided","title":"Do arrow keys snap"}}
