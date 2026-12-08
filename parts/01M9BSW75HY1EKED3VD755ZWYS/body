@@ -1,0 +1,1 @@
+A self-referencing workflow queues behind its own run, each attempt counts as a start, and the 7th in a minute pauses it. A Rig test shows it.
