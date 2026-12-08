@@ -3524,3 +3524,76 @@ fn resuming_only_cut_off_sessions_at_start_leaves_the_rest_stopped_until_you_typ
     );
     assert!(cut_off.facts::<SessionStopped>(STREAM).is_empty());
 }
+
+const ONE_LIVE_SESSION: &str = "[extensions.\"mozaic:agent\"]\nlive-sessions = 1\n";
+const OTHER: &str = "terminal:b";
+
+fn signal_titled(rig: &Rig, title: &str) -> mozaic_attention::Signal {
+    until_within(Duration::from_secs(10), title, || {
+        rig.query(ATTENTION, &Signals {})
+            .into_iter()
+            .find(|signal| signal.title == title)
+    })
+}
+
+#[test]
+#[ignore = "loads the built agent and attention extensions, which the real tier builds"]
+fn at_the_cap_a_new_session_stops_the_one_idle_longest_and_typing_in_it_again_stops_the_other() {
+    let rig = with_attention(ONE_LIVE_SESSION);
+    prompt(&rig, "What does hello.txt say?");
+    let mut first = play(&rig, closed(transcript("read-file")));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    let session_id = rig.query(STREAM, &CurrentSession {}).unwrap().session_id;
+    prompt_on(&rig, OTHER, "What does hello.txt say?");
+    let stopped = rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    assert_eq!(stopped.reason, "too many live sessions");
+    first.finished().unwrap();
+    assert!(first.process().killed());
+    let told = signal_titled(
+        &rig,
+        "Stopped Claude in terminal, the session idle longest, to keep to your 1 live sessions. It picks up again when you type.",
+    );
+    assert_eq!(
+        (told.severity, told.panel.as_deref()),
+        (Severity::Info, Some(STREAM))
+    );
+    let mut second = play(&rig, closed(transcript("read-file")));
+    rig.wait_for::<TurnFinished>(OTHER, |_| true);
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let mut third = play(&rig, carrying_on(resumed(setup()), "p1"));
+    let gave_way = rig.wait_for::<SessionStopped>(OTHER, |_| true);
+    assert_eq!(gave_way.reason, "too many live sessions");
+    second.finished().unwrap();
+    assert!(second.process().killed());
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    third.finished().unwrap();
+    assert_eq!(
+        third.sent("session/resume")[0]["params"]["sessionId"],
+        session_id
+    );
+    assert_eq!(prompts_sent(&third), ["And now?"]);
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    assert!(rig.facts::<SessionEnded>(OTHER).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built agent and attention extensions, which the real tier builds"]
+fn at_the_cap_a_working_session_is_never_stopped_and_the_new_one_starts_anyway_saying_so() {
+    let rig = with_attention(ONE_LIVE_SESSION);
+    prompt(&rig, "What does hello.txt say?");
+    let recorded = transcript("read-file");
+    let prompted = client_id(&recorded, "session/prompt");
+    let asked = recorded
+        .position(|line| matches!(line, Line::Client(message) if message["id"] == prompted))
+        .expect("the recording prompts");
+    let mut working = play(&rig, recorded.through(asked + 1));
+    working.finished().unwrap();
+    prompt_on(&rig, OTHER, "What does hello.txt say?");
+    let mut other = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(OTHER, |_| true);
+    other.finished().unwrap();
+    let over = signal_titled(&rig, "2 sessions are working, over your 1");
+    assert_eq!(over.severity, Severity::Warn);
+    assert!(rig.facts::<SessionStopped>(STREAM).is_empty());
+    assert!(!working.process().killed());
+}

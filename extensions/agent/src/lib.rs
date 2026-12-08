@@ -18,6 +18,8 @@ mod cost;
 mod excerpt;
 #[cfg(feature = "folds")]
 mod folds;
+#[cfg(all(feature = "reactor", target_arch = "wasm32"))]
+mod guard;
 #[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
 mod limits;
 #[cfg(feature = "folds")]
@@ -26,6 +28,8 @@ mod marks;
 mod memory;
 #[cfg(feature = "folds")]
 mod opened;
+#[cfg(any(test, all(feature = "reactor", target_arch = "wasm32")))]
+mod pressure;
 #[cfg(feature = "folds")]
 mod progress;
 #[cfg(any(

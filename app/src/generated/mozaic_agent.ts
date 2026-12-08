@@ -733,6 +733,9 @@ export type OpenedNotice = typeof OpenedNotice.Type
 export const ResumeAtStart = Schema.Literals(["all", "cutOff"])
 export type ResumeAtStart = typeof ResumeAtStart.Type
 
+export const MemoryPressure = Schema.Literals(["off", "warning", "critical"])
+export type MemoryPressure = typeof MemoryPressure.Type
+
 export const Settings = Schema.Struct({
   provider: WitString,
   whenShellMoves: WhenShellMoves,
@@ -753,6 +756,8 @@ export const Settings = Schema.Struct({
   carryOnAfter: Seconds,
   stopIdleAfter: Seconds,
   resumeAtStart: ResumeAtStart,
+  liveSessions: U32,
+  stopUnderPressure: MemoryPressure,
 })
 export type Settings = typeof Settings.Type
 

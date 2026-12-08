@@ -53,7 +53,7 @@ use crate::reactor::{
 };
 use crate::restart::cut_off_reason;
 use crate::sessions::short_reason;
-use crate::stopping::{Activity, idle_reason, idle_stop_ms, stops_when_idle};
+use crate::stopping::{Activity, PRESSED_AFTER_MS, idle_reason, idle_stop_ms, stops_when_idle};
 use crate::turn::{
     Change, Ended, Field, Murmur, Output, Pending, Run, accepted, allowing, approval,
     asked_questions, changes, closes, config_options, context_note, explain, finished, given,
@@ -83,6 +83,7 @@ const PARENT_ENDED: &str = "its parent's turn ended first";
 const LAUNCHED: &str = ":reply";
 const CLOSE_MS: u32 = 2_000;
 const REPLAY_BATCH: u32 = 200;
+const MEMORY_LOW: &str = "memory is low";
 
 type Acp<T> = Result<T, agent_client_protocol::Error>;
 
@@ -94,12 +95,19 @@ pub fn start(
     before: Option<oneshot::Receiver<()>>,
     account: Account,
 ) {
-    shared.borrow_mut().phase = Phase::Starting;
+    let (press, pressed) = mpsc::unbounded();
+    {
+        let mut shared = shared.borrow_mut();
+        shared.phase = Phase::Starting;
+        shared.press = Some(press);
+        shared.heard = Some(Instant::now());
+    }
     mozaic_reactor::spawn(run(
         stream.to_owned(),
         provider,
         shared,
         commands,
+        pressed,
         before,
         account,
     ));
@@ -284,6 +292,7 @@ async fn run(
     provider: Provider,
     shared: Rc<RefCell<Shared>>,
     mut commands: UnboundedReceiver<Command>,
+    pressed: UnboundedReceiver<()>,
     before: Option<oneshot::Receiver<()>>,
     account: Account,
 ) {
@@ -347,6 +356,7 @@ async fn run(
         flush_at: None,
         idle_at: None,
         stop_at: None,
+        pressed,
         loading: false,
         watched: false,
         closes: false,
@@ -869,8 +879,16 @@ enum Next {
     Progress,
     Idle,
     StopIdle,
+    Pressed(Option<()>),
     CarryOn,
     Exited,
+}
+
+fn heard(next: &Next) -> bool {
+    matches!(
+        next,
+        Next::Command(_) | Next::Message(_) | Next::Update(_) | Next::Withdrawn(_) | Next::CarryOn
+    )
 }
 
 struct Session {
@@ -893,6 +911,7 @@ struct Session {
     flush_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     idle_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     stop_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
+    pressed: UnboundedReceiver<()>,
     loading: bool,
     watched: bool,
     closes: bool,
@@ -1158,6 +1177,16 @@ impl Session {
         true
     }
 
+    async fn stop_pressed(&mut self, session: &ActiveSession<'_, Agent>) -> bool {
+        let quiet = self.shared.borrow().quiet_ms(Instant::now());
+        if !self.stoppable() || quiet < PRESSED_AFTER_MS {
+            return false;
+        }
+        self.shared.borrow_mut().stopping = Some(MEMORY_LOW.to_owned());
+        self.close(session).await;
+        true
+    }
+
     fn busy(&self) -> bool {
         self.current.is_some()
             || self.held.is_some()
@@ -1233,7 +1262,12 @@ impl Session {
             {
                 self.start_turn(session, queued)?;
             }
-            self.shared.borrow_mut().busy = self.busy();
+            let idle = self.stoppable();
+            {
+                let mut shared = self.shared.borrow_mut();
+                shared.busy = self.busy();
+                shared.idle = idle;
+            }
             self.arm_stop();
             let next = {
                 let update = session.read_update().fuse();
@@ -1246,6 +1280,7 @@ impl Session {
                 let carry = waiting(&mut self.carry_at).fuse();
                 let exited = self.process.exited().fuse();
                 let mut withdrawn = self.withdrawn.next();
+                let mut pressed = self.pressed.next();
                 pin_mut!(update, timer, progress, idle, stop, carry, exited);
                 select_biased! {
                     command = command => Next::Command(command),
@@ -1256,12 +1291,16 @@ impl Session {
                     () = progress => Next::Progress,
                     () = idle => Next::Idle,
                     () = carry => Next::CarryOn,
+                    pressed = pressed => Next::Pressed(pressed),
                     () = stop => Next::StopIdle,
                     _ = exited => Next::Exited,
                 }
             };
-            if !matches!(next, Next::StopIdle) {
+            if !matches!(next, Next::StopIdle | Next::Pressed(_)) {
                 self.stop_at = None;
+            }
+            if heard(&next) {
+                self.shared.borrow_mut().heard = Some(Instant::now());
             }
             match next {
                 Next::StopIdle => {
@@ -1270,6 +1309,12 @@ impl Session {
                         return Ok(());
                     }
                 }
+                Next::Pressed(Some(())) => {
+                    if self.stop_pressed(session).await {
+                        return Ok(());
+                    }
+                }
+                Next::Pressed(None) => {}
                 Next::Flush => self.flush(),
                 Next::Progress => self.report_progress(),
                 Next::Idle => self.go_idle(),
