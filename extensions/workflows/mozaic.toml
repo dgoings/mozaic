@@ -1,0 +1,28 @@
+not-tools = ["remove", "restore", "import", "panel", "version", "open-runs"]
+
+[[tool]]
+function = "workflows"
+stream = "mozaic:workflows"
+
+[[tool]]
+function = "runs"
+stream = "mozaic:workflows"
+
+[[tool]]
+function = "save"
+stream = "mozaic:workflows"
+
+[[tool]]
+function = "switch"
+stream = "mozaic:workflows"
+
+[[tool]]
+function = "run-now"
+stream = "mozaic:workflows"
+
+[[section]]
+id = "workflows"
+title = "Workflows"
+icon = "bolt"
+query = "panel"
+rail = "left"
