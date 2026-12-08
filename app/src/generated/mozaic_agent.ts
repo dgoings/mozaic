@@ -602,6 +602,16 @@ export const CommandFinished = Schema.Struct({
 })
 export type CommandFinished = typeof CommandFinished.Type
 
+export const ProviderChosen = Schema.Struct({
+  provider: WitString,
+})
+export type ProviderChosen = typeof ProviderChosen.Type
+
+export const DefaultProvider = Schema.Struct({
+  provider: WitString,
+})
+export type DefaultProvider = typeof DefaultProvider.Type
+
 export const SubagentBegan = Schema.Struct({
   parent: WitString,
   sessionId: WitString,
@@ -874,6 +884,14 @@ export type ChangeAnswer = typeof ChangeAnswer.Type
 export const ChangeAnswerReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
 export type ChangeAnswerReply = typeof ChangeAnswerReply.Type
 
+export const ChooseProvider = Schema.Struct({
+  provider: WitString,
+})
+export type ChooseProvider = typeof ChooseProvider.Type
+
+export const ChooseProviderReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type ChooseProviderReply = typeof ChooseProviderReply.Type
+
 export const SetOption = Schema.Struct({
   id: WitString,
   value: ConfigSet,
@@ -928,6 +946,18 @@ export type ProviderStatuses = typeof ProviderStatuses.Type
 
 export const ProviderStatusesReply = Schema.Array(ProviderStatus)
 export type ProviderStatusesReply = typeof ProviderStatusesReply.Type
+
+export const StreamProvider = Schema.Struct({})
+export type StreamProvider = typeof StreamProvider.Type
+
+export const StreamProviderReply = WitString
+export type StreamProviderReply = typeof StreamProviderReply.Type
+
+export const ChosenProvider = Schema.Struct({})
+export type ChosenProvider = typeof ChosenProvider.Type
+
+export const ChosenProviderReply = WitString
+export type ChosenProviderReply = typeof ChosenProviderReply.Type
 
 export const CurrentSession = Schema.Struct({})
 export type CurrentSession = typeof CurrentSession.Type
@@ -1130,6 +1160,8 @@ export const facts = {
   "mozaic:agent/opened-seen": OpenedSeen,
   "mozaic:agent/command-started": CommandStarted,
   "mozaic:agent/command-finished": CommandFinished,
+  "mozaic:agent/provider-chosen": ProviderChosen,
+  "mozaic:agent/default-provider": DefaultProvider,
   "mozaic:agent/subagent-began": SubagentBegan,
   "mozaic:agent/limit-read": LimitRead,
   "mozaic:agent/limit-reset": LimitReset,
@@ -1165,6 +1197,7 @@ export const requests = {
   "mozaic:agent/answer-ask": { payload: AnswerAsk, reply: AnswerAskReply },
   "mozaic:agent/answer-question": { payload: AnswerQuestion, reply: AnswerQuestionReply },
   "mozaic:agent/change-answer": { payload: ChangeAnswer, reply: ChangeAnswerReply },
+  "mozaic:agent/choose-provider": { payload: ChooseProvider, reply: ChooseProviderReply },
   "mozaic:agent/set-option": { payload: SetOption, reply: SetOptionReply },
   "mozaic:agent/recent-prompts": { payload: RecentPrompts, reply: RecentPromptsReply },
   "mozaic:agent/session-options": { payload: SessionOptions, reply: SessionOptionsReply },
@@ -1176,6 +1209,8 @@ export const queries = {
   "mozaic:agent/current-provider": { args: CurrentProvider, reply: CurrentProviderReply },
   "mozaic:agent/providers": { args: Providers, reply: ProvidersReply },
   "mozaic:agent/provider-statuses": { args: ProviderStatuses, reply: ProviderStatusesReply },
+  "mozaic:agent/stream-provider": { args: StreamProvider, reply: StreamProviderReply },
+  "mozaic:agent/chosen-provider": { args: ChosenProvider, reply: ChosenProviderReply },
   "mozaic:agent/current-session": { args: CurrentSession, reply: CurrentSessionReply },
   "mozaic:agent/last-turns": { args: LastTurns, reply: LastTurnsReply },
   "mozaic:agent/items": { args: Items, reply: ItemsReply },

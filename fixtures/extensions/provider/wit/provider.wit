@@ -1,4 +1,4 @@
-/// A test extension that plays an agent provider, so the daemon's tests can offer one and make its first session fail.
+/// A test extension that plays an agent provider, so the daemon's tests can offer one and make its first session fail. It also offers `fixture-b`, but only to a terminal whose `stream-provider` is `fixture-b`, as a provider other than Claude does.
 package fixture:provider@0.1.0;
 
 interface facts {
@@ -30,5 +30,5 @@ interface logs {
 }
 
 interface reacts {
-  use mozaic:agent/facts@0.13.0.{session-failed};
+  use mozaic:agent/facts@0.13.0.{provider-wanted, session-failed};
 }

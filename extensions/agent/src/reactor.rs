@@ -9,17 +9,18 @@ use crate::mozaic_agent::{
     AskAboutCommandReply, AskAboutReply, AskedQuestion, Attach, AttachReply, AttachedExcerpt,
     AttachedExcerpts, Attachment, AttachmentsSent, Cancel, CancelCarryOn, CancelCarryOnReply,
     CancelReply, CarryOnCancelled, CarryOnDismissed, CarryOnNow, CarryOnNowReply, CarryingOn,
-    ChangeAnswer, ChangeAnswerReply, ClaudeTarget, ClaudeTargetReply, Claudes, ClaudesReply,
-    ClearOpened, ClearOpenedReply, CommandFinished, CommandMenu, CommandMenuReply, CommandStarted,
-    CommandsRunning, ConfigSet, CopyAsContext, CopyAsContextReply, CurrentProvider, CurrentSession,
-    Detach, DetachReply, Excerpt, ExcerptAttached, ExcerptDetached, LatestSaid, LinkTerminal,
+    ChangeAnswer, ChangeAnswerReply, ChooseProvider, ChooseProviderReply, ChosenProvider,
+    ClaudeTarget, ClaudeTargetReply, Claudes, ClaudesReply, ClearOpened, ClearOpenedReply,
+    CommandFinished, CommandMenu, CommandMenuReply, CommandStarted, CommandsRunning, ConfigSet,
+    CopyAsContext, CopyAsContextReply, CurrentProvider, CurrentSession, DefaultProvider, Detach,
+    DetachReply, Excerpt, ExcerptAttached, ExcerptDetached, LatestSaid, LinkTerminal,
     LinkTerminalReply, NoteOpened, NoteOpenedReply, OpenedSeen, PanelOpened, Prompt, PromptReply,
-    Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply, ProviderReady,
-    ProviderStatuses, ProviderWanted, Providers, Question, QuestionAnswer, Reactor, RecentPrompts,
-    RecentPromptsReply, ResumeWanted, ResumeWantedReply, SaidAt, SessionEnded, SessionOptions,
-    SessionOptionsReply, SetOption, SetOptionReply, Settings, StartFresh, StartFreshReply,
-    SubagentPart, SubagentText, SubagentTextReply, TellClaude, TellClaudeReply, ToolLines,
-    ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
+    Prompted, Prompts, Provider, ProviderChoices, ProviderChoicesReply, ProviderChosen,
+    ProviderReady, ProviderStatuses, ProviderWanted, Providers, Question, QuestionAnswer, Reactor,
+    RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply, SaidAt, SessionEnded,
+    SessionOptions, SessionOptionsReply, SetOption, SetOptionReply, Settings, StartFresh,
+    StartFreshReply, SubagentPart, SubagentText, SubagentTextReply, TellClaude, TellClaudeReply,
+    ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
@@ -33,16 +34,17 @@ use mozaic_workspace::{LinkPanel, Links, Workspace, Workspaces};
 use serde_json::json;
 
 use crate::account::Account;
+use crate::choosing::{self, Offers};
 use crate::claudes::{Holding, Standing, printed};
 use crate::excerpt::excerpt_label;
 use crate::questions::turn_of;
 use crate::restart::STARTED;
 use crate::session;
 use crate::turn::{
-    Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, chosen, claimed,
-    copied, folder_name, holding, looking_at, offered_options, pointed_at, prompted,
-    provider_choices, renews, replied, reply_source, reply_text, selected, subagent_said, told,
-    tool_text, unavailable,
+    Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, claimed, copied,
+    folder_name, holding, looking_at, offered_options, pointed_at, prompted, provider_choices,
+    renews, replied, reply_source, reply_text, selected, subagent_said, told, tool_text,
+    unavailable,
 };
 
 pub const PROVIDERS: &str = crate::mozaic_agent::PACKAGE;
@@ -162,6 +164,8 @@ struct Stream {
     commands: UnboundedSender<Command>,
     waiting: Option<UnboundedReceiver<Command>>,
     shared: Rc<RefCell<Shared>>,
+    wants: String,
+    on: Option<Provider>,
 }
 
 impl Stream {
@@ -174,6 +178,13 @@ impl Stream {
             .unbounded_send(command)
             .map_err(|_| ENDED.to_owned())
     }
+}
+
+enum Switch {
+    Idle,
+    Busy,
+    Starting,
+    Failed,
 }
 
 struct Watched {
@@ -202,7 +213,9 @@ fn unseen(watched: &Watched, caused_by: &str) {
 
 #[derive(Default)]
 pub struct Agent {
-    provider: Option<Provider>,
+    offers: Offers,
+    seeded: bool,
+    defaults: HashMap<String, String>,
     streams: HashMap<String, Stream>,
     retiring: HashMap<String, oneshot::Receiver<()>>,
     last_asked: Option<String>,
@@ -259,7 +272,7 @@ impl Agent {
             Pointed::Reply(seq) => {
                 let said = mozaic_reactor::query(&selection.panel, &SaidAt { seq: U64(seq) })?
                     .ok_or_else(|| NO_REPLY.to_owned())?;
-                let source = reply_source(&self.name("the agent"), &said.prompt);
+                let source = reply_source(&self.name(&selection.panel, "the agent"), &said.prompt);
                 Ok((Some(source), reply_text(&said.texts)))
             }
         }
@@ -295,24 +308,69 @@ impl Agent {
         }
     }
 
-    fn provider(&mut self) -> Option<Provider> {
-        let wanted = chosen_provider();
-        let other = self
-            .provider
-            .as_ref()
-            .is_some_and(|provider| !wanted.is_empty() && provider.provider != wanted);
-        if self.provider.is_none() || other {
-            let current = mozaic_reactor::query(PROVIDERS, &CurrentProvider {})
-                .ok()
-                .flatten();
-            let offered = mozaic_reactor::query(PROVIDERS, &Providers {}).unwrap_or_default();
-            self.provider = chosen(&wanted, current, offered);
+    fn seed(&mut self) {
+        if self.seeded {
+            return;
         }
-        self.provider.clone()
+        self.seeded = true;
+        let current = mozaic_reactor::query(PROVIDERS, &CurrentProvider {})
+            .ok()
+            .flatten()
+            .map(|provider| provider.provider);
+        self.offers.seed(
+            mozaic_reactor::query(PROVIDERS, &Providers {}).unwrap_or_default(),
+            current,
+        );
     }
 
-    fn name(&mut self, otherwise: &str) -> String {
-        if let Some(provider) = self.provider() {
+    fn choices(&mut self, stream: &str) -> (Option<String>, String) {
+        self.seed();
+        let open = (!self.retiring.contains_key(stream))
+            .then(|| {
+                mozaic_reactor::query(stream, &CurrentSession {})
+                    .ok()
+                    .flatten()
+            })
+            .flatten()
+            .filter(|session| session.ended.is_none())
+            .map(|session| session.provider);
+        let chosen = mozaic_reactor::query(stream, &ChosenProvider {}).unwrap_or_default();
+        (open, chosen)
+    }
+
+    fn wants(&mut self, stream: &str) -> String {
+        let (open, chosen) = self.choices(stream);
+        choosing::wanted(open.as_deref(), &chosen, &chosen_provider())
+    }
+
+    fn provider_for(&mut self, stream: &str) -> Option<Provider> {
+        let (open, chosen) = self.choices(stream);
+        choosing::provider_for(open.as_deref(), &chosen, &chosen_provider(), &self.offers)
+    }
+
+    fn want(&mut self, stream: &str) {
+        let setting = chosen_provider();
+        if self.defaults.get(stream) != Some(&setting) {
+            let default = DefaultProvider {
+                provider: setting.clone(),
+            };
+            match mozaic_reactor::emit(stream, &default, None) {
+                Ok(()) => {
+                    self.defaults.insert(stream.to_owned(), setting);
+                }
+                Err(reason) => eprintln!("couldn't log the default provider: {reason}"),
+            }
+        }
+        let wanted = ProviderWanted {
+            strm: stream.to_owned(),
+        };
+        if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &wanted, None) {
+            eprintln!("couldn't ask for a provider: {reason}");
+        }
+    }
+
+    fn name(&mut self, stream: &str, otherwise: &str) -> String {
+        if let Some(provider) = self.provider_for(stream) {
             return provider.name;
         }
         mozaic_reactor::query(PROVIDERS, &ProviderStatuses {})
@@ -323,18 +381,125 @@ impl Agent {
     }
 
     fn unavailable(&mut self, stream: &str) -> Option<String> {
-        if self.provider().is_some() {
+        let wants = self.wants(stream);
+        if self.offers.get(&wants).is_some() {
             return None;
         }
         let statuses = mozaic_reactor::query(PROVIDERS, &ProviderStatuses {}).unwrap_or_default();
-        let problem = unavailable(&chosen_provider(), &statuses)?;
-        let wanted = ProviderWanted {
-            strm: stream.to_owned(),
+        let never = !wants.is_empty()
+            && !statuses.iter().any(|status| status.provider == wants)
+            && self
+                .streams
+                .get(stream)
+                .is_some_and(|entry| entry.waiting.is_some() && entry.wants == wants);
+        let problem = if never {
+            format!(
+                "{} isn't available, so this conversation can't continue",
+                self.offers.name(&wants)
+            )
+        } else {
+            unavailable(&wants, &statuses)?
         };
-        if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &wanted, None) {
-            eprintln!("couldn't ask for a provider again: {reason}");
-        }
+        self.want(stream);
         Some(problem)
+    }
+
+    fn start(&mut self, stream: &str, provider: Provider, before: Option<oneshot::Receiver<()>>) {
+        let account = self.account();
+        let Some(entry) = self.streams.get_mut(stream) else {
+            return;
+        };
+        let Some(commands) = entry.waiting.take() else {
+            return;
+        };
+        entry.on = Some(provider.clone());
+        session::start(
+            stream,
+            provider,
+            Rc::clone(&entry.shared),
+            commands,
+            before,
+            account,
+        );
+    }
+
+    fn switching(&self, stream: &str, wants: &str) -> Option<(String, Switch)> {
+        let entry = self.streams.get(stream).filter(|entry| entry.alive())?;
+        let on = entry.on.as_ref()?;
+        if !self.offers.switches(&on.provider, wants) {
+            return None;
+        }
+        let shared = entry.shared.borrow();
+        let switch = match shared.phase {
+            Phase::Failed { .. } => Switch::Failed,
+            Phase::Starting => Switch::Starting,
+            _ if shared.running => Switch::Busy,
+            _ => Switch::Idle,
+        };
+        Some((on.name.clone(), switch))
+    }
+
+    fn choosing(&mut self, stream: &str, provider: String, caused_by: &str) -> Result<(), String> {
+        let wants = choosing::wanted(None, &provider, &chosen_provider());
+        self.seed();
+        let switching = self.switching(stream, &wants);
+        match &switching {
+            Some((name, Switch::Busy)) => return Err(format!("Stop {name}'s turn first")),
+            Some((name, Switch::Starting)) => {
+                return Err(format!("Wait for {name} to start first"));
+            }
+            _ => {}
+        }
+        mozaic_reactor::emit(stream, &ProviderChosen { provider }, Some(caused_by))?;
+        if let Some((_, Switch::Idle)) = switching {
+            let name = self.offers.name(&wants);
+            self.end(stream, format!("switched to {name}"));
+            return Ok(());
+        }
+        self.retarget(stream, wants);
+        Ok(())
+    }
+
+    fn retarget(&mut self, stream: &str, wants: String) {
+        let Some(entry) = self.streams.get_mut(stream).filter(|entry| {
+            entry.waiting.is_some() || matches!(entry.shared.borrow().phase, Phase::Failed { .. })
+        }) else {
+            return;
+        };
+        entry.wants.clone_from(&wants);
+        let waiting = entry.waiting.is_some();
+        self.want(stream);
+        let Some(ready) = self.offers.get(&wants) else {
+            return;
+        };
+        if waiting {
+            let before = self.retiring.remove(stream);
+            self.start(stream, ready, before);
+        } else {
+            self.revive(stream, ready);
+        }
+    }
+
+    fn revive(&mut self, stream: &str, provider: Provider) {
+        let account = self.account();
+        let Some(entry) = self.streams.get_mut(stream) else {
+            return;
+        };
+        let failed = std::mem::take(&mut entry.shared.borrow_mut().phase);
+        match failed {
+            Phase::Failed { commands } => {
+                entry.on = Some(provider.clone());
+                session::start(
+                    stream,
+                    provider,
+                    Rc::clone(&entry.shared),
+                    commands,
+                    None,
+                    account,
+                );
+            }
+            other => entry.shared.borrow_mut().phase = other,
+        }
     }
 
     fn prompting(
@@ -419,7 +584,7 @@ impl Agent {
             None => Err(format!(
                 "{} isn't ready for {} yet",
                 terminal_name(stream),
-                self.name(UNNAMED)
+                self.name(stream, UNNAMED)
             )),
         }
     }
@@ -481,42 +646,28 @@ impl Agent {
 
     fn ensure_after(&mut self, stream: &str, cwd: &str, restart: Option<String>) -> &Stream {
         if !self.streams.get(stream).is_some_and(Stream::alive) {
+            let wants = self.wants(stream);
             let (commands, receiver) = mpsc::unbounded();
             let shared = Rc::new(RefCell::new(Shared {
                 cwd: cwd.to_owned(),
                 restart,
                 ..Shared::default()
             }));
-            let wanted = ProviderWanted {
-                strm: stream.to_owned(),
-            };
-            if let Err(reason) = mozaic_reactor::emit(PROVIDERS, &wanted, None) {
-                eprintln!("couldn't ask for a provider: {reason}");
-            }
-            let waiting = match self.provider() {
-                Some(provider) => {
-                    let before = self.retiring.remove(stream);
-                    let account = self.account();
-                    session::start(
-                        stream,
-                        provider,
-                        Rc::clone(&shared),
-                        receiver,
-                        before,
-                        account,
-                    );
-                    None
-                }
-                None => Some(receiver),
-            };
             self.streams.insert(
                 stream.to_owned(),
                 Stream {
                     commands,
-                    waiting,
+                    waiting: Some(receiver),
                     shared,
+                    wants: wants.clone(),
+                    on: None,
                 },
             );
+            self.want(stream);
+            if let Some(provider) = self.offers.get(&wants) {
+                let before = self.retiring.remove(stream);
+                self.start(stream, provider, before);
+            }
         }
         &self.streams[stream]
     }
@@ -538,25 +689,14 @@ impl Agent {
     }
 
     fn retry(&mut self, stream: &str) -> Result<(), String> {
-        let provider = self
-            .provider()
-            .ok_or_else(|| format!("{} isn't available", self.name(UNNAMED)))?;
-        let account = self.account();
-        let entry = self.streams.get(stream).ok_or_else(|| ENDED.to_owned())?;
-        let failed = std::mem::take(&mut entry.shared.borrow_mut().phase);
-        match failed {
-            Phase::Failed { commands } => {
-                session::start(
-                    stream,
-                    provider,
-                    Rc::clone(&entry.shared),
-                    commands,
-                    None,
-                    account,
-                );
-            }
-            other => entry.shared.borrow_mut().phase = other,
+        let provider = match self.provider_for(stream) {
+            Some(provider) => provider,
+            None => return Err(format!("{} isn't available", self.name(stream, UNNAMED))),
+        };
+        if !self.streams.contains_key(stream) {
+            return Err(ENDED.to_owned());
         }
+        self.revive(stream, provider);
         Ok(())
     }
 
@@ -600,7 +740,7 @@ impl Agent {
             format!(
                 "{} isn't ready for {} yet",
                 terminal_name(&terminal),
-                self.name(UNNAMED)
+                self.name(&terminal, UNNAMED)
             )
         })?;
         Ok((terminal, cwd))
@@ -627,7 +767,7 @@ impl Agent {
             excerpts,
         )?;
         let folder = folder_name(&cwd, &home());
-        let name = self.name("The agent");
+        let name = self.name(&terminal, "The agent");
         if !running || decision == Prompted::Started {
             return Ok(Answer::Now(WitResult::Ok {
                 value: told(Prompted::Started, &folder, &name),
@@ -775,43 +915,32 @@ fn attached(
 }
 
 impl Reactor for Agent {
+    fn provider_wanted(&mut self, event: Event<ProviderWanted>) -> Result<(), String> {
+        let strm = event.payload.strm;
+        let wanted = match self.streams.get(&strm) {
+            Some(entry) => entry.wants.clone(),
+            None => self.wants(&strm),
+        };
+        self.offers.asked(event.id, wanted);
+        Ok(())
+    }
+
     fn provider_ready(&mut self, event: Event<ProviderReady>) -> Result<(), String> {
         let provider = event.payload.provider;
-        let wanted = chosen_provider();
-        if !wanted.is_empty() && provider.provider != wanted {
-            return Ok(());
-        }
-        self.provider = Some(provider.clone());
-        let account = self.account();
-        for (stream, entry) in &mut self.streams {
-            if let Some(commands) = entry.waiting.take() {
-                let before = self.retiring.remove(stream);
-                session::start(
-                    stream,
-                    provider.clone(),
-                    Rc::clone(&entry.shared),
-                    commands,
-                    before,
-                    account.clone(),
-                );
-                continue;
-            }
-            if !provider.fallback {
-                continue;
-            }
-            let failed = std::mem::take(&mut entry.shared.borrow_mut().phase);
-            match failed {
-                Phase::Failed { commands } => {
-                    session::start(
-                        stream,
-                        provider.clone(),
-                        Rc::clone(&entry.shared),
-                        commands,
-                        None,
-                        account.clone(),
-                    );
-                }
-                other => entry.shared.borrow_mut().phase = other,
+        self.seed();
+        self.offers
+            .offer(provider.clone(), event.caused_by.as_deref());
+        let ready: Vec<(String, Provider)> = self
+            .streams
+            .iter()
+            .filter_map(|(stream, entry)| Some((stream.clone(), self.offers.get(&entry.wants)?)))
+            .collect();
+        for (stream, ready) in ready {
+            if self.streams[&stream].waiting.is_some() {
+                let before = self.retiring.remove(&stream);
+                self.start(&stream, ready, before);
+            } else if provider.fallback && ready.provider == provider.provider {
+                self.revive(&stream, ready);
             }
         }
         Ok(())
@@ -948,6 +1077,7 @@ impl Reactor for Agent {
     ) -> Result<(), String> {
         self.unwatch(&event.stream, &event.id);
         self.end(&event.stream, CLOSED.to_owned());
+        self.defaults.remove(&event.stream);
         Ok(())
     }
 
@@ -1028,7 +1158,11 @@ impl Reactor for Agent {
             payload: serde_json::json!({ "command": event.payload.id }).to_string(),
         };
         let entry = Entry {
-            label: format!("Ask {}: {}", self.name(UNNAMED), quick_question()),
+            label: format!(
+                "Ask {}: {}",
+                self.name(&event.stream, UNNAMED),
+                quick_question()
+            ),
             description: None,
             current: false,
             does: Does::Request(ask),
@@ -1267,6 +1401,20 @@ impl Reactor for Agent {
             }
         });
         Ok(Answer::Later(SET_WITHIN))
+    }
+
+    fn choose_provider(
+        &mut self,
+        event: Event<ChooseProvider>,
+    ) -> Result<Answer<ChooseProviderReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let chosen = self.choosing(&stream, payload.provider, &id);
+        Ok(Answer::Now(WitResult::from(chosen)))
     }
 
     fn set_option(&mut self, event: Event<SetOption>) -> Result<Answer<SetOptionReply>, String> {
