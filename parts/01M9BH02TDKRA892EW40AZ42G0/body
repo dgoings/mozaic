@@ -1,0 +1,1 @@
+`suggestion-made { suggestion, by }` repeated every field of the `waiting` record, which `mozaic lint` flags (held-records). `waiting` gained `at` (when it was suggested), which the fold fills from the fact's own time.
