@@ -1,0 +1,1 @@
+Codex file credential store writes auth.json (0600) holding the API key; ephemeral avoids it
