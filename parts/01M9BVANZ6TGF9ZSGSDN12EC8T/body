@@ -1,0 +1,1 @@
+Starts whose source is Workflows (a step's run-now) are treated as triggered, so a triggered workflow cannot start a manual one that sends terminal or file requests.
