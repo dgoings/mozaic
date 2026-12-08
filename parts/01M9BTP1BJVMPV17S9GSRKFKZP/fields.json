@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/stopping.rs:47"],"kind":"risk","title":"A stop still kills untracked background work"}}

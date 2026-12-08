@@ -1,0 +1,1 @@
+ACP reports no lifecycle for a Claude run_in_background Bash or similar, so a cap, pressure or idle stop of an idle session kills it with the agent's process group. Subagents are tracked and keep a session from stopping. No cheap detection found.
