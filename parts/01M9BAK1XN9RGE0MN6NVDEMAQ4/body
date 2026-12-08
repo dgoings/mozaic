@@ -1,0 +1,1 @@
+show --json data is the task with comments [{id, author, body, createdAt, editedAt?}]; move needs exactly one of --before/--after and its anchor must share the status and priority bucket (CategoryValidation). Read only from ~/source/wb/workbook; no workbook command was run.
