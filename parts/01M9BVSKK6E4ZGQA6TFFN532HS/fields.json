@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/workflows/src/guard.rs","extensions/workflows/src/clean.rs","extensions/workflows/src/run.rs","extensions/workflows/src/reactor.rs"],"decided-by":"reviewer","title":"An unattended workflow could keep an agent turning forever, and a trigger's data could choose where a file append writes"}}
