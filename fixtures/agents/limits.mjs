@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 
 const SESSION = "limits-1"
@@ -6,6 +7,9 @@ const WEEK = 4 * 86400
 const now = () => Math.floor(Date.now() / 1000)
 
 const account = { used: 0.3, resets: now() + 2 * 3600, week: now() + WEEK, reached: false }
+const conversation = { resumed: false }
+
+if (process.env.LIMITS_CHILD) spawn("/bin/sleep", ["600"], { stdio: "ignore" })
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
 const update = (change) => send({ method: "session/update", params: { sessionId: SESSION, update: change } })
@@ -70,15 +74,24 @@ const prompted = (id, text) => {
   say(
     usage
       ? `Your 5-hour limit now reads ${Math.round(account.used * 100)}% used.`
-      : "I'm the scripted limits agent. Try `usage 92` for a reading at 92%, or `limit 2m` for a limit that resets in two minutes.",
+      : conversation.resumed
+        ? "I'm the scripted limits agent, carrying on the conversation I resumed."
+        : "I'm the scripted limits agent. Try `usage 92` for a reading at 92%, or `limit 2m` for a limit that resets in two minutes.",
   )
   send({ id, result: { stopReason: "end_turn" } })
 }
 
 const answer = ({ id, method, params }) => {
   if (method === "initialize")
-    return send({ id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } })
+    return send({
+      id,
+      result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } }, authMethods: [] },
+    })
   if (method === "session/new") return send({ id, result: { sessionId: SESSION } })
+  if (method === "session/resume" && params?.sessionId === SESSION) {
+    conversation.resumed = true
+    return send({ id, result: {} })
+  }
   if (method === "session/prompt") {
     const text = (params?.prompt ?? []).map((part) => part.text ?? "").join("\n")
     return prompted(id, text.trim())

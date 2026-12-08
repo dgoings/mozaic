@@ -266,6 +266,13 @@ export const SessionRow = Schema.Struct({
 })
 export type SessionRow = typeof SessionRow.Type
 
+export const MemoryReading = Schema.Struct({
+  strm: WitString,
+  rssKb: U64,
+  localOnly: WitBool,
+})
+export type MemoryReading = typeof MemoryReading.Type
+
 export const MidWork = Schema.Struct({
   tool: OptionalField(WitString),
   subagents: U32,
@@ -423,6 +430,11 @@ export const SessionEnded = Schema.Struct({
   reason: WitString,
 })
 export type SessionEnded = typeof SessionEnded.Type
+
+export const SessionStopped = Schema.Struct({
+  reason: WitString,
+})
+export type SessionStopped = typeof SessionStopped.Type
 
 export const SessionLive = Schema.Struct({
   strm: WitString,
@@ -1010,6 +1022,24 @@ export type SessionsPrinted = typeof SessionsPrinted.Type
 export const SessionsPrintedReply = Schema.Union([Schema.TaggedStruct("ok", { value: Printed }), Schema.TaggedStruct("err", { value: WitString })])
 export type SessionsPrintedReply = typeof SessionsPrintedReply.Type
 
+export const StopSession = Schema.Struct({})
+export type StopSession = typeof StopSession.Type
+
+export const StopSessionReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type StopSessionReply = typeof StopSessionReply.Type
+
+export const EndSession = Schema.Struct({})
+export type EndSession = typeof EndSession.Type
+
+export const EndSessionReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type EndSessionReply = typeof EndSessionReply.Type
+
+export const SessionMemory = Schema.Struct({})
+export type SessionMemory = typeof SessionMemory.Type
+
+export const SessionMemoryReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Array(MemoryReading) }), Schema.TaggedStruct("err", { value: WitString })])
+export type SessionMemoryReply = typeof SessionMemoryReply.Type
+
 export const CurrentProvider = Schema.Struct({})
 export type CurrentProvider = typeof CurrentProvider.Type
 
@@ -1051,6 +1081,12 @@ export type CurrentSession = typeof CurrentSession.Type
 
 export const CurrentSessionReply = Schema.NullOr(Session)
 export type CurrentSessionReply = typeof CurrentSessionReply.Type
+
+export const StoppedSession = Schema.Struct({})
+export type StoppedSession = typeof StoppedSession.Type
+
+export const StoppedSessionReply = Schema.NullOr(WitString)
+export type StoppedSessionReply = typeof StoppedSessionReply.Type
 
 export const LastTurns = Schema.Struct({
   count: U32,
@@ -1220,6 +1256,7 @@ export const facts = {
   "mozaic:agent/usage-changed": UsageChanged,
   "mozaic:agent/session-failed": SessionFailed,
   "mozaic:agent/session-ended": SessionEnded,
+  "mozaic:agent/session-stopped": SessionStopped,
   "mozaic:agent/session-live": SessionLive,
   "mozaic:agent/session-down": SessionDown,
   "mozaic:agent/mode-changed": ModeChanged,
@@ -1303,6 +1340,9 @@ export const requests = {
   "mozaic:agent/provider-picks": { payload: ProviderPicks, reply: ProviderPicksReply },
   "mozaic:agent/claudes": { payload: Claudes, reply: ClaudesReply },
   "mozaic:agent/sessions-printed": { payload: SessionsPrinted, reply: SessionsPrintedReply },
+  "mozaic:agent/stop-session": { payload: StopSession, reply: StopSessionReply },
+  "mozaic:agent/end-session": { payload: EndSession, reply: EndSessionReply },
+  "mozaic:agent/session-memory": { payload: SessionMemory, reply: SessionMemoryReply },
 } as const
 
 export const queries = {
@@ -1313,6 +1353,7 @@ export const queries = {
   "mozaic:agent/chosen-provider": { args: ChosenProvider, reply: ChosenProviderReply },
   "mozaic:agent/automatic-provider": { args: AutomaticProvider, reply: AutomaticProviderReply },
   "mozaic:agent/current-session": { args: CurrentSession, reply: CurrentSessionReply },
+  "mozaic:agent/stopped-session": { args: StoppedSession, reply: StoppedSessionReply },
   "mozaic:agent/last-turns": { args: LastTurns, reply: LastTurnsReply },
   "mozaic:agent/items": { args: Items, reply: ItemsReply },
   "mozaic:agent/run-steps": { args: RunSteps, reply: RunStepsReply },
