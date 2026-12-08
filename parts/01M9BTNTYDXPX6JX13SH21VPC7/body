@@ -1,0 +1,1 @@
+The spawned guard can't reach the reactor's &mut self. Deciding inside the session task also means the idle check runs in the same step as the stop, after any queued command, so a prompt can't slip in between.
