@@ -4,7 +4,15 @@ export const MAX_LINE = 8 * 1024 * 1024
 type Numbered = { n?: number; seq?: number }
 
 export type CarrierHello = { v: 2; ch: "hello"; role: "carrier"; key: string; gen: string; from: number }
-export type HolderHello = { v: 2; ch: "hello"; role?: undefined; gen: string; got: number; first: number }
+export type HolderHello = {
+  v: 2
+  ch: "hello"
+  role?: undefined
+  holder: string
+  gen: string
+  got: number
+  first: number
+}
 
 export type Frame =
   | CarrierHello
@@ -38,7 +46,7 @@ const shapes: Record<string, Fields> = {
 }
 
 const carrierHello: Fields = { key: "string", gen: "string", from: "number" }
-const holderHello: Fields = { gen: "string", got: "number", first: "number" }
+const holderHello: Fields = { holder: "string", gen: "string", got: "number", first: "number" }
 
 const fits = (value: unknown, kind: Fields[string]): boolean => {
   if (kind === "string") return typeof value === "string"

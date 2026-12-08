@@ -1,0 +1,193 @@
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createInterface } from "node:readline"
+import { fileURLToPath } from "node:url"
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url))
+const fakes = join(repo, "fixtures", "ds9")
+const carrierBundle = join(repo, "packages", "ds9-carrier", "bundle", "carrier.mjs")
+export const BOX = "box1"
+
+export type Reply = {
+  result?: Record<string, unknown> & { _meta?: Record<string, unknown> }
+  error?: { message: string }
+}
+
+const keyOf = (terminal: string): string => createHash("sha256").update(terminal).digest("hex").slice(0, 16)
+export const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+export async function until(what: string, test: () => boolean, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!test()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await sleep(50)
+  }
+}
+
+export const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export class World {
+  readonly root = mkdtempSync(join(tmpdir(), "mozaic-ds9-"))
+  readonly sandboxes = join(this.root, "sandboxes")
+  readonly state = join(this.root, "state")
+  readonly logs = join(this.root, "logs")
+  readonly home = join(this.sandboxes, BOX, "local", "home")
+  readonly carriers: Carrier[] = []
+
+  constructor() {
+    mkdirSync(join(this.home, "workspace"), { recursive: true })
+    mkdirSync(join(this.state, "boxes"), { recursive: true })
+    mkdirSync(join(this.root, "bin"))
+    for (const fake of ["sbx", "ds9"]) {
+      const wrapper = join(this.root, "bin", fake)
+      writeFileSync(
+        wrapper,
+        `#!/bin/sh\nexport MOZAIC_DS9_FAKE_ROOT='${this.sandboxes}'\nexec node '${join(fakes, `${fake}.mjs`)}' "$@"\n`,
+      )
+      chmodSync(wrapper, 0o755)
+    }
+  }
+
+  saveSide(side: string): void {
+    writeFileSync(join(this.state, "boxes", `${BOX}.json`), JSON.stringify({ side, state: "running" }))
+  }
+
+  order(what: "drop" | "hang" | "stop"): void {
+    writeFileSync(join(this.sandboxes, BOX, "control"), what)
+  }
+
+  breakStart(): void {
+    writeFileSync(join(this.sandboxes, BOX, "local", "broken"), "")
+  }
+
+  mendStart(): void {
+    rmSync(join(this.sandboxes, BOX, "local", "broken"), { force: true })
+  }
+
+  carrier(terminal: string, more: string[] = [], adapter: string[] = []): Carrier {
+    const args = [
+      carrierBundle,
+      ...["--box", BOX, "--state", this.state, "--logs", this.logs],
+      ...["--sbx", join(this.root, "bin", "sbx"), "--ds9", join(this.root, "bin", "ds9"), "--idle", "1"],
+      ...more,
+      "--",
+      "node",
+      join(fakes, "adapter.mjs"),
+      ...adapter,
+    ]
+    const carrier = new Carrier(spawn("node", args, { env: { ...process.env, MOZAIC_TERMINAL: terminal } }))
+    this.carriers.push(carrier)
+    return carrier
+  }
+
+  socket(terminal: string): string {
+    return join(this.home, ".mozaic", "ds9", "sessions", `${keyOf(terminal)}.sock`)
+  }
+
+  carrierLog(terminal: string): string {
+    return readFileSync(join(this.logs, `${keyOf(terminal)}.log`), "utf8")
+  }
+
+  holderLog(terminal: string): string {
+    return readFileSync(join(this.home, ".mozaic", "ds9", "logs", `${keyOf(terminal)}.log`), "utf8")
+  }
+
+  holders(): number[] {
+    const file = join(this.sandboxes, BOX, "local", "detached")
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
+  }
+
+  killHolders(): void {
+    for (const pid of this.holders())
+      try {
+        process.kill(-pid, "SIGKILL")
+      } catch {}
+  }
+
+  pids(): number[] {
+    const file = join(this.sandboxes, BOX, "local", "pids")
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
+  }
+
+  async end(): Promise<void> {
+    for (const carrier of this.carriers) carrier.child.kill("SIGKILL")
+    const pids = this.pids()
+    for (const pid of pids)
+      for (const target of [-pid, pid])
+        try {
+          process.kill(target, "SIGKILL")
+        } catch {}
+    await until("every fake process to end", () => pids.every((pid) => !alive(pid)))
+    await until("every carrier to end", () =>
+      this.carriers.every((carrier) => carrier.child.exitCode !== null || carrier.child.signalCode !== null),
+    )
+    rmSync(this.root, { recursive: true, force: true })
+  }
+}
+
+export class Carrier {
+  readonly child: ChildProcessWithoutNullStreams
+  readonly chunks: string[] = []
+  readonly exited: Promise<number | null>
+  stderr = ""
+  readonly #waiting = new Map<number, (reply: Reply) => void>()
+  #next = 1
+
+  constructor(child: ChildProcessWithoutNullStreams) {
+    this.child = child
+    this.exited = new Promise((done) => child.on("exit", (code) => done(code)))
+    child.stderr.on("data", (chunk: Buffer) => {
+      this.stderr += chunk.toString("utf8")
+    })
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      const message = JSON.parse(line)
+      if (message.method === "session/update") {
+        const text = message.params?.update?.content?.text
+        if (typeof text === "string") this.chunks.push(text)
+        return
+      }
+      this.#waiting.get(message.id)?.(message)
+      this.#waiting.delete(message.id)
+    })
+  }
+
+  request(method: string, params: Record<string, unknown> = {}): Promise<Reply> {
+    const id = this.#next++
+    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`)
+    return new Promise((done) => this.#waiting.set(id, done))
+  }
+
+  notify(method: string, params: Record<string, unknown> = {}): void {
+    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`)
+  }
+
+  initialize(): Promise<Reply> {
+    return this.request("initialize", { protocolVersion: 1, clientCapabilities: {} })
+  }
+
+  async pid(): Promise<number> {
+    return Number((await this.initialize()).result?._meta?.pid)
+  }
+}
+
+export const expectedChunks = (count: number): string[] =>
+  Array.from({ length: count }, (_, at) => `chunk ${at} of the zebra reply`)
+
+export async function inWorld(test: (world: World) => Promise<void>): Promise<void> {
+  const world = new World()
+  try {
+    await test(world)
+  } finally {
+    await world.end()
+  }
+}
