@@ -1,0 +1,1 @@
+The carrier would then drop the new holder's frames as repeats. S1b's rehome should add a holder instance id to the holder's hello, or reset received when the holder is new.
