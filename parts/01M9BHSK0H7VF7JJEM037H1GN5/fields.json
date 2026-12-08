@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p codex-extension -- --include-ignored","load":"3.64","result":"passed","seconds":2.5,"title":"codex extension tests","where":"laptop"}}
