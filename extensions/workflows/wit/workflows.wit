@@ -1,0 +1,221 @@
+/// Workflows you save and run by hand: up to 5 steps that send any installed extension's request by name or raise a signal in your Inbox, each run recorded. Every saved version is kept, so nothing you wrote is lost.
+package mozaic:workflows@0.1.0;
+
+interface types {
+  enum weekday {
+    monday,
+    tuesday,
+    wednesday,
+    thursday,
+    friday,
+    saturday,
+    sunday,
+  }
+
+  /// At `time` (HH:MM, this computer's local time) on each of `days`; no days means every day.
+  record daily-rule {
+    time: string,
+    days: list<weekday>,
+  }
+
+  /// When a schedule trigger starts a workflow: at a time of day, or every so many minutes.
+  variant schedule-trigger {
+    daily(daily-rule),
+    every(u32),
+  }
+
+  enum op {
+    equals,
+    not-equals,
+    contains,
+    starts-with,
+  }
+
+  /// A test of one field of a fact, found by `path` (`exitCode` or `exit-code`, and `a.b` inside a record): `op` compared with `value`.
+  record condition {
+    path: string,
+    op: op,
+    value: string,
+  }
+
+  /// Starts a workflow when a fact of `type` is recorded and every one of `conditions` holds.
+  record fact-trigger {
+    %type: string,
+    conditions: list<condition>,
+  }
+
+  /// What starts a workflow. Only `manual`, started with Run now, can be saved for now.
+  variant trigger {
+    manual,
+    schedule(schedule-trigger),
+    fact(fact-trigger),
+  }
+
+  enum severity {
+    bad,
+    warn,
+    info,
+    ok,
+  }
+
+  /// Prompts an agent in a terminal kept for the workflow. Not available yet.
+  record prompt-step {
+    text: string,
+    folder: string,
+    provider: option<string>,
+  }
+
+  /// Sends the request `type`, such as `mozaic:todo/add`, to `stream` with `args`, JSON that may hold placeholders. The request must be one an installed extension offers. The reply is kept for later steps as `{{steps.<n>.reply}}`.
+  record request-step {
+    %stream: string,
+    %type: string,
+    args: string,
+  }
+
+  /// Raises a signal in your Inbox with `title`, which may hold placeholders.
+  record signal-step {
+    severity: severity,
+    title: string,
+  }
+
+  variant step {
+    prompt(prompt-step),
+    request(request-step),
+    signal(signal-step),
+  }
+
+  /// A workflow: what starts it (`when`), up to 5 `steps` that run in order and stop at the first that fails, and whether it's `on`. Each saved change makes a new `version`, which is set when it's saved. Every string in a step may hold placeholders: `{{fact.<path>}}`, `{{event.stream}}`, `{{event.at}}`, `{{now}}`, `{{workflow.name}}`, and `{{steps.<n>.reply}}`, steps counted from 1. In a request's `args`, a string that is exactly one placeholder is replaced by that JSON value with its type kept, and inside a longer string by its text. A placeholder with nothing to fill it fails the run instead of sending an empty value.
+  record workflow {
+    id: string,
+    name: string,
+    version: u32,
+    when: trigger,
+    steps: list<step>,
+    on: bool,
+  }
+
+  variant outcome {
+    finished,
+    failed(string),
+    interrupted,
+    skipped(string),
+  }
+
+  /// How one step went: its number from 1, whether it worked, what it answered, at most 1 KB, and when it finished, in milliseconds since 1970.
+  record step-result {
+    step: u32,
+    ok: bool,
+    reply: string,
+    at: u64,
+  }
+
+  /// One run: the `version` it ran, what started it, when (milliseconds since 1970), each step's result, and how it ended, none while it's open.
+  record run {
+    id: string,
+    workflow: string,
+    version: u32,
+    trigger: option<string>,
+    started: u64,
+    steps: list<step-result>,
+    outcome: option<outcome>,
+  }
+
+  /// A workflow as it's read back: its latest version, whether it was removed, the versions kept, why it's paused, and its latest run.
+  record listed {
+    workflow: workflow,
+    removed: bool,
+    versions: list<u32>,
+    paused: option<string>,
+    last: option<run>,
+  }
+}
+
+interface facts {
+  use types.{workflow, outcome};
+
+  /// A workflow was saved. `workflow` is the whole record, with its version one more than the one before. Saving a removed workflow's version again, as Restore does, brings it back.
+  record workflow-saved {
+    workflow: workflow,
+  }
+
+  /// A workflow was switched on or off, which doesn't make a new version. Switching it on also ends a pause.
+  record workflow-switched {
+    id: string,
+    on: bool,
+  }
+
+  /// A workflow was removed. It is kept, with every version, and Restore brings it back.
+  record workflow-removed {
+    id: string,
+  }
+
+  /// A run of the `version` of `workflow` was started, or queued behind one still running. `trigger` says what started it, none when you did with Run now.
+  record run-started {
+    run: string,
+    workflow: string,
+    version: u32,
+    trigger: option<string>,
+  }
+
+  /// A step of the run finished: `ok` says whether it worked, and `reply` is what it answered, cut to 1 KB. A request to another extension than Workflows or attention keeps only its size here, such as `answered 120 bytes, not kept`, so what it answered, such as a memory or a file, isn't copied into a fact.
+  record step-finished {
+    run: string,
+    step: u32,
+    ok: bool,
+    reply: string,
+  }
+
+  /// The run ended: finished, failed with a reason, interrupted because Mozaic restarted while it was open (it is never run again), or skipped, such as while the workflow was busy.
+  record run-finished {
+    run: string,
+    outcome: outcome,
+  }
+
+  /// A workflow started more than 6 times in a minute, as when it triggers itself, so it is paused until you switch it on.
+  record workflow-paused {
+    id: string,
+    why: string,
+  }
+}
+
+interface folds {
+  use facts.{workflow-saved, workflow-switched, workflow-removed, run-started, step-finished, run-finished, workflow-paused};
+}
+
+interface requests {
+  use types.{workflow};
+
+  /// Saves a workflow as its next version and answers its id. Leave `id` empty to add a new one. At most 5 steps, and for now only a manual trigger and `request` and `signal` steps; a `request` step must name a request an installed extension offers. `name` is a few words, at most 80 characters, and an id has only letters, digits, `-` and `_`. Saving what is already saved changes nothing. Also writes the workflow as JSON to `workflows/<id>.json` in Mozaic's config folder. What you write here is kept in Mozaic's event log, in the request itself too.
+  save: func(workflow: workflow) -> result<string, string>;
+  /// Switches a workflow on or off. Switching it on ends a pause.
+  switch: func(id: string, on: bool) -> result<_, string>;
+  /// Removes a workflow from the list. It stays under Removed with every version.
+  remove: func(id: string) -> result<_, string>;
+  /// Saves a kept version of a workflow again as its newest one, and answers the new version. It brings a removed workflow back.
+  restore: func(id: string, version: u32) -> result<u32, string>;
+  /// Runs a workflow now, even one that's off, and answers the run's id at once: a workflow already running queues up to 3 more runs and skips the rest, and one started more than 6 times in a minute is paused. The run's steps are recorded as they finish.
+  run-now: func(id: string) -> result<string, string>;
+  /// Reads a workflow backup, a JSON file such as `workflows/<id>.json`, and saves it as the next version of its id. The file must be under 256 KB.
+  %import: func(file: string) -> result<string, string>;
+}
+
+interface queries {
+  use types.{workflow, listed, run};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// Every workflow with its latest version, the versions kept, whether it was removed or is paused, and its latest run.
+  workflows: func() -> list<listed>;
+  /// One kept version of a workflow, none when it isn't kept.
+  version: func(id: string, version: u32) -> option<workflow>;
+  /// The latest 20 runs of a workflow, oldest first, with each step's result.
+  runs: func(id: string) -> list<run>;
+  /// The runs that have started and not ended, across every workflow, so a restart can end them.
+  open-runs: func() -> list<run>;
+  /// The Workflows app: each workflow with whether it's on, how its last run went, Run now, and a Removed list with Restore.
+  panel: func() -> list<block>;
+}
+
+world optional {
+  import mozaic:attention/requests@0.1.0;
+  import mozaic:catalog/queries@0.7.0;
+}
