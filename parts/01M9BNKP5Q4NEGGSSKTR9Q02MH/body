@@ -1,0 +1,1 @@
+The story says sbx exec sh -s started detached. The upload and probe use sbx exec; only the detach uses ds9 exec --detach, the same way the holder is started.
