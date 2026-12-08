@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p agent-extension --test replay -- --include-ignored sessions_list","load":"3.62 3.79 4.50","result":"passed","seconds":49,"title":"sessions replay test","where":"laptop"}}
