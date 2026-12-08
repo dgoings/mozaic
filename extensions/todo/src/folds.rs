@@ -164,7 +164,7 @@ impl Todos {
                 options,
                 many: true,
             },
-            chosen: Vec::new(),
+            chosen: self.done.iter().map(|held| held.todo.id.clone()).collect(),
             sent: Sent {
                 request: "tick".to_owned(),
                 payload: r#"{"done":false}"#.to_owned(),
@@ -583,6 +583,7 @@ mod tests {
         assert_eq!(blocks[2]["count"], "1 open, 1 done");
         assert_eq!(blocks[3]["picks"]["options"][0]["description"], "because b");
         assert_eq!(blocks[3]["picks"]["many"], true);
+        assert_eq!(blocks[3]["chosen"], json!(["a"]));
         assert_eq!(blocks[4]["title"], "Done");
         assert_eq!(blocks[4]["folds"], 1);
         assert_eq!(blocks[5]["chosen"], json!(["a"]));
