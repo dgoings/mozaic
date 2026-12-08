@@ -1012,6 +1012,14 @@ pub fn resumes(initialized: &Value) -> bool {
     !initialized["agentCapabilities"]["sessionCapabilities"]["resume"].is_null()
 }
 
+pub fn loads(initialized: &Value) -> bool {
+    initialized["agentCapabilities"]["loadSession"].as_bool() == Some(true)
+}
+
+pub fn closes(initialized: &Value) -> bool {
+    !initialized["agentCapabilities"]["sessionCapabilities"]["close"].is_null()
+}
+
 pub fn resumed_mode(
     was: Option<&str>,
     current: Option<&str>,
@@ -2448,6 +2456,21 @@ mod tests {
         ));
         assert!(!resumes(
             &json!({"agentCapabilities": {"sessionCapabilities": {}}})
+        ));
+    }
+
+    #[test]
+    fn loading_and_closing_are_what_the_agent_advertises() {
+        assert!(loads(&json!({"agentCapabilities": {"loadSession": true}})));
+        assert!(!loads(
+            &json!({"agentCapabilities": {"loadSession": false}})
+        ));
+        assert!(!loads(&json!({"agentCapabilities": {}})));
+        assert!(closes(
+            &json!({"agentCapabilities": {"sessionCapabilities": {"close": {}}}})
+        ));
+        assert!(!closes(
+            &json!({"agentCapabilities": {"sessionCapabilities": {"resume": {}}}})
         ));
     }
 

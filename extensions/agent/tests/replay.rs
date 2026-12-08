@@ -3346,3 +3346,181 @@ fn a_stopped_session_waits_on_its_line_and_ending_it_means_the_next_prompt_start
     assert!(fresh.sent("session/resume").is_empty());
     assert_eq!(fresh.sent("session/new").len(), 1);
 }
+
+const STOP_IDLE_AFTER_ONE_SECOND: &str = "[extensions.\"mozaic:agent\"]\nstop-idle-after = 1\n";
+
+fn closed(mut lines: Transcript) -> Transcript {
+    lines.lines.extend([
+        Line::Client(json!({"jsonrpc": "2.0", "id": "c1", "method": "session/close"})),
+        Line::Agent(json!({"jsonrpc": "2.0", "id": "c1", "result": {}})),
+    ]);
+    lines
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn an_idle_session_closes_and_stops_on_its_own_and_the_next_prompt_resumes_it() {
+    let rig = started_with(STOP_IDLE_AFTER_ONE_SECOND);
+    prompt(&rig, "What does hello.txt say?");
+    let mut first = play(&rig, closed(transcript("read-file")));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    let session_id = rig.query(STREAM, &CurrentSession {}).unwrap().session_id;
+    let stopped = rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    assert_eq!(stopped.reason, "idle for 1 s");
+    first.finished().unwrap();
+    assert!(first.process().killed());
+    assert_eq!(
+        first.sent("session/close")[0]["params"]["sessionId"],
+        session_id
+    );
+    let down = rig.wait_for::<SessionDown>(PROVIDERS, |down| down.how == SessionDownHow::Stopped);
+    assert_eq!(
+        (down.strm.as_str(), down.reason.as_str()),
+        (STREAM, "idle for 1 s")
+    );
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    let line = rig
+        .query(STREAM, &ClaudeState {})
+        .expect("a stopped session");
+    assert_eq!(line.label, "Stopped, resumes when you type");
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let mut second = play(&rig, carrying_on(resumed(setup()), "p1"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    second.finished().unwrap();
+    assert_eq!(
+        second.sent("session/resume")[0]["params"]["sessionId"],
+        session_id
+    );
+    assert_eq!(prompts_sent(&second), ["And now?"]);
+    assert!(rig.facts::<SessionLost>(STREAM).is_empty());
+    assert_eq!(rig.query(STREAM, &StoppedSession {}), None);
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn a_session_an_agent_can_only_load_resumes_with_session_load_and_logs_none_of_its_replay() {
+    let rig = started();
+    rig.log(
+        STREAM,
+        &SessionStarted {
+            provider: "claude".into(),
+            session_id: "s1".into(),
+            cwd: "/work".into(),
+            agent_version: "2.1.308".into(),
+            adapter_version: Some("0.94.0".into()),
+            mode: Some("default".into()),
+            modes: vec!["default".into()],
+            steering: false,
+            options: Vec::new(),
+            place: None,
+        },
+    );
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let update = |update: Value| {
+        Line::Agent(
+            json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}}),
+        )
+    };
+    let replay = Transcript {
+        lines: vec![
+            Line::Client(json!({"jsonrpc": "2.0", "id": "i1", "method": "initialize"})),
+            Line::Agent(json!({"jsonrpc": "2.0", "id": "i1", "result": {
+                "protocolVersion": 1,
+                "agentCapabilities": {"loadSession": true, "sessionCapabilities": {}},
+                "authMethods": [],
+            }})),
+            Line::Client(json!({"jsonrpc": "2.0", "id": "l1", "method": "session/load"})),
+            update(
+                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "What does hello.txt say?"}}),
+            ),
+            update(
+                json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read hello.txt", "kind": "read", "status": "completed"}),
+            ),
+            update(
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "It says hello."}}),
+            ),
+            Line::Agent(json!({"jsonrpc": "2.0", "id": "l1", "result": {
+                "modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Manual"}]},
+                "configOptions": [],
+            }})),
+            Line::Client(json!({"jsonrpc": "2.0", "id": "p1", "method": "session/prompt"})),
+            update(
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Still hello."}}),
+            ),
+            Line::Agent(
+                json!({"jsonrpc": "2.0", "id": "p1", "result": {"stopReason": "end_turn"}}),
+            ),
+        ],
+    };
+    let mut player = play(&rig, replay);
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    player.finished().unwrap();
+    assert_eq!(player.sent("session/load")[0]["params"]["sessionId"], "s1");
+    assert!(player.sent("session/resume").is_empty());
+    assert!(player.sent("session/new").is_empty());
+    assert!(rig.facts::<SessionLost>(STREAM).is_empty());
+    let turns: Vec<String> = rig
+        .facts::<TurnStarted>(STREAM)
+        .into_iter()
+        .map(|started| started.prompt)
+        .collect();
+    assert_eq!(turns, ["And now?"]);
+    assert!(rig.facts::<ToolCalled>(STREAM).is_empty());
+    let text: String = rig
+        .facts::<TextAdded>(STREAM)
+        .into_iter()
+        .map(|added| added.text)
+        .collect();
+    assert_eq!(text, "Still hello.");
+}
+
+const RESUME_ONLY_CUT_OFF: &str = "[extensions.\"mozaic:agent\"]\nresume-at-start = \"cut-off\"\n";
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn resuming_only_cut_off_sessions_at_start_leaves_the_rest_stopped_until_you_type() {
+    let rig = started_with(RESUME_ONLY_CUT_OFF);
+    rig.log(
+        STREAM,
+        &SessionStarted {
+            provider: "claude".into(),
+            session_id: "s1".into(),
+            cwd: "/work".into(),
+            agent_version: "2.1.308".into(),
+            adapter_version: Some("0.94.0".into()),
+            mode: Some("default".into()),
+            modes: vec!["default".into()],
+            steering: true,
+            options: Vec::new(),
+            place: None,
+        },
+    );
+    let reply = rig.request(STREAM, &ResumeWanted {});
+    assert!(matches!(reply, mozaic_agent::ResumeWantedReply::Ok { .. }));
+    let stopped = rig.wait_for::<SessionStopped>(STREAM, |_| true);
+    assert_eq!(stopped.reason, "not resumed when Mozaic restarted");
+    assert!(rig.spawned_within(Duration::from_millis(500)).is_none());
+    let line = rig
+        .query(STREAM, &ClaudeState {})
+        .expect("a stopped session");
+    assert_eq!(line.label, "Stopped, resumes when you type");
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let mut player = play(&rig, carrying_on(resumed(setup()), "p1"));
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    player.finished().unwrap();
+    assert_eq!(
+        player.sent("session/resume")[0]["params"]["sessionId"],
+        "s1"
+    );
+
+    let cut_off = cut_off_rig_with(&format!("{RESUME_ONLY_CUT_OFF}carry-on-after = 1\n"), None);
+    restarted(&cut_off);
+    let mut carried = play(&cut_off, carrying_on(resumed(setup()), "p1"));
+    cut_off.wait_for::<TurnFinished>(STREAM, |_| true);
+    carried.finished().unwrap();
+    assert_eq!(
+        carried.sent("session/resume")[0]["params"]["sessionId"],
+        "s1"
+    );
+    assert!(cut_off.facts::<SessionStopped>(STREAM).is_empty());
+}
