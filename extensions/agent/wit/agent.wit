@@ -992,6 +992,11 @@ interface settings {
     chip,
   }
 
+  enum resume-at-start {
+    all,
+    cut-off,
+  }
+
   /// Claude in your terminals: which provider runs it, its session bar, how its turns show, and what it's asked about selected text.
   record settings {
     /// The provider that runs the agent, with how each is doing. Automatic takes the one offered last.
@@ -1027,6 +1032,10 @@ interface settings {
     carry-on-a-cut-off-turn: bool,
     /// How long to wait, after a restart cuts a turn off, before asking Claude to carry on, so you can cancel first.
     carry-on-after: seconds,
+    /// Stop an agent's processes once its session has been idle this long, with no turn, subagent, question, approval, watched command, carry-on, or queued prompt, and pick the same conversation back up when you next type. Only agents that can resume a conversation are stopped. 0 never does.
+    stop-idle-after: seconds,
+    /// Which sessions start again when Mozaic starts: all that were open, or only those a restart cut off mid-work. The rest wait, stopped, and resume when you next type.
+    resume-at-start: resume-at-start,
   }
 }
 

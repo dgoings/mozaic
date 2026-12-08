@@ -20,12 +20,13 @@ use crate::mozaic_agent::{
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, CreateElicitationRequest, CreateElicitationResponse,
-    ElicitationAcceptAction, ElicitationAction, ElicitationCapabilities, ElicitationContentValue,
-    ElicitationFormCapabilities, EnvVariable, InitializeRequest, McpServer, McpServerStdio,
-    NewSessionRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, ResumeSessionRequest, SelectedPermissionOutcome, SessionId,
-    SessionNotification, SetSessionModeRequest, SubagentCapabilities,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
+    CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction, ElicitationCapabilities,
+    ElicitationContentValue, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
+    LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
+    SelectedPermissionOutcome, SessionId, SessionNotification, SetSessionModeRequest,
+    SubagentCapabilities,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage, SessionSetup};
 use agent_client_protocol::{
@@ -48,17 +49,18 @@ use crate::limits::{RATE_LIMIT, readings, refusal};
 use crate::memory::{pid_file, pids_folder, wrapped};
 use crate::reactor::{
     Command, PROVIDERS, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
-    mozaic_tools, panel_name, quiet_reads, when_shell_moves, workspace_name,
+    mozaic_tools, panel_name, quiet_reads, stop_idle_after, when_shell_moves, workspace_name,
 };
 use crate::restart::cut_off_reason;
 use crate::sessions::short_reason;
+use crate::stopping::{Activity, idle_reason, idle_stop_ms, stops_when_idle};
 use crate::turn::{
     Change, Ended, Field, Murmur, Output, Pending, Run, accepted, allowing, approval,
-    asked_questions, changes, config_options, context_note, explain, finished, given, last_tool,
-    locations, meta_at, own_tool_title, patched, plan_entries, previewed, question_signal,
-    ran_in_terminal, remembered, reported, restored, resumed_mode, resumes, said_text,
-    session_meta, setting, signal_key, start_mode, steered_text, steering, subagent_title, text,
-    turn_done, usage, with_attachment, with_excerpts, with_note,
+    asked_questions, changes, closes, config_options, context_note, explain, finished, given,
+    last_tool, loads, locations, meta_at, own_tool_title, patched, plan_entries, previewed,
+    question_signal, ran_in_terminal, remembered, reported, restored, resumed_mode, resumes,
+    said_text, session_meta, setting, signal_key, start_mode, steered_text, steering,
+    subagent_title, text, turn_done, usage, with_attachment, with_excerpts, with_note,
 };
 use crate::{choosing, container};
 
@@ -79,6 +81,8 @@ const PROGRESS_MS: u32 = 1_000;
 const CUT_OFF: &str = "its agent session stopped before the turn finished";
 const PARENT_ENDED: &str = "its parent's turn ended first";
 const LAUNCHED: &str = ":reply";
+const CLOSE_MS: u32 = 2_000;
+const REPLAY_BATCH: u32 = 200;
 
 type Acp<T> = Result<T, agent_client_protocol::Error>;
 
@@ -342,6 +346,10 @@ async fn run(
         planned: Vec::new(),
         flush_at: None,
         idle_at: None,
+        stop_at: None,
+        loading: false,
+        watched: false,
+        closes: false,
         asks: HashMap::new(),
         asked: 0,
         elicited: HashMap::new(),
@@ -370,11 +378,13 @@ async fn run(
         (ended, _) => ended,
     };
     let started = matches!(shared.borrow().phase, Phase::Ready { .. });
-    let stopping = shared.borrow_mut().stopping.take();
-    let ending = shared
+    let ended_by = shared.borrow_mut().ending.take();
+    let stopping = shared
         .borrow_mut()
-        .ending
+        .stopping
         .take()
+        .filter(|_| ended_by.is_none());
+    let ending = ended_by
         .or_else(|| stopping.clone())
         .unwrap_or_else(|| "it ended".to_owned());
     session.interrupt(match &ended {
@@ -858,6 +868,7 @@ enum Next {
     Flush,
     Progress,
     Idle,
+    StopIdle,
     CarryOn,
     Exited,
 }
@@ -881,6 +892,10 @@ struct Session {
     planned: Vec<PlanEntry>,
     flush_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     idle_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
+    stop_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
+    loading: bool,
+    watched: bool,
+    closes: bool,
     asks: HashMap<String, Responder<RequestPermissionResponse>>,
     asked: u32,
     elicited: HashMap<String, Elicited>,
@@ -928,7 +943,8 @@ impl Session {
                     .await?;
                 let initialized = wire(&initialized);
                 self.steering = steering(&initialized);
-                self.shared.borrow_mut().resumable = resumes(&initialized);
+                self.closes = closes(&initialized);
+                self.shared.borrow_mut().resumable = resumes(&initialized) || loads(&initialized);
                 if let Some(resumed) = &resume {
                     let attempt = if resumes(&initialized) {
                         cx.resume_session_from(
@@ -939,23 +955,35 @@ impl Session {
                         .block_task()
                         .start_session()
                         .await
+                        .map(|setup| (setup.session, wire(&setup.response)))
                         .map_err(|error| format!("it couldn't be resumed: {error}"))
+                    } else if loads(&initialized) {
+                        self.loading = true;
+                        cx.load_session_from(
+                            LoadSessionRequest::new(resumed.session_id.clone(), &cwd)
+                                .mcp_servers(servers.clone())
+                                .meta(Some(meta.clone())),
+                        )
+                        .block_task()
+                        .start_session()
+                        .await
+                        .map(|setup| (setup.session, wire(&setup.response)))
+                        .map_err(|error| format!("it couldn't be loaded: {error}"))
                     } else {
                         Err(format!("{} can't resume sessions", self.provider.provider))
                     };
                     match attempt {
-                        Ok(SessionSetup {
-                            mut session,
-                            response,
-                            ..
-                        }) => {
-                            self.started(&mut session, Some(resumed), &wire(&response))
-                                .await?;
+                        Ok((mut session, response)) => {
+                            self.started(&mut session, Some(resumed), &response).await?;
+                            self.replayed(Some(&mut session), &mut messages).await?;
                             return self
                                 .converse_until_closed(&mut session, commands, &mut messages)
                                 .await;
                         }
-                        Err(reason) => log(&self.stream, &SessionLost { reason }, None),
+                        Err(reason) => {
+                            self.replayed(None, &mut messages).await?;
+                            log(&self.stream, &SessionLost { reason }, None);
+                        }
                     }
                 }
                 cx.build_session_from(
@@ -1049,6 +1077,87 @@ impl Session {
         Ok(())
     }
 
+    async fn replayed(
+        &mut self,
+        mut session: Option<&mut ActiveSession<'_, Agent>>,
+        messages: &mut UnboundedReceiver<Dispatch>,
+    ) -> Acp<()> {
+        while self.loading {
+            let mut heard = 0;
+            while heard < REPLAY_BATCH {
+                let update = session
+                    .as_mut()
+                    .and_then(|session| session.read_update().now_or_never());
+                match update {
+                    Some(Ok(SessionMessage::Message(dispatch))) => {
+                        self.dispatch(dispatch.into_raw()).await?;
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(error)) => return Err(error),
+                    None => match messages.next().now_or_never() {
+                        Some(Some(message)) => self.dispatch(message).await?,
+                        _ => break,
+                    },
+                }
+                heard += 1;
+            }
+            if heard < REPLAY_BATCH {
+                self.loading = false;
+            } else {
+                mozaic_reactor::sleep(0).await;
+            }
+        }
+        Ok(())
+    }
+
+    fn activity(&self) -> Activity {
+        Activity {
+            turn: self.current.is_some() || self.held.is_some() || self.shared.borrow().running,
+            subagent: self.children.values().any(Child::working),
+            question: !self.elicited.is_empty(),
+            approval: !self.asks.is_empty(),
+            watched: self.watched,
+            carry_on: self.carry_at.is_some() || self.holding,
+            queued: !self.queue.is_empty(),
+        }
+    }
+
+    fn stoppable(&self) -> bool {
+        stops_when_idle(&self.activity(), self.shared.borrow().resumable)
+    }
+
+    fn arm_stop(&mut self) {
+        if !self.stoppable() {
+            self.stop_at = None;
+        } else if self.stop_at.is_none() {
+            self.stop_at = idle_stop_ms(stop_idle_after())
+                .map(|ms| Box::pin(mozaic_reactor::sleep(ms)) as Pin<Box<dyn Future<Output = ()>>>);
+        }
+    }
+
+    async fn close(&self, session: &ActiveSession<'_, Agent>) {
+        if !self.closes {
+            return;
+        }
+        let closing = session
+            .connection()
+            .send_request(CloseSessionRequest::new(session.session_id().clone()))
+            .block_task();
+        let limit = mozaic_reactor::sleep(CLOSE_MS);
+        pin_mut!(closing, limit);
+        drop(future::select(closing, limit).await);
+    }
+
+    async fn stop_idle(&mut self, session: &ActiveSession<'_, Agent>) -> bool {
+        let seconds = stop_idle_after();
+        if idle_stop_ms(seconds).is_none() || !self.stoppable() {
+            return false;
+        }
+        self.shared.borrow_mut().stopping = Some(idle_reason(seconds));
+        self.close(session).await;
+        true
+    }
+
     fn busy(&self) -> bool {
         self.current.is_some()
             || self.held.is_some()
@@ -1125,6 +1234,7 @@ impl Session {
                 self.start_turn(session, queued)?;
             }
             self.shared.borrow_mut().busy = self.busy();
+            self.arm_stop();
             let next = {
                 let update = session.read_update().fuse();
                 let mut command = commands.next();
@@ -1132,10 +1242,11 @@ impl Session {
                 let timer = waiting(&mut self.flush_at).fuse();
                 let progress = waiting(&mut self.progress_at).fuse();
                 let idle = waiting(&mut self.idle_at).fuse();
+                let stop = waiting(&mut self.stop_at).fuse();
                 let carry = waiting(&mut self.carry_at).fuse();
                 let exited = self.process.exited().fuse();
                 let mut withdrawn = self.withdrawn.next();
-                pin_mut!(update, timer, progress, idle, carry, exited);
+                pin_mut!(update, timer, progress, idle, stop, carry, exited);
                 select_biased! {
                     command = command => Next::Command(command),
                     message = message => Next::Message(message),
@@ -1145,10 +1256,20 @@ impl Session {
                     () = progress => Next::Progress,
                     () = idle => Next::Idle,
                     () = carry => Next::CarryOn,
+                    () = stop => Next::StopIdle,
                     _ = exited => Next::Exited,
                 }
             };
+            if !matches!(next, Next::StopIdle) {
+                self.stop_at = None;
+            }
             match next {
+                Next::StopIdle => {
+                    self.stop_at = None;
+                    if self.stop_idle(session).await {
+                        return Ok(());
+                    }
+                }
                 Next::Flush => self.flush(),
                 Next::Progress => self.report_progress(),
                 Next::Idle => self.go_idle(),
@@ -1160,7 +1281,12 @@ impl Session {
                 Next::Command(Some(command)) if self.shared.borrow().ending.is_none() => {
                     self.command(session, command).await?;
                 }
-                Next::Command(_) => return Ok(()),
+                Next::Command(_) => {
+                    if self.shared.borrow().stopping.is_some() {
+                        self.close(session).await;
+                    }
+                    return Ok(());
+                }
                 Next::Update(Ok(SessionMessage::PromptResponse(response))) => {
                     let ended = match response {
                         Ok(response) => Ok(string(&wire(&response.stop_reason))),
@@ -1267,6 +1393,10 @@ impl Session {
             }
             Command::SetOption { request, id, value } => {
                 self.set_option(session, &request, &id, &value).await;
+                Ok(())
+            }
+            Command::Watched(watched) => {
+                self.watched = watched;
                 Ok(())
             }
         }
@@ -1547,6 +1677,9 @@ impl Session {
     }
 
     fn update(&mut self, on: &str, update: &Value) {
+        if self.loading {
+            return;
+        }
         match update["sessionUpdate"].as_str() {
             Some("usage_update") => self.hear_usage(update),
             Some("subagent_update") => return self.subagent_update(on, update),
