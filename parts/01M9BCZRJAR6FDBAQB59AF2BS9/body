@@ -1,0 +1,1 @@
+The field is an option, so a day-turned without it still folds and the line reads 'Ranked'. The offset is read when the date changes, so it can be an hour off for a day across a daylight-saving change.
