@@ -2,6 +2,11 @@
 import { connect } from "node:net";
 import { homedir } from "node:os";
 
+// packages/ds9-carrier/src/frames.ts
+var VERSION = 2;
+var MAX_LINE = 8 * 1024 * 1024;
+var encoded = (frame) => JSON.stringify({ v: VERSION, ...frame });
+
 // packages/ds9-carrier/src/places.ts
 import { join } from "node:path";
 
@@ -22,9 +27,14 @@ var fail = (why) => {
 `);
   process.exit(NO_HOLDER);
 };
-var key = process.argv[2] ?? "";
+var [first = "", ...rest] = process.argv.slice(2);
+var tool = first === "mcp";
+var key = tool ? rest[0] ?? "" : first;
+var server = tool ? rest[1] ?? "" : "";
 if (!KEY.test(key))
   fail("needs a session key");
+if (tool && !server)
+  fail("needs a server name");
 try {
   process.chdir(sessionsIn(homedir()));
 } catch {
@@ -34,6 +44,9 @@ var joined = false;
 var socket = connect(socketName(key));
 socket.on("connect", () => {
   joined = true;
+  if (tool)
+    socket.write(`${encoded({ ch: "hello", role: "mcp", key, server })}
+`);
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);
 });

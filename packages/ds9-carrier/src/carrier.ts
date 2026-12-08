@@ -9,7 +9,9 @@ import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
 import { eachLine } from "./lines.ts"
 import { Liveness, SILENT_AFTER } from "./liveness.ts"
 import { Log } from "./log.ts"
+import { MCP_HOLD, MCP_IDLE, Reach, type ToSandbox } from "./mcp.ts"
 import { linkIn, NO_HOLDER, sandboxLink } from "./places.ts"
+import { FREE_READS, freeReads } from "./policy.ts"
 import {
   CALL_LIMIT,
   canResume,
@@ -55,14 +57,21 @@ const { values, positionals } = parseArgs({
     idle: { type: "string", default: "30" },
     "silent-after": { type: "string" },
     "rehome-waits": { type: "string" },
+    reads: { type: "string", default: FREE_READS },
+    "mcp-idle": { type: "string" },
+    "mcp-hold": { type: "string" },
   },
   allowPositionals: true,
 })
 const box = values.box ?? ""
 const silentAfter = values["silent-after"] ? Number(values["silent-after"]) * 1000 : SILENT_AFTER
+const seconds = (text: string | undefined, fallback: number): number => {
+  const value = Number(text) * 1000
+  return text && value > 0 ? value : fallback
+}
 if (!box || !values.state || !values.logs || positionals.length === 0 || !(silentAfter > 0)) {
   process.stderr.write(
-    "usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> -- <adapter argv>\n",
+    "usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> -- <adapter argv>\n",
   )
   process.exit(64)
 }
@@ -84,6 +93,14 @@ const hash = createHash("sha256")
 const link = sandboxLink(hash)
 
 const ring = new Ring()
+const reach = new Reach(link, key, {
+  free: freeReads(values.reads),
+  send: toShim,
+  log: (text) => log.write(text),
+  started: () => session.sessionId !== null,
+  idleMs: seconds(values["mcp-idle"], MCP_IDLE),
+  holdMs: seconds(values["mcp-hold"], MCP_HOLD),
+})
 const prompts = new Set<string>()
 const answeredHere = new Set<string>()
 let child: ChildProcessWithoutNullStreams | null = null
@@ -134,11 +151,21 @@ function control(frame: Parameters<typeof encoded>[0]): void {
   write(encoded(frame))
 }
 
-function send(text: string): void {
+function sendFrame(frame: { ch: "acp"; line: string } | ToSandbox): void {
   const before = ring.dropped
-  const frame = ring.add((n) => encoded({ ch: "acp", n, line: text }))
+  const text = ring.add((n) => encoded({ ...frame, n }))
   if (ring.dropped > before) log.write(`dropped ${ring.dropped - before} unsent frames to stay within the buffer`)
-  if (linked) write(frame)
+  if (linked) write(text)
+}
+
+function send(text: string): void {
+  sendFrame({ ch: "acp", line: text })
+}
+
+function toShim(frame: ToSandbox): boolean {
+  if (Buffer.byteLength(encoded({ ...frame, n: ring.next })) > MAX_LINE) return false
+  sendFrame(frame)
+  return true
 }
 
 const heldFull = (): boolean => held.length >= RING_FRAMES || heldBytes >= RING_BYTES
@@ -157,7 +184,7 @@ function sendAck(): void {
 function fromMozaic(line: string): void {
   const m = message(line)
   let text = line
-  if (m && forSandbox(m)) text = JSON.stringify(m)
+  if (m && forSandbox(m, (given) => reach.rewrite(given))) text = JSON.stringify(m)
   if (m && isRequest(m)) log.write(`from Mozaic: ${summary(m, text.length)}`)
   if (m && isRequest(m) && m.method === "session/close") {
     close(m.id)
@@ -196,14 +223,18 @@ function fromMozaic(line: string): void {
   heldBytes += Buffer.byteLength(text)
 }
 
-function fromHolderAcp(seq: number | undefined, line: string): void {
-  if (seq === undefined || seq < received) return
+function accepted(seq: number | undefined): boolean {
+  if (seq === undefined || seq < received) return false
   if (seq > received) {
     log.write(`holder frames ${received} to ${seq - 1} never came`)
     failPrompts()
   }
   received = seq + 1
   if (received - acked >= ACK_EVERY) sendAck()
+  return true
+}
+
+function fromHolderAcp(line: string): void {
   const m = message(line)
   if (m && isReply(m)) {
     const id = idKey(m.id)
@@ -225,6 +256,7 @@ function fromHolderAcp(seq: number | undefined, line: string): void {
     return
   }
   const text = m && session.fromAdapter(m) ? JSON.stringify(m) : line
+  if (session.sessionId) reach.sessionKnown()
   if (m && (isRequest(m) || isReply(m))) log.write(`to Mozaic: ${summary(m, text.length)}`)
   toMozaic(text)
 }
@@ -299,6 +331,7 @@ function rehomed(token: string): void {
   if (!lostHolder) failPrompts(cutTurn(box), "losing the holder")
   lostHolder = false
   session.retire()
+  reach.stop()
   answeredHere.clear()
   dropCalls()
   hold([...stillQueued(), ...held])
@@ -357,7 +390,7 @@ function unpark(): void {
 
 async function resume(initialized: Message): Promise<void> {
   const how = canResume(initialized)
-  const resuming = how ? session.resumeCall(how) : null
+  const resuming = how ? session.resumeCall(how, reach.shims) : null
   if (!how || !resuming) throw new Error("its agent can't resume a conversation")
   loading = how === "load"
   dropped = 0
@@ -423,7 +456,11 @@ function fromHolder(frame: Frame): void {
   }
   if (!linked) return
   if (frame.ch === "acp") {
-    fromHolderAcp(frame.seq, frame.line)
+    if (accepted(frame.seq)) fromHolderAcp(frame.line)
+    return
+  }
+  if (frame.ch === "mcp-open" || frame.ch === "mcp" || frame.ch === "mcp-close") {
+    if (accepted(frame.seq)) fromTool(frame)
     return
   }
   if (frame.ch === "gap") {
@@ -446,6 +483,12 @@ function fromHolder(frame: Frame): void {
     sendAck()
     end(frame.code ?? 1)
   }
+}
+
+function fromTool(frame: Frame): void {
+  if (frame.ch === "mcp-open") reach.open(frame.id, frame.server)
+  if (frame.ch === "mcp") reach.line(frame.id, frame.line)
+  if (frame.ch === "mcp-close") reach.closed(frame.id)
 }
 
 function replace(why: string): void {
@@ -600,6 +643,7 @@ function end(code: number): void {
   clearTimeout(retry)
   liveness?.stop()
   dropCalls()
+  reach.stop()
   const last = child
   log.write(`exiting ${code}`)
   setTimeout(() => {
@@ -615,6 +659,9 @@ eachLine(process.stdin, MAX_LINE, {
 })
 process.on("SIGTERM", () => end(0))
 process.on("SIGINT", () => end(0))
-process.on("exit", () => child?.kill("SIGTERM"))
+process.on("exit", () => {
+  child?.kill("SIGTERM")
+  reach.stop()
+})
 log.write(`starting for ${box}, link ${hash}, generation ${gen}`)
 void connect()
