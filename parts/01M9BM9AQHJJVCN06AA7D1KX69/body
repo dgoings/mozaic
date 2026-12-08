@@ -1,0 +1,1 @@
+No stored shape changed (the fold state is the same map), so no bump. Replaying old facts uses each fact's own time. Test: today and yesterday survive forty later days; the farthest go first.
