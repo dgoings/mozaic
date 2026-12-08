@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p containers-extension -p sketch-extension -p file-extension -p web-extension --run-ignored ignored-only","result":"passed","seconds":37,"title":"The marked tests with extensions built","where":"laptop"}}
