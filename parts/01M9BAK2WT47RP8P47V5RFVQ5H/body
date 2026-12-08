@@ -1,0 +1,1 @@
+Handlers return Answer::Later(duration) and a spawned task calls reply::<R>(&id, &WitResult::from(result)); a request whose root closes must answer every queued job or the window waits out the duration.
