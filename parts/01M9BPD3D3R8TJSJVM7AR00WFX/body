@@ -1,0 +1,1 @@
+The terminal reads --font-mono once at load, before any theme applies (found by W5a). Not changed here; the story does not ask. Needs a live read of the variable.
