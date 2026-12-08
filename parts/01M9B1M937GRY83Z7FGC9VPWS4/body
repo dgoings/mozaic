@@ -1,0 +1,1 @@
+Both members agreed on stopping, not ending, and on resumable-only. agent-B added `session/close`, `session/load` and `resume-at-start`; agent-A added the idle exclusions that the tests cover. The preset values are agent-B's.

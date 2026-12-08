@@ -1,0 +1,1 @@
+`converse_until_closed` already has an `idle_at` timer that moves the progress line to Idle. The stop timer needs its own name (`stop_at`).

@@ -1,0 +1,286 @@
+# Agent sessions: a provider per session, Codex, API keys, resource limits (council member A)
+
+Everything here lives in `extensions/agent`, `extensions/claude`, a new `extensions/codex`, the `mozaic` CLI and the window. **No daemon, host or `wit/reactor.wit` change is needed** for any of the five answers.
+
+## What I verified by reading (and what I assume)
+
+Verified in `/Users/dylan.goings/source/mozaic-fork` on `main`:
+
+- One global setting picks the provider: `chosen_provider()` reads `settings().provider` (`extensions/agent/src/reactor.rs:98`). `Agent` holds a single `provider: Option<Provider>` (`reactor.rs:205`). `Agent::provider()` (`reactor.rs:298`) asks `current-provider` and `providers` and calls `chosen()` (`extensions/agent/src/turn.rs:272`). For an empty setting, `chosen()` returns `current`, and the fold's `current-provider` is **the provider offered last** (`folds.rs:848`, `provider_ready` at `folds.rs:298`, the setting's doc at `agent.wit:877`).
+- `ensure_after` (`reactor.rs:482`) emits `provider-wanted { strm }` and starts the session with `self.provider()`. `provider_ready` (`reactor.rs:778`) ignores an offer that isn't the chosen one and starts every waiting stream with it. `retry` (`reactor.rs:540`) also uses the global provider.
+- Resume: `session::run` calls `close_previous` (`session.rs:176`), which reads the stream's `current-session` and, if not ended, passes it to `converse` as `resume`. `converse` tries ACP `session/resume` only if `initialize` advertised `agentCapabilities.sessionCapabilities.resume` (`turn.rs:1001`, `session.rs:846-858`), otherwise it logs `session-lost`. The resumed session id goes to whatever **global** provider is current; the logged `session.provider` (`agent.wit:128`) is never consulted.
+- A session ends by `process.kill()` (`session.rs:334`), which is `killpg(SIGKILL)` of a group made with `process_group(0)` (`crates/mozaic-host/src/processes.rs:100,119`). The child gets `env_clear().envs(launch.env)` (`processes.rs:114-115`); the spawn is not logged, only a failure note with the program name (`crates/mozaic-host/src/reactors.rs:399-410`). A process's stderr goes to the extension's stderr log file (`reactors.rs:629-640`).
+- **`provider-ready` carries `env` (`agent.wit:95-110`) and is a logged fact.** Claude's extension puts `CLAUDE_CODE_EXECUTABLE` there (`extensions/claude/src/reactor.rs:316-321`). Anything secret put in `env` would land in the event log forever.
+- In a container, `launch` asks the containers extension for a command (`run-adapter` with the provider's npm `adapter` record, or `adapter-command`) and passes **no env** (`session.rs:386-440`).
+- The Claude-specific parts: `session-meta` paths `claudeCode.options.allowedTools` and `claudeCode.toolResponse` come from the provider record (`claude/src/reactor.rs:165-168`). Hard-coded: `_claude/rateLimit` (`limits.rs:7`), "Claude's 5-hour limit…" (`limits.rs:205`), "Claude usage" (`rail.rs:7-9`), "Claude restarted" / "Claude couldn't start again" (`stream.rs:813-846`), "Claude in <terminal>" (`reactor.rs:679`), the session bar's `claude` item key (`bar.rs:14`), the container sign-in hint (`container.rs:16-19`), manifest wording (`[[input-mode]] title = "Claude"`, `[[section]] title = "Claude usage"`, setting docs). In the window: `MadeBar.tsx:18,35`, `ProgressView.tsx:24,39`, `OpenedView.tsx:66,99`, `StepsView.tsx:172`, `ModeBars.tsx:30-67` (`ClaudeEnds`, class `claude-end`), `KitControls.tsx:29` (`claude-cost`).
+- Facts change by new facts or a bump with upcasters; "A query can change or go without one, since nothing logs a query" (`docs/extensions/reference.md:157`). Requests are answered by the reactor; queries by folds.
+- DS9 sandboxes never hold an agent token: Docker's proxy adds the `sbx` sign-in, and DS9 drops `CLAUDE_CODE_OAUTH_TOKEN` and `OPENAI_API_KEY` from every command it runs (`/Users/dylan.goings/source/ds9/docs/usage.md:120-128`).
+
+Verified on the web and npm (2026-12-08):
+
+- `@zed-industries/codex-acp` (0.16.0, Rust binaries) is **deprecated**: "replaced by @agentclientprotocol/codex-acp".
+- `@agentclientprotocol/codex-acp` **2.13.0** (released 2026-12-02; `2.13.1-preview.5` today) is TypeScript (`bin: dist/index.js`), Apache-2.0, maintained under the ACP org (npm maintainers Ben Brandt and aguzubiaga), depends on `@openai/codex ^0.172.0` and `@agentclientprotocol/sdk ~2.12.0`. The installed CLI is `codex-cli 0.172.0` (`/opt/homebrew/bin/codex`).
+- From its `dist/index.js` (2.13.0): `initialize` answers `loadSession: true` and `sessionCapabilities { resume, list, close, delete, fork, title, additionalDirectories, systemPrompt, options? }`. It sends standard `usage_update` (with optional `cost`). Rate limits are only formatted as text for `/status`; there is no `_claude/rateLimit`-like notification.
+- README: env `CODEX_PATH` (use a given codex), `CODEX_API_KEY` (wins) / `OPENAI_API_KEY`, `CODEX_CONFIG`, `INITIAL_AGENT_MODE`, `NO_BROWSER`, `APP_SERVER_LOGS`. Auth: ChatGPT sign-in (from `codex login`), API key, or a gateway.
+
+Assumed, not verified: that `claude-agent-acp` keeps a conversation resumable after SIGKILL while idle (it is what every agent reload does today, so I treat it as proven in practice); that Codex threads are resumable after SIGKILL while idle (Codex persists threads under `~/.codex/sessions`; to be checked by story 3's test); that a keychain item created by `/usr/bin/security` is readable by `/usr/bin/security` without a dialog (the creating tool is on the item's ACL).
+
+---
+
+## 1. A provider per session
+
+### Recommendation
+
+**Data model.** A session's provider is resolved in this order, each step additive:
+
+1. an explicit pick for that terminal, logged as a new fact **`provider-picked { provider: string }`** on the terminal's stream (empty string = "back to the default");
+2. for a resume, the provider of the logged open session (`current-session().provider`, already logged in `session-started`);
+3. the global setting `provider` (today's behavior; empty = Automatic).
+
+Folds: the stream fold keeps `picked: option<string>`; a new query **`picked-provider() -> option<string>`** returns it. No existing fact changes shape, so **no bump and no upcasters**.
+
+**A second way to offer a provider, so Automatic stays stable.** Today Automatic means "the one offered last". If Codex used `provider-ready`, every Automatic user would silently flip to whichever provider prepared last. So add a new fact **`provider-offered { provider: provider }`** on `mozaic:agent`: the same `provider` record, but "offered for sessions that name it, never chosen automatically". The fold adds it to `providers` (so the setting's choices and `chosen()` with a named setting find it) and leaves `current-provider` alone. Claude keeps `provider-ready`; Codex (and any later provider) uses `provider-offered`. Someone who sets the global setting to `codex` gets Codex everywhere through the existing `chosen()` path.
+
+**Reactor.** `Agent.provider: Option<Provider>` becomes a lookup, `provider_for(stream) -> Option<Provider>` using the order above, cached per id in `HashMap<String, Provider>`. `Stream` gains `wants: String` (the id it waits on). `ensure_after`, `retry` and `resume` use `provider_for`. `provider_ready` and a new `provider_offered` handler start only the waiting streams whose `wants` matches (or, for `provider_ready`, whose `wants` is the default). `provider-wanted { strm }` is unchanged; a provider extension that needs to know which ids are wanted calls a new request **`wanted-providers() -> result<list<string>, string>`** on `mozaic:agent`, answered by the reactor from its streams' `wants` plus the global setting (a fold on `mozaic:agent` can't see the `provider-picked` facts on each terminal's stream, so this is a request, not a query). Claude keeps reacting to `provider-wanted` exactly as today.
+
+**Resume.** `resume()` and `close_previous` already have the logged session; `ensure_after` passes its `provider` as the stream's `wants`. If that provider is not offered within the start deadline, the session fails with `session-failed { provider: "codex", … }` and the terminal shows the existing failure banner with Continue / Start fresh; Start fresh uses the terminal's pick or the default. A Codex session is never resumed into Claude.
+
+**Requests for other extensions (DS9, workflows).** A new request **`pick-provider(provider: string) -> result<_, string>`** on a terminal's stream logs `provider-picked`. If a session is live and idle, it ends it (`session-ended { reason: "you switched to Codex" }`); if a turn is running it refuses ("Stop Claude's turn first"). Callers then use the unchanged `agent-wanted` / `prompt`. Two calls, no signature change. A DS9 extension that runs the adapter in a sandbox offers its own provider id (`ds9-codex`, `ds9-claude`) with `provider-offered` and picks it.
+
+**User-visible.**
+
+- The session bar's agent menu (the `claude` item, `bar.rs:14`) gains a **Provider** group listing each offered provider with its status; choosing one calls `pick-provider`. It says "Starts a new conversation" next to a provider other than the current one.
+- A ⌘P command **"Use a provider in this terminal"** (`[[command]] id = "use-provider"`, `choices = "provider-picks"`, `front = "mozaic:terminal"`), so you can pick before typing `@` and never start a Claude you don't want.
+- Settings → Your agent → Provider keeps the global default; its doc says "the default for new terminals".
+
+### Alternatives considered
+
+- **Add `provider` to `provider-wanted` and `prompt`/`agent-wanted`.** Changes a fact (bump, upcasters, and every provider's pinned `mozaic:agent/facts@0.13.0` in `extensions/claude/wit/claude.wit`) and two request signatures other extensions call. Rejected: a new request plus a new fact does the same additively.
+- **An input-mode prefix per provider (`@` Claude, `%` Codex).** Each `[[input-mode]]` is a static manifest table, so each provider would need its own prefix, history, bar and attach wiring, and the terminal's conversation would split in two. Rejected for v1; it could come later as a setting.
+- **A per-project setting (`.mozaic` file or settings keyed by folder).** Useful but needs a folder-keyed settings shape the repo doesn't have. Deferred; the terminal pick plus the global default cover v1.
+- **Codex uses `provider-ready` too.** Breaks Automatic for everyone with both CLIs installed. Rejected.
+
+### Risks
+
+- **Data loss:** resuming a session id with the wrong provider loses the conversation (`session-lost`). Prevented by resuming with the logged provider and failing loudly rather than falling back.
+- Switching providers ends the current conversation. The bar says so before you choose; a running turn refuses.
+- **Resources:** picking after typing `@` has already started the default session (≈750 MB for a few seconds). The ⌘P command avoids it.
+
+### Unsettled visible choices
+
+1. Where you pick: (a) a Provider group in the agent menu on the session bar, (b) a separate chip on the bar showing the provider, (c) only ⌘P, (d) a per-terminal title-bar menu. **Pick (a) plus the ⌘P command.**
+2. What switching does to the conversation: (a) ends it and starts fresh, (b) refuses while a conversation exists, (c) asks first with a confirm card. **Pick (a), with the note in the menu.**
+3. Whether the terminal pick survives the terminal clearing (`clear`): (a) yes, (b) resets to the default. **Pick (a).**
+
+---
+
+## 2. Codex
+
+### Recommendation
+
+**Adapter:** `@agentclientprotocol/codex-acp`, pinned at **2.13.0** or newer stable (never `preview`), installed by npm into the extension's cache exactly the way Claude installs `claude-agent-acp` (`claude/src/reactor.rs:242-280`). It is the maintained successor of Zed's adapter, written in TypeScript so the same `adapter { npm, version, entry }` record lets the containers extension install it inside a container. It bundles a matching `@openai/codex`.
+
+**New extension `extensions/codex`** (≈300 lines, modelled on `extensions/claude`, sharing nothing at runtime):
+
+- On `provider-wanted`, run a probe like Claude's `PROBE`: `node`, `codex` on PATH, `codex --version`. Report `provider-changed` with `preparing`, then `ready` or `unavailable` ("codex isn't on your login shell's PATH" is *not* fatal: the bundled codex works).
+- Install only when `wanted-providers` names `codex` or the agent setting is `codex`, so a Claude-only user who has Codex installed never gets an npm install. Then emit **`provider-offered`**.
+- Pick the newest adapter whose `@openai/codex` range admits the installed codex version (`npm view @agentclientprotocol/codex-acp@>=2.13.0 version dependencies --json`), remembered in `matches.json` as Claude does. Set `CODEX_PATH` to the found codex so your own version and `~/.codex/config.toml` apply; if none matches, use the bundled codex (no `CODEX_PATH`), mirroring Claude's bundled fallback on `session-failed`.
+- `sign-in`: "Run codex login in this terminal, then ask again". Codex's ChatGPT sign-in lives in `~/.codex/auth.json`, written by `codex login`. Mozaic never calls ACP `authenticate` (the agent already treats "Authentication required" as a hint to show `sign-in`; its wording in `container.rs:16-19` must come from the provider).
+- `meta: None` (Codex has no `claudeCode.*` keys), `start-mode` from a setting `codex.start-mode` mapped to `INITIAL_AGENT_MODE` (default empty, the adapter's own default).
+- Settings: `auth = "sign-in" | "api-key"` (default `sign-in`), see §3.
+
+**What in agent must become provider-neutral** for a Codex session to work end to end:
+
+1. Provider per session (§1). Without it Codex can't run beside Claude at all.
+2. Names from the session's provider, not literals: every "Claude" in `stream.rs`, `limits.rs`, `rail.rs`, `reactor.rs:679`, `container.rs` reads `provider.name` of the stream's session (the `name` field already exists). The session bar keeps the item key `claude` (renaming a key is a rename; the window doesn't depend on it except through hosts) but labels it with the provider name.
+3. `_claude/rateLimit` stays Claude's; usage limits are simply never read for Codex. The Claude usage rail section stays Claude's.
+4. Quiet reads: Claude learns "tools that run without asking" from `claudeCode.options.allowedTools`. Codex has no such key, so Mozaic's read tools will ask in Codex until a provider-neutral way exists. Accept for v1 and say so in the guide.
+5. Edits: Codex sends ACP `diff` content, which `has_diff`/`file_changes` already read (`session.rs:120-130`); exact patches through `toolResponse` are Claude-only, so edit counts are approximate for Codex.
+
+**Declaring features, so the window shows nothing it lacks.** Most features are detected, not declared: resume (`sessionCapabilities.resume`), steering (`_meta.steering`), cost (a `usage_update` with `cost`), the context meter (any `usage_update`), the plan (any `plan` update), subagents (any child session). The bar already omits `cost` and `context-meter` when absent (tests at `bar.rs:405,431`). Two things need a declaration because their absence can't be seen: **usage limits** and **exact edits**. Put them in the new fact only: `provider-offered` carries a second field **`features: provider-features`**, a record `{ usage-limits: bool, exact-edits: bool, quiet-reads: bool }`. (`provider-ready` stays as is; for Claude the fold treats all three as true.) A new query **`session-features() -> option<provider-features>`** on the terminal stream lets the window and `bar.rs` drop "Claude usage" lines, the carry-on countdown for an agent that can't resume, and the "Ask without asking" note.
+
+**Window.** Window strings take the provider name from data: `ProgressView`'s "Claude's plan" → `${name}'s plan` from the `progress` item's label (agent already builds it); `MadeBar`'s `makerSaid`, `OpenedView`, `StepsView` the same; `ModeBars`' `ClaudeEnds` component and CSS classes keep their names (internal). Icons: a neutral `agent` icon for non-Claude providers (`NamedIcon name="claude"` only when the provider is `claude`).
+
+### Alternatives considered
+
+- **Deprecated `@zed-industries/codex-acp`** (Rust binaries per platform). No more updates; native binaries complicate containers. Rejected.
+- **Community adapters** (`sagemathinc/codex-acp` fork, Go `beyond5959/acp-adapter`, Dart `dart_acp_codex`). Smaller user bases, not ACP-org maintained. Rejected.
+- **Codex's own app-server protocol without ACP.** Would mean a second session engine in agent. Rejected: ACP is the agent's whole contract.
+- **Folding Codex into `extensions/claude` as "providers".** Couples two vendors' release cadences in one extension. Rejected; one extension per provider matches the extension model and lets you disable one.
+
+### Risks
+
+- **Codex in DS9 sandboxes** signs in through `sbx` (`ds9 login codex`); the adapter must then run with `NO_BROWSER=1` so it doesn't offer a browser sign-in in a sandbox. The ds9 extension's provider sets that.
+- Adapter churn: 2.13.x is weekly. Pinning `>=2.13.0` stable and matching the codex range keeps it from breaking on a codex upgrade.
+- Codex's approval/sandbox modes are config options the generic `set-option` already handles; their wording is Codex's own.
+
+### Unsettled visible choices
+
+1. The input mode's title and placeholder (`Claude`, "Ask Claude · ⌫ for the shell") for all sessions: (a) keep "Claude", (b) "Agent" / "Ask your agent", (c) the session's provider name, if the window gets it from `session-bar` rather than the manifest. **Pick (c), falling back to (a) before a session starts.**
+2. The icon for a Codex session: (a) a generic agent icon, (b) a Codex mark, (c) none. **Pick (a)**; vendor marks are a branding question.
+3. "Claude usage" on the top rail when you use only Codex: (a) keep it, (b) hide it when no Claude session has ever run. **Pick (b).**
+
+---
+
+## 3. API keys
+
+### Recommendation
+
+**Where the key lives:** the macOS login keychain, as a generic password with service **`mozaic.<provider>`** (`mozaic.anthropic`, `mozaic.openai`) and account **`api-key`**. Nothing about the key lives in `settings.toml`, a fact, the log, content, or a tool result. The only thing in settings is a choice: the provider extension's **`auth = "sign-in" | "api-key"`** (default `sign-in`, today's behavior).
+
+**How you set it:** new CLI commands (the CLI changes freely):
+
+- `mozaic key set anthropic|openai`: runs `/usr/bin/security add-generic-password -U -s mozaic.<p> -a api-key -w` with `-w` **last and without a value**, so `security` itself prompts for the key with no echo. The key never appears in argv, in Mozaic's process, or in a shell history.
+- `mozaic key status`: runs `security find-generic-password -s mozaic.<p> -a api-key` (no `-w`), printing only "set" / "not set".
+- `mozaic key clear <p>`: `security delete-generic-password`.
+
+Settings → Your agent → Provider shows "API key: set / not set · run `mozaic key set openai` in a terminal" through a provider status `detail`; the window never handles the key.
+
+**How it reaches the adapter (on the Mac):** the provider extension never reads the key. When `auth = "api-key"`, it offers a provider whose `program` is `/bin/sh` and whose `args` are a fixed wrapper:
+
+```
+/bin/sh -c 'k=$(/usr/bin/security find-generic-password -s "$1" -a api-key -w) || { echo "no API key: run mozaic key set $2" >&2; exit 78; }; export "$3=$k"; shift 3; exec "$@"' sh mozaic.openai openai OPENAI_API_KEY <node> <adapter entry>
+```
+
+The key is fetched inside the child at spawn time, exported only into the adapter's environment, and `exec` keeps the pid. The logged `provider-offered`/`provider-ready` holds only the service name. Claude: `ANTHROPIC_API_KEY` (Claude Code uses it in preference to the subscription when set). Codex: `CODEX_API_KEY`. An adapter that exits 78 shows the existing "couldn't start" banner with the stderr reason.
+
+**Inside containers and sandboxes:** keys are **not** passed in v1.
+
+- DS9 sandboxes: DS9's rule is that a sandbox never holds an agent token; `sbx` stores the sign-in and Docker's proxy adds it (`ds9/docs/usage.md:120-128`). A keyed session in a sandbox uses `sbx secret set anthropic|openai` (an API key is a kind of sbx secret), done with `ds9 login`. Mozaic's key stays on the Mac.
+- Mozaic's Docker containers: `launch` passes no env inside (`session.rs:427-436`), so a keyed provider inside a container falls back to "sign in inside the container" as today. A follow-up could let `run-adapter` take env *names* and use `docker exec -e NAME` (value from the exec's own env, so not in argv), wrapped by the same keychain shell.
+
+**Cost for keyed sessions:** both adapters report `usage_update.cost` (Claude already does, folded into `usage.cost`; Codex declares `cost` in its schema). Keyed sessions show the existing cost item on the bar; `sessions` (§4) includes it. No new accounting.
+
+### Alternatives considered
+
+- **Key in `settings.toml`** (a `secret` setting). Any reactor can read every extension's settings through WASI. Rejected.
+- **Agent reads the key with `security … -w` and puts it in `Command.env`.** Works, keeps it out of facts, but the key passes through a reactor's memory and stdout messages, and a stray `eprintln!` of the command would land it in the stderr log. Rejected in favour of fetching it in the child.
+- **Keys in the login shell's environment** (`export OPENAI_API_KEY` in `.zshrc`). Works today with no code, but reaches every process Mozaic spawns, every terminal, every container `docker exec` that forwards it. Note it as the thing to stop doing.
+- **A secret-store extension with a `secret` request.** Needs request payloads (which the daemon may trace) to carry the value. Rejected.
+
+### Risks
+
+- **Private data leak:** a key in `provider-*` facts would live in the log forever. The wrapper design keeps only the service name there; add a unit test that the offered provider's `env` and `args` never contain the value (use a fixture keychain-less fake `security` on PATH in tests).
+- Keychain access dialog the first time if the item was created by another tool; `mozaic key set` creates it with `/usr/bin/security`, which avoids it.
+- A login-shell `OPENAI_API_KEY` still leaks to every adapter (`processes.rs:114-115` passes the login env). Document it.
+
+### Unsettled visible choices
+
+1. Where you enter a key: (a) `mozaic key set` in a terminal, (b) a Settings field that opens a terminal running it, (c) Keychain Access by hand. **Pick (a), with (b) as a button later.**
+2. Whether a keyed session is marked: (a) "API key" in the agent menu, (b) cost always shown, (c) nothing. **Pick (a) and (b).**
+
+---
+
+## 4. Resource limits
+
+### Recommendation
+
+**Parking, not ending.** A stopped-for-resources session is **parked**: its process group is killed exactly as on an agent reload, but the conversation stays open in the log so the next prompt resumes it with `session/resume`. New fact on the terminal stream **`session-parked { reason: string }`** (reasons: "idle for 20 min", "too many live sessions", "memory is low"). The fold sets `session.parked: option<string>` on `current-session` (a query, so no bump); `session-started` (logged again on resume) clears it. `resume()` at agent start skips parked sessions, so a restart no longer wakes them all.
+
+**What counts as idle** (all must hold, checked in the reactor's `Shared`): phase `Ready`; `!running`; no open runs or subagents (`runs`, `subagents`); no pending asks or questions; no `terminal_run` command watched for this stream (`watching`); no planned carry-on; and the last turn ended or prompt arrived more than `park-idle-after` ago. **Only a session whose `initialize` advertised `sessionCapabilities.resume` may be parked**; any other stays live (an agent that cannot resume is never stopped by limits, and `sessions` shows `resumable: false`).
+
+**Settings** (in agent's `[settings]`, group "Resources" in "Sessions"; every default is today's behavior):
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `park-idle-after` | minutes | `0` (never) | Park a session idle this long. |
+| `most-live-sessions` | count | `0` (no cap) | Starting one more parks the least recently used idle session first; if none is idle, it starts anyway and the Inbox says why. A working session is never parked. |
+| `when-memory-is-low` | enum `nothing` / `park-idle` | `nothing` | On macOS pressure `warn`, park idle sessions least recently used first until pressure is normal; on `critical`, park every idle session. |
+| `measure-memory` | bool | `false` | Measure each session's memory for `sessions` and the panel. |
+
+**Preset** `[[preset]] id = "light"`, name "Light on memory": `park-idle-after = 20`, `most-live-sessions = 4`, `when-memory-is-low = "park-idle"`, `measure-memory = true`. Dylan turns it on once in Settings or ⌘P.
+
+**Checks run on one timer** in the agent reactor every 60 s (`mozaic_reactor::sleep`), only when any of the settings is non-default. Each check is bounded by the number of live sessions, never by history.
+
+**Memory pressure:** spawn `/usr/sbin/sysctl -n kern.memorystatus_vm_pressure_level` (1 normal, 2 warn, 4 critical). One tiny process a minute.
+
+**Measuring real memory per session:** with `measure-memory` on, the launch wraps the adapter (or the keychain wrapper) in `/bin/sh -c 'echo $$ > "$1"; shift; exec "$@"' sh <cache>/pids/<stream-hash> …`. Because of `process_group(0)`, that pid is the group id. Each minute, spawn `ps -axo pgid=,rss=` (numbers only, no commands, no environments) and sum RSS per known group. This counts the adapter, Claude Code or Codex, and the MCP servers they start (they inherit the group), i.e. the ≈750 MB figure. Readings stay in reactor memory, never in facts. A container or sandbox session counts only its local carrier.
+
+**Structured `sessions` request** on `mozaic:agent`, answered by the reactor (it alone knows live/parked/memory), for a Control panel to poll while shown, and a `[[tool]]` so an agent can ask:
+
+```
+record session-row {
+  strm: string,            // the terminal stream
+  title: string,           // terminal name, as `terminal_name` gives it
+  workspace: option<string>,
+  provider: string, provider-name: string,
+  session-id: option<string>,
+  cwd: string,
+  state: session-row-state, // starting, working, waiting-on-you, idle, parked, failed, ended
+  parked: option<string>,   // why
+  resumable: bool,
+  inside: option<string>,   // container or sandbox it runs in
+  since: u64,               // ms: state began
+  last-active: u64,         // ms: last prompt or update
+  memory: option<u64>,      // bytes, when measured
+  context: option<usage>,   // used/size/cost, as usage-changed folded it
+}
+sessions: func() -> result<list<session-row>, string>;
+park: func() -> result<_, string>;   // on a terminal stream: park it now (Control's Stop)
+```
+
+`mozaic claudes` keeps its printed text; a new `mozaic sessions [--json]` prints the request's answer.
+
+**What the panel shows for a parked session:** the progress line (`claude-state`) gets a new state **Parked**: "Parked to save memory · picks up where it left off when you ask", grey dot on the title bar and tab. The session bar keeps its last options. Typing `@` resumes it (same path as a reload: `agent-wanted` → `ensure_after` → `session/resume`), a few seconds, with the progress line saying "Resuming…". If resume fails, the existing `session-lost` banner says so and the new conversation starts.
+
+### Alternatives considered
+
+- **End idle sessions (`session-ended`) and let the next prompt start fresh.** Loses the conversation. Rejected (data loss).
+- **Close stdin or SIGTERM for a graceful stop.** Needs a host change (`reactor.wit` has only `kill`). Not needed: SIGKILL while idle is what every reload does. Kept as an upstream wish, not a dependency.
+- **One adapter process for many sessions** (ACP allows several sessions per connection). Would save the adapter's 130 MB, but Claude Code still runs per session and it couples session lifetimes. Rejected for v1.
+- **Memory readings as facts.** A fact a minute per session bloats the log forever. Rejected; readings live in the reactor.
+
+### Risks
+
+- **Data loss:** parking a session with a background subagent, a watched command or a pending question would cut work off. The idle definition excludes all of them, and the replay tests cover each. Parking never touches a session that can't resume.
+- **Resources:** the checks run only when enabled; `ps` without `-E`/`command` keeps the scan cheap and keeps other processes' environments (which may hold keys) out of the reactor.
+- Resume after a long park may hit an adapter upgrade in between; that path is the same as a reload after a deploy and ends in `session-lost` at worst.
+- One reactor still holds every session; a reactor crash restarts all live ones. Parking reduces how many there are; it doesn't fix this.
+
+### Unsettled visible choices
+
+1. The word: (a) Parked, (b) Asleep, (c) Paused, (d) Stopped. **Pick (a) Parked**, because "Stopped" already means something else on the progress line.
+2. Defaults in the preset: (a) 20 min / 4 live, (b) 10 min / 3, (c) 60 min / 6. **Pick (a).**
+3. Whether parking announces itself: (a) only on the line, (b) an Inbox note, (c) a line in the turn history. **Pick (a).**
+
+---
+
+## 5. Sessions on streams that are not terminals
+
+### Recommendation
+
+**Not in v1.** The agent is bound to terminals throughout: the spawn tags the terminal (`Command.terminal`, `session.rs:395`), the folder comes from `terminal_cwd`, the session ends on `mozaic:terminal` `session-ended` (`reactor.rs:945`), `@` input, attachments, `| @` piping and `claude-state` are all terminal-shaped. Making a second kind of stream means a parallel lifecycle (who ends it, who resumes it, which workspace shows its asks).
+
+**Minimal v1 approach:** an extension that needs a session (a workflow, a DS9 automation) **opens a terminal** in a workspace (an "Agents" workspace it owns, or beside the panel that asked) through `mozaic:workspace/requests`, then calls `pick-provider` (if it wants one), `agent-wanted(cwd)` and `prompt(...)` on that terminal's stream, and reads the answer with the existing `latest-said` / `said-at` queries or reacts to `turn-finished`. The design relic already settles that "the answer goes to a terminal's session" (`design-relic.md:36,160`). Closing the terminal ends the session; parking (§4) keeps an unattended one cheap. Document the recipe in the extension guide with a template-sized example.
+
+### Alternatives considered
+
+- **Sessions on any stream, owned by the extension** (`agent-wanted` on a thread stream, plus an `end-session` request). Needs answers for the end, resume and ask routing; postpone until a real thread extension exists.
+- **A hidden terminal kind** (a terminal with no panel). Needs window/workspace support for invisible panels; not worth it before the above shows a need.
+
+### Risks
+
+- Extra terminals clutter a workspace; the "Agents" workspace keeps them together and the parking preset keeps them cheap.
+
+### Unsettled visible choices
+
+1. Where a workflow's terminal opens: (a) its own "Agents" workspace, (b) beside the panel that asked, (c) a new tab in the current workspace. **Pick (a).**
+
+---
+
+## Story breakdown (dependency order, one pull request each)
+
+1. **A provider for each terminal (agent).** `provider-offered` and `provider-picked` facts, `picked-provider` query, `pick-provider` and `wanted-providers` requests, `provider_for` in the reactor, resume with the logged provider. Tests first: extend `fixtures/extensions/provider` to offer two ids (one through `provider-offered`), two terminals each on its own, a restart resuming each with its own, Automatic unchanged when a second provider is offered. *Done when* two terminals run different providers and survive `agent` reload. Checks: `cargo test -p agent-extension`, replay tests with `--include-ignored`, `scripts/build-wasm`.
+2. **Provider-neutral names and features (agent + window).** Names from the session's provider in `stream.rs`, `limits.rs`, `rail.rs`, `container.rs`, `reactor.rs:679`; `provider-features` on `provider-offered`; `session-features` query; window strings from data. *Done when* a fake provider named "Fake" shows no "Claude" anywhere in its terminal. Checks: agent tests, `bun run typecheck`, `bun run check`, `bun run test`, `scripts/window` look.
+3. **Codex provider (`extensions/codex`).** Probe, adapter match and install, `CODEX_PATH`, `provider-offered`, sign-in hint, bundled fallback; a small fake ACP agent `fixtures/agents/codex.mjs` (advertises `resume`, sends `usage_update` with cost, no `_claude/*`) for the agent's tests, plus one recorded real Codex transcript for `replay.rs`. *Done when* a terminal picked to Codex runs a turn with a tool call and an edit, and resumes after a reload. Checks: `cargo test -p codex-extension`, agent replay tests, `scripts/build-wasm`.
+4. **Pick a provider in the window.** Provider group in the session bar's agent menu, ⌘P "Use a provider in this terminal" (`provider-picks` request). *Done when* you can switch a terminal to Codex from either place and the bar names it. Checks: window tier, `scripts/window` look.
+5. **API keys in the Keychain.** `mozaic key set|status|clear`, the `auth` setting in claude and codex, the keychain wrapper, a test that offered providers never carry the value (fake `security` on PATH). *Done when* a Codex session runs on `CODEX_API_KEY` from the keychain with nothing in the log. Checks: `cargo test -p mozaicd --bin mozaic`, claude/codex tests, `scripts/build-wasm`.
+6. **`sessions` request and memory readings.** `session-row`, `sessions`, `park`, `measure-memory`, the pid-file wrapper, `mozaic sessions --json`. *Done when* `mozaic sessions --json` lists every terminal's session with state and bytes. Checks: agent tests, CLI tests, `scripts/build-wasm`.
+7. **Park idle sessions and resume on demand.** `session-parked`, idle rules, `park-idle-after`, `most-live-sessions`, `when-memory-is-low`, "Light on memory" preset, Parked state on the line, `resume()` skipping parked sessions. Tests: each idle exclusion (subagent, watched command, question, carry-on) keeps the session live; a parked session resumes on the next prompt; a non-resumable fake is never parked. *Done when* with the preset on, an idle terminal parks after the time and `@` brings back its conversation. Checks: agent tests incl. replay, window tier, `scripts/build-wasm`.
+8. **Guide: providers, keys, resources, and agent sessions for other extensions.** Extension guide and reference (the terminal recipe of §5, `provider-offered` for provider authors). *Done when* `bun scripts/docs-lists.ts` passes. Checks: docs tier.
+
+## Top risks
+
+1. **Data loss from parking or a wrong-provider resume:** strict idle rules, resumable-only parking, resume with the logged provider.
+2. **API key in the event log** through `provider-*` env: keys are fetched by a wrapper inside the adapter's own process; facts hold only the keychain service name.
+3. **Automatic flipping providers** once Codex is installed: Codex offers with the new `provider-offered`, never `provider-ready`.

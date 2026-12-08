@@ -1,0 +1,1 @@
+`resume()` resumes with the global provider, not `session.provider`, so changing the setting and restarting sends a conversation id to the wrong agent and loses it. A1 fixes it.

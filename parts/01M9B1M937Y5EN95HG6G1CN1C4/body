@@ -1,0 +1,1 @@
+Both members found the pid-file trick: `exec` keeps the pid, and the host makes it the group leader. agent-B's fold query and on-demand reading won.

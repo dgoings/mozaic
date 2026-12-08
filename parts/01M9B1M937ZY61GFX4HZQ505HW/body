@@ -1,0 +1,1 @@
+`mozaic lint` checks that every query and request is a `[[tool]]`, named by another table, or listed in `not-tools`.

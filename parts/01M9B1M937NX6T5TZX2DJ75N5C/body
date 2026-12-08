@@ -1,0 +1,1 @@
+`provider.env` is logged inside `provider-ready`, kept forever. No secret may go there; the keyed wrapper reads the key at spawn instead.

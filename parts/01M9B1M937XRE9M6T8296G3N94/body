@@ -1,0 +1,1 @@
+agent-A spotted the risk (Automatic flipping to Codex once installed); agent-B's design did not handle it. The orchestrator kept agent-B's single offer path and added the gate, with agent-A's fact as the fallback.

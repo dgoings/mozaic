@@ -1,0 +1,1 @@
+`restarted()` resumes every terminal in every workspace, at about 750 MB each. `resume-at-start = cut-off` removes this.

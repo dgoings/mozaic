@@ -1,0 +1,1 @@
+The host spawns each program as a process-group leader and kills with SIGKILL of the group. A `/bin/sh` wrapper that writes `$$` and `exec`s keeps the pid, so summing `ps` RSS per group measures the adapter, the agent CLI and its MCP servers without a host change.
