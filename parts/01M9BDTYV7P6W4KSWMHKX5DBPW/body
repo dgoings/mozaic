@@ -1,0 +1,1 @@
+Left for the final whole-app check: Cmd-W on a pane's tab, a file opened beside, and the replace-the-focused-pane case (unit test only). The include picker's cancel does not clear its filling state. Stepping tabs or opening from Overview while every pane is full swaps the focused pane's panel; the swapped panel stays an open tab (unsettled visible choice 1, as built).
