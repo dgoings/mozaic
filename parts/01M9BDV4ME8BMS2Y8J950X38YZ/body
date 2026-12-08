@@ -1,0 +1,1 @@
+One run of the real tier on the integration tree (all nine reviewed branches merged, no conflicts) covered all eight branch pushes: 235 s warm, against 483 s for the first push of the same tree. Three other agents were reading and one was building at the time.
