@@ -1,0 +1,1 @@
+Indexing runs 50 files per message with a sleep(0) between, so 2,000 files of 64 KB stay inside the per-message fuel.
