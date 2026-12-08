@@ -40,4 +40,19 @@ describe("shortcuts", () => {
       "New Workspace…",
     ])
   })
+
+  it("list Split Right and Split Down in the Window menu, on keys nothing else uses", () => {
+    const commands = MENU_COMMANDS.flatMap(({ commands }) => commands)
+    const windowMenu = MENU_COMMANDS.find(({ menu }) => menu === "Window")?.commands ?? []
+    const found = (command: string) => commands.find((each) => each.command === command)
+    expect(windowMenu.map(({ command }) => command)).toEqual(expect.arrayContaining(["split-right", "split-down"]))
+    expect(found("split-right")).toMatchObject({ label: "Split Right", keys: "CmdOrCtrl+D" })
+    expect(found("split-down")).toMatchObject({ label: "Split Down", keys: "Shift+CmdOrCtrl+D" })
+    expect(found("split-alone")).toMatchObject({ keys: "" })
+    for (const command of ["split-right", "split-down"]) {
+      const each = found(command)
+      if (!each) throw new Error(`no ${command}`)
+      expect(clashes(commands, {}, each)).toEqual([])
+    }
+  })
 })
