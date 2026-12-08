@@ -19,10 +19,10 @@ use crate::mozaic_agent::{
     ProviderChosen, ProviderPick, ProviderPicks, ProviderPicksReply, ProviderReady,
     ProviderStatuses, ProviderWanted, Providers, ProvidersListed, Question, QuestionAnswer,
     Reactor, RecentPrompts, RecentPromptsReply, ResumeWanted, ResumeWantedReply, RetryStart,
-    RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SetOption,
-    SetOptionReply, Settings, StartFresh, StartFreshReply, StreamProvider, SubagentPart,
-    SubagentText, SubagentTextReply, TellClaude, TellClaudeReply, ToolLines, ToolText,
-    ToolTextReply, WhenShellMoves, WouldCutOff,
+    RetryStartReply, SaidAt, SessionEnded, SessionOptions, SessionOptionsReply, SessionState,
+    Sessions, SessionsPrinted, SessionsPrintedReply, SetOption, SetOptionReply, Settings,
+    StartFresh, StartFreshReply, StreamProvider, SubagentPart, SubagentText, SubagentTextReply,
+    TellClaude, TellClaudeReply, ToolLines, ToolText, ToolTextReply, WhenShellMoves, WouldCutOff,
 };
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures::channel::oneshot;
@@ -42,6 +42,7 @@ use crate::excerpt::excerpt_label;
 use crate::questions::turn_of;
 use crate::restart::STARTED;
 use crate::session;
+use crate::sessions;
 use crate::turn::{
     Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, claimed, copied,
     folder_name, holding, looking_at, offered_options, pointed_at, prompted, provider_choices,
@@ -239,6 +240,14 @@ fn terminal_cwd(terminal: &str) -> Option<String> {
 
 fn terminal_name(terminal: &str) -> String {
     terminal_cwd(terminal).map_or_else(|| "terminal".to_owned(), |cwd| folder_name(&cwd, &home()))
+}
+
+pub fn panel_name(terminal: &str) -> String {
+    terminal_cwd(terminal).map_or_else(String::new, |cwd| folder_name(&cwd, &home()))
+}
+
+pub fn workspace_name(panel: &str) -> String {
+    workspace_of(panel).map_or_else(|_| String::new(), |workspace| workspace.name)
 }
 
 fn workspace_of(panel: &str) -> Result<Workspace, String> {
@@ -1193,6 +1202,15 @@ impl Reactor for Agent {
         Ok(Answer::Now(WitResult::from(held)))
     }
 
+    fn sessions_printed(
+        &mut self,
+        event: Event<SessionsPrinted>,
+    ) -> Result<Answer<SessionsPrintedReply>, String> {
+        let printed = mozaic_reactor::query(PROVIDERS, &Sessions {})
+            .and_then(|rows| sessions::printed(&rows, &event.payload.args, crate::account::now()));
+        Ok(Answer::Now(WitResult::from(printed)))
+    }
+
     fn provider_choices(
         &mut self,
         _event: Event<ProviderChoices>,
@@ -1639,12 +1657,21 @@ impl Restarted for Agent {
         else {
             return Ok(());
         };
-        let terminals: Vec<String> = workspaces
+        let mut terminals: Vec<String> = workspaces
             .into_iter()
             .flat_map(|workspace| workspace.panels)
             .filter(|panel| panel.kind == TERMINAL)
             .map(|panel| panel.panel)
             .collect();
+        let live = mozaic_reactor::query(PROVIDERS, &Sessions {}).unwrap_or_default();
+        for row in live
+            .into_iter()
+            .filter(|row| row.state == SessionState::Live)
+        {
+            if !terminals.contains(&row.strm) {
+                terminals.push(row.strm);
+            }
+        }
         for terminal in terminals {
             self.resume(&terminal, reason);
             self.rewatch(&terminal);

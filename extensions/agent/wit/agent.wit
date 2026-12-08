@@ -261,6 +261,37 @@ interface types {
     unknown,
   }
 
+  /// How a session went down: it ended on its own, it was stopped, or it failed.
+  enum session-down-how {
+    ended,
+    stopped,
+    failed,
+  }
+
+  /// How a terminal's agent session stands in the list of sessions.
+  enum session-state {
+    live,
+    stopped,
+    ended,
+    failed,
+  }
+
+  /// One terminal's agent session in the list of every session: where it is, which provider runs it, where that runs, how it stands, and when that last changed. `workspace` and `panel` are empty when the terminal couldn't be found when it started.
+  record session-row {
+    strm: string,
+    panel: string,
+    workspace: string,
+    provider: string,
+    provider-name: string,
+    place: option<string>,
+    state: session-state,
+    /// When its state last changed, in milliseconds since 1970.
+    since: u64,
+    /// Why it isn't live: the short text its terminal shows.
+    reason: option<string>,
+    cost: option<cost>,
+  }
+
   /// What would be cut off if agent restarted now, in one terminal: the tool call running, the subagents working, a question waiting on you, or a turn about to carry on. Writing and thinking don't count, since a restart carries those on.
   record mid-work {
     /// The tool call running now, by its title.
@@ -418,7 +449,7 @@ interface types {
 }
 
 interface facts {
-  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-pick, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry};
+  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-pick, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry, session-down-how};
 
   /// An agent provider was offered, such as Claude, with how to start it.
   record provider-ready {
@@ -469,6 +500,22 @@ interface facts {
 
   /// A terminal's agent session ended, for `reason`.
   record session-ended {
+    reason: string,
+  }
+
+  /// The terminal on stream `strm` has an agent session running with `provider`, in the folder `cwd`, in the panel and workspace `panel` and `workspace` name, empty when they couldn't be found. Logged on `mozaic:agent` when a session starts or resumes, never while it runs.
+  record session-live {
+    strm: string,
+    provider: string,
+    cwd: string,
+    panel: string,
+    workspace: string,
+  }
+
+  /// The session on stream `strm` is no longer running: it ended, was stopped, or failed, for `reason`, the short text its terminal shows. Logged on `mozaic:agent` when it happens.
+  record session-down {
+    strm: string,
+    how: session-down-how,
     reason: string,
   }
 
@@ -807,6 +854,8 @@ interface requests {
   provider-picks: func() -> result<list<entry>, string>;
   /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
+  /// `mozaic sessions`: lists each agent session on its own line with its panel, provider, state, and when that last changed, or as JSON with `--json`.
+  sessions-printed: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
 }
 
 interface folds {
@@ -817,12 +866,13 @@ interface folds {
     permission-asked, permission-answered, question-asked, question-answered, answer-changed, turn-finished, turn-interrupted,
     excerpt-attached, excerpt-detached, attachments-sent,
     subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
-    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed
+    command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed,
+    session-live, session-down
   };
 }
 
 interface queries {
-  use types.{attached-excerpt, carry-on, mid-work, provider, provider-status, said, session, subagent, turn, turn-question, usage-limit};
+  use types.{attached-excerpt, carry-on, mid-work, provider, provider-status, said, session, session-row, subagent, turn, turn-question, usage-limit};
   use mozaic:ui/streams@0.1.0.{stream-item};
   use mozaic:ui/section@0.1.0.{step};
   use mozaic:ui/input-mode@0.1.0.{field-attachment, bar-item};
@@ -889,6 +939,8 @@ interface queries {
   claude-usage: func() -> list<block>;
   /// The Claude usage button's percent, for whichever limit is nearest its end, in its tone, with every limit read out. Asked on `mozaic:agent`.
   usage-status: func() -> option<item>;
+  /// Every terminal's agent session, newest change first, at most 200: its panel and workspace, provider, where it runs, whether it is live, stopped, ended, or failed, and when that last changed. When the list is full the oldest change that isn't live is dropped, and a live session never is. Asked on `mozaic:agent`.
+  sessions: func() -> list<session-row>;
 }
 
 interface settings {
