@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/package.json:57","scripts/package:25","app/scripts/build.ts:57"],"kind":"codebase","title":"The packaged app carries dist/fonts without a change to package.json"}}

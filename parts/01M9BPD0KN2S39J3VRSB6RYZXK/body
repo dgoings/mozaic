@@ -1,0 +1,1 @@
+electron-builder files is dist/**/* and build.ts renames the built folder to dist, so the copied fonts folder is packed. Not run: a package build signs and notarizes. Not checked at run time: a font loaded from inside the packed archive.
