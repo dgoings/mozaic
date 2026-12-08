@@ -1,0 +1,1 @@
+After a move the `place` changes from `· laptop` to `· cloud`. If the agent treats a changed `provider-ready` for the same id as a provider change and ends the session, keep the side out of `place` (`sandbox <box>`) and show the side only in the Sandboxes row and `provider-sandbox`. Find out in S3a against A1 and A2, and record it as an outcome.

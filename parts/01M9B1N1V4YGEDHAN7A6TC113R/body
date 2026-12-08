@@ -1,0 +1,5 @@
+A terminal uses a sandbox when its provider is `ds9/<box>`: set by the Sandboxes row ("Use in this terminal", "Open a terminal for it"), the ⌘P command "Ask Claude in a sandbox…", `run-in-sandbox`, or the agent's own picker once the provider has been offered. All of them call the agent's `choose-provider("ds9/<box>")` on the terminal's stream.
+
+The ds9 reactor offers a provider only in answer to a `provider-wanted` whose stream's `stream-provider` is one of its ids (AG-2), never on its own, so a terminal on Automatic never switches to a sandbox by accident. The offer carries AG-9's `folder` and `place`.
+
+Codex and shell sandboxes are listed in the panel but not offered. The leak that terminal placement would close by construction (the Mac terminal's output reaching the sandbox) is covered in v1 by DS-4: the sandbox's own terminal is a Mac terminal, so its reads ask like any other.

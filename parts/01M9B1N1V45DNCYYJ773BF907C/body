@@ -1,0 +1,15 @@
+**Packaging.** Erasable-syntax TypeScript in a workspace package, so `bun run typecheck`, `bun run check` and `bun run test` cover it. `build.ts` bundles three entries (`carrier`, `holder`, `attach`) with `bun build --target=node --format=esm` into `extensions/ds9/link/`. `test/bundles.test.ts` rebuilds and compares (`UPDATE_GOLDEN=1` rewrites). The reactor embeds the bundles with `include_str!`, hashes them, and writes them to `~/Library/Caches/Mozaic/ds9/link/<hash>/` (temp name, then rename). The carrier uploads `holder.mjs` and `attach.mjs` into the sandbox under the same hash, so a carrier and holder always speak the same frame version. No `MOZAIC_SDK`.
+
+**Frames.** One JSON object per line, `v: 2`. `parsed(line)` never throws; a bad line is logged and dropped; lines over 8 MB are refused. Channels: `hello`, `acp`, `mcp-open`, `mcp`, `mcp-close`, `ping`, `pong`, `ack`, `gap`, `stop`, `stopped`, `exit`.
+
+**Rings.** One class both sides: kept until acked, capped at 16 MB and 50,000 frames, oldest dropped first. Replay from `max(from, first)`; a request below `first` gets `gap`, and the carrier answers any outstanding `session/prompt` with an error saying output was lost while the link was down and carries on. A full carrier ring while the link is down answers new prompts with an error rather than growing.
+
+**Liveness.** Ping every 10 s. The carrier replaces the link after 30 s of silence or when a timer fires more than 20 s late (the Mac slept). Backoff 0.5 s doubling to 10 s.
+
+**Names and generations.** The holder key is the first 16 hex of sha256 of the terminal's stream id, which AG-9 puts in the provider's environment, so a restarted Mozaic reaches the same holder. Each carrier process has a random `gen`; a `hello` with a new `gen` makes the holder restart its adapter and clear both rings, so two adapters never write one transcript; the agent then sends `initialize` and `session/resume` as after any restart. The same `gen` means a dropped link: replay only.
+
+**Rehome.** A carrier exit becomes `session-ended` and loses the conversation, so the carrier never exits for a lost holder. It waits while the state file says `moving` or `unclear`, starts the sandbox if stopped, starts a new holder, sends the cached `initialize` and `session/resume` (`session/load` only as a fallback, its replay dropped), replays the session's mode and options, answers an outstanding prompt with an error naming why, and flushes queued messages. After three failures (5, 30, 120 s apart) it exits 75 with the reason, which AG-9's failed-start notice shows.
+
+**Clean stop.** The carrier advertises `sessionCapabilities.close` in the `initialize` result it passes to Mozaic, so the agent sends `session/close` on a deliberate stop (AG-8). On it the carrier tells the holder `stop`, waits up to 1.5 s, and exits 0. A kill without it means Mozaic restarted: the holder waits for a carrier with its key and ends itself after `holder-idle-minutes` (30).
+
+**Logs** go under the cache folder, capped at 1 MB with one old file, with no message bodies. **Tests** use fake `sbx`, `ds9` and adapter executables; no real sandbox.

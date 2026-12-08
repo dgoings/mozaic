@@ -1,0 +1,1 @@
+Not tested. If its bundled Claude Code needs an install script, S3b records which one and runs only that package's script, still from the committed lockfile.

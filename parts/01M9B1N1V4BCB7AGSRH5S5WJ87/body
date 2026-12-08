@@ -1,0 +1,11 @@
+**Where.** `packages/ds9-carrier/src/policy.ts`, in the carrier, the only place every call passes and the sandbox cannot reach. The sandbox runs Claude in Bypass permissions, so this is the only check.
+
+**Classes.**
+- Free (listed, no card): setting `reads-without-asking`, default `catalog_installed` and `catalog_about`. Memory, todo and agenda tools are never free, even if the setting names them.
+- Ask (listed, a card each time, "Allow for this session" offered): every other read, and any read added later. A tool is a read when its `readOnlyHint` is set.
+- Act (listed only when `offer-acts` is on, which adds the `mozaic-act` server): a card every call, Allow once or Reject, never remembered.
+- Never (not listed, a call refused): `mozaic_change_setting`, `mozaic_apply_preset`.
+
+**Rules on every call.** A call whose `terminal` argument, or any stream-naming argument, names something other than the session's own terminal asks every time, with Allow once and Reject only. A call to a tool not in the filtered `tools/list` is refused. `resources` is removed from the reads server's capabilities; `resources/list` answers empty and `resources/read` errors. A call before the session id is known (from `session/new` or `session/resume` results) is held for up to 60 s, then refused. The carrier replaces `MOZAIC_MCP_INSTRUCTIONS` with text that doesn't tell the agent to read terminal output.
+
+**The card** is an ordinary ACP `session/request_permission` the carrier sends Mozaic with its own ids and consumes itself. Title: a plain sentence naming the sandbox and its side, what it wants and where it would go ("ds9-api (cloud) wants to read the output of a command in your terminal api"); a second line when the network is open: "Its network is open, so what it reads can leave this Mac." Arguments as the tool call's raw input; for acts the full text of what would run. "For this session" lives in the carrier's memory only. A rejection answers the sandbox "The person at the Mac said no." and never reaches the Mac.

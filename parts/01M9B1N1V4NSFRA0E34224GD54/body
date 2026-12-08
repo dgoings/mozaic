@@ -1,0 +1,9 @@
+**Flow.** Check the box is known, on the other side and not moving. If a session on `ds9/<box>` is mid-turn, record `move-planned` and start when all are idle, with Move now and Cancel on the row. Then: state file `moving`, `move-started`, provider Preparing "moving to the cloud", job `ds9 move <box> --to cloud|local --json [--ttl <cloud-ttl>]` (backup on).
+
+**Carriers** see `moving` and wait without failing the in-flight prompt (a move refused before anything changed leaves the old holder and its turn alive); new prompts wait in the ring. On `ready` on the far side each carrier starts a holder there with `ds9 exec --detach`, sends `initialize` and `session/resume` with the same session id and `/home/agent/workspace`, replays mode and options, answers the cut-off prompt with "<box> moved to the cloud while this turn ran. Ask Claude to carry on.", and flushes held prompts. `stopped` (the cloud time limit) answers prompts at once with a message to start it in Sandboxes.
+
+**After.** `move-finished {sandbox, to, backed-up, interrupted, warnings}`, state `ready` on the far side, DS9's warnings on the row, then one sign-in check that asks the runtime's Claude Code for a one-word reply in the sandbox and records `sign-in-checked`.
+
+**Failures**, none removing a copy: refused before change or "Nothing was moved": `move-failed`, state back to `ready` on the old side, Retry. A failure after the move (both copies kept): `unclear`, DS9's words verbatim, "Use the laptop copy". "The move may have happened. Check: ds9 ls": `unclear`, both copies listed with "Use this copy". A backup that fails on the way back offers "Move without backup" after a confirm. A Mozaic restart mid-move: the job keeps running and the reactor reads its file. A laptop sleep mid-move ends like "may have happened".
+
+**Unproven**: Claude's sign-in in the cloud after a move, and `session/resume` of a transcript DS9 carried. S6 runs the real move.

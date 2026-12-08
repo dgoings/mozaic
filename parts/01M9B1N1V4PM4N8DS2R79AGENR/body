@@ -1,0 +1,18 @@
+**Data loss.**
+- A carrier never exits because it lost its holder; it rehomes and resumes the same conversation (DS-2).
+- One adapter per terminal: a new carrier generation restarts the adapter, so two never write one transcript.
+- `ds9 create`, `move` and `rm` run as detached jobs, so a reload cannot cut them halfway.
+- Bring back never touches the Mac's working tree or the original folder. Remove refuses until the work is brought back or pushed, and Mozaic never passes `--force` to `ds9 rm`. A move never removes a copy; on an unclear result Mozaic shows both copies and lets Dylan pick.
+
+**Private data leaks.**
+- The sandbox gets no Mac path, socket, port, token or environment: MCP servers become shims, `sbx` runs with a minimal environment.
+- Only the catalog's documentation reads are free. Every other read asks; a call naming another terminal or stream always asks; acts are off unless turned on and then ask every call; settings changes never cross; MCP resources never cross (DS-4).
+- Logs hold methods, ids, sizes and link events, never message bodies. No secret in commands, arguments, facts or logs.
+- An upload carries every file in the folder: the form says so and names `.env*` files it finds.
+
+**Resource use.**
+- Replay rings are capped at 16 MB and 50,000 frames each side; logs at 1 MB with one old file.
+- Mac-side MCP servers start when used and stop after 5 idle minutes.
+- A holder with no carrier ends after `holder-idle-minutes`, so an orphan cannot keep a cloud sandbox renewed.
+- `ds9 ls` runs only while the Sandboxes section is open or a sandbox session is live, every `refresh-minutes`; `sandboxes-listed` is recorded only on change.
+- Reactor work per message is bounded: big outputs (bundles, patches, job output) go to files written by carrier modes, never through the reactor.

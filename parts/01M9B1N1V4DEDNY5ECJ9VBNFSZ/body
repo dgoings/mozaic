@@ -1,0 +1,6 @@
+- Placing the whole terminal (shell too) in a sandbox, with a launcher and a prompt-line chip (S-L1).
+- A DS9 kit that bakes in Node and the adapter (S-L2).
+- The real laptop-sleep test (S-L3).
+- MCP tools for Mac agents to farm work out, standing per-sandbox tool choices, headless `ds9 agent` runs, keeping a running turn across a Mozaic restart, opening sandbox files from tool-call links, Codex in a sandbox, and installing the runtime from the Mac for restricted sandboxes (S-L4 to S-L10).
+- Any API key inside a sandbox (AG-6).
+- Any change to the daemon, the host or `wit/reactor.wit`.

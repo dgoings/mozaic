@@ -1,0 +1,1 @@
+The baseline makes `/home/agent/workspace` a checkout with no remote. `ds9 rm`'s backup would then try to push and fail, so it still refuses. Confirm against the fake's documented behavior and DS9's docs in S4b; Mozaic's rule (never `--force`) holds either way.

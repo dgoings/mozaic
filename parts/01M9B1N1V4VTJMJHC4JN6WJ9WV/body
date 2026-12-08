@@ -1,0 +1,7 @@
+DS9 sandboxes let Dylan run an agent session inside a DS9 sandbox, on the laptop or in the cloud, from an ordinary Mozaic terminal, and move that sandbox between the laptop and the cloud while the same conversation carries on. Extensions can do the same without him: a request makes a sandbox, runs a prompt in it and answers with the terminal that shows the work.
+
+In v1 the agent session runs in the sandbox and the terminal's shell stays on the Mac (DS-1). Each sandbox is one agent provider, `ds9/<box>`, picked per terminal through the agent feature's provider choice (AG-1). The provider's program is a **carrier** on the Mac that talks to a **holder** in the sandbox over `sbx exec -i`; the holder keeps Claude's ACP adapter running through link drops, sleeps, Mozaic restarts and moves (DS-2). Mozaic's own tools reach the sandbox over the same link, through a strict reach-back policy enforced on the Mac (DS-4). A Sandboxes section lists sandboxes, makes them from a folder, brings their work back, removes them safely and moves them (DS-5, DS-6).
+
+For: Dylan, and extension authors who want work to run in a sandbox automatically.
+
+Finish-line criterion served: 4, "I can easily run Mozaic work in local sandboxes when I choose, or build extensions that do so automatically, and move any sandbox to the cloud and keep working from there". It also helps 2 (a sandbox session costs the Mac one small Node carrier instead of a Claude process) and 3 (a sandbox is one more provider to choose).

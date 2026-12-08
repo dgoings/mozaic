@@ -1,0 +1,20 @@
+**Processes.** For each terminal using a sandbox: on the Mac, the agent starts `node <cache>/carrier.mjs carrier --box <box> ...` (about 45 MB). The carrier attaches with `sbx [--cloud] exec -i <box> node /home/agent/.mozaic/ds9/link/<hash>/attach.mjs <key>` to a holder started with `ds9 exec <box> --local|--cloud --detach --json -- node .../holder.mjs <key> <adapter argv>`. The holder runs `claude-agent-acp` from the runtime installed in the sandbox's home. Mozaic's MCP servers stay on the Mac, started by the carrier when a shim in the sandbox opens them, and every call passes the policy in the carrier.
+
+**Code.**
+- `packages/ds9-carrier/`: TypeScript, `src/{frames,ring,liveness,link,holder,attach,carrier,rehome,places,sandbox,acp,mcp,policy,runtime,job,bringback,log}.ts`, `build.ts`, `test/`, `runtime/{package.json,package-lock.json}`.
+- `extensions/ds9/link/{carrier,holder,attach}.mjs` and `link/runtime/`: committed bundles, checked current by a test.
+- `fixtures/ds9/{sbx,ds9,adapter}.mjs`: fake executables for every test.
+- `extensions/ds9/`: `mozaic.toml`, `wit/ds9.wit`, `ABOUT.md`, `src/{lib,folds,reactor,link,provider,boxes,jobs,moves,view}.rs`, `tests/`; generated package `crates/mozaic-ds9`.
+
+**Folders.** On the Mac: link files `~/Library/Caches/Mozaic/ds9/link/<hash>/`; logs `~/Library/Caches/Mozaic/ds9/logs/` (1 MB, one old file); state files `~/Library/Application Support/Mozaic/ds9/boxes/<box>.json` `{side, state: ready|moving|stopped|unclear, network, job}`; jobs `.../ds9/jobs/<id>.json`; brought-back patches `.../ds9/brought-back/`. In a sandbox: `/home/agent/.mozaic/ds9/{link/<hash>, runtime/<hash>, sessions/<key>.sock, logs}`; home travels with a move.
+
+**The provider** (`provider-ready` on agent's stream, answered only per AG-2): id `ds9/<box>`, name `Claude in <box>`, program `node`, args `[<cache>/carrier.mjs, carrier, --box, <box>, --state, --logs, --sbx, --ds9, --idle, --reads, --acts]`, `agent-version` `in <box>`, AG-9's `folder` `/home/agent/workspace` and `place` `sandbox <box> · laptop` (or `· cloud`), `fallback` false. No secret in any field.
+
+**`mozaic:ds9` (`extensions/ds9/wit/ds9.wit`).**
+- Records: `sandbox {name, side, state, network, source: option<string>, folder: option<string>, stops-at: option<u64>, agent: string}`, `enum side {laptop, cloud}`, `enum network {open, restricted}`, `sandbox-spec {folder, side: option<side>, network: option<network>, allow: list<string>, name: option<string>, ttl: option<string>}`, `sandbox-work {sandbox: option<string>, spec: option<sandbox-spec>, prompt: string, workspace: option<string>}`.
+- Facts: `sandboxes-listed` (only when the list changed), `sandbox-made`, `make-failed`, `job-started`, `job-ended`, `work-brought-back`, `sandbox-removed`, `move-planned`, `move-started`, `move-finished`, `move-failed`, `sign-in-checked`.
+- Requests for other extensions: `run-in-sandbox(work) -> result<string, string>` (the terminal's stream), `make-sandbox(spec) -> result<string, string>` (the name), `move-sandbox(name, to: side, now: bool)`, `bring-back(name) -> result<string, string>` (branch or patch path). For the panel and others: `use-sandbox(name)` on a terminal's stream, `start-sandbox`, `stop-sandbox`, `remove-sandbox`, `refresh`.
+- Queries: `sandboxes() -> list<sandbox>`, `provider-sandbox(provider) -> option<sandbox>` (so Control, C7, shows Move to the cloud only for a sandbox session), `section` for the panel.
+- Settings: `ds9-command` (`ds9`), `sbx-command` (`sbx`), `create-on` (`laptop`), `cloud-ttl` (`8h`), `refresh-minutes` (5), `holder-idle-minutes` (30), `reads-without-asking` (`catalog_installed`, `catalog_about`), `offer-acts` (false).
+
+**Window.** A right-rail `[[section]]` Sandboxes, a ⌘P command "Ask Claude in a sandbox…", and the agent's existing approval card. No `mozaic:ui` change and no `app/` change are planned.

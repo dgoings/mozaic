@@ -1,0 +1,1 @@
+Starting a stopped sandbox plus a first-use install (6 to 20 s in the spike) may pass `START_MS` (`extensions/agent/src/session.rs:63`). The install runs detached so a failed start doesn't waste it, and AG-9's Retry restarts. Measure in S6; if it is common, the create job installing the runtime (S4a) is the fix, and the kit (S-L2) after that.
