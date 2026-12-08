@@ -1,0 +1,1 @@
+Closes S1a review's gap: a new holder numbered from 0 and the carrier dropped its frames. The frame stays v2; carrier and holder always come from the same bundle hash.
