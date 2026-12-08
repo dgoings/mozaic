@@ -1,0 +1,1 @@
+The session keeps a busy flag in Shared, refreshed at the top of each loop pass; asks/questions/running and watched commands are read from existing reactor state.
