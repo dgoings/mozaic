@@ -1,0 +1,1 @@
+Inbox.pipes keeps an entry per process and Inbox.fired an entry per timer that fires after its future was dropped. Each read leaves a few bytes.
