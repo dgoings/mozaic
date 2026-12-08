@@ -1,0 +1,1 @@
+When the box is stopped, or the Mac sleeps longer than the holder's idle time, a new holder numbers its frames from 0 and the carrier drops them as repeats, so a new prompt hangs with no error. Nothing runs this code before the extension story, so it is left to the rehome story, which must land before the extension story.
