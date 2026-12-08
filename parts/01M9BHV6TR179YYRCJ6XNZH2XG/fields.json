@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/atoms.ts:574","app/src/renderer/canvas.ts"],"title":"A window setting field needs a default in the window too, not only in the manifest"}}
