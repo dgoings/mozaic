@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run typecheck; bun run check; bun run test","load":"","result":"passed","seconds":13.4,"title":"Window checks","where":"laptop"}}
