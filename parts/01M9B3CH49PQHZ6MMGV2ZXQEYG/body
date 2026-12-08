@@ -1,0 +1,1 @@
+They need scripts/fetch-agent and the real claude-agent-acp, which this worktree lacks. The fallback and rebuilt-agent resume tests touch the changed paths and first run in the pre-push full suite.
