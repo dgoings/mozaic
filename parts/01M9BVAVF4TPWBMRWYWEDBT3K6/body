@@ -1,0 +1,1 @@
+The unit tests cover one terminal reused across runs, a terminal found in the folder, no provider unless named, and the timeout.
