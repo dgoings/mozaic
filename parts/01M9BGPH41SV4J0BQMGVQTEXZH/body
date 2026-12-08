@@ -1,0 +1,1 @@
+Also fixed in the same commit: a terminal name the sandbox supplies is quoted in the card's title, and a free-listed name that the Mac lists as an act is no longer free (only the person's own setting could cause that).
