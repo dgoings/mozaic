@@ -30,6 +30,7 @@ import {
   SMALLEST,
   STARTING_CAMERA,
   shown,
+  snapDefaulted,
   snapped,
   spreadSpot,
   stored,
@@ -369,5 +370,15 @@ describe("panels opened together", () => {
       placed.push(spot)
       spread = { origin: spread?.origin ?? spot, rects: [...(spread?.rects ?? []), spot], at: 0 }
     }
+  })
+})
+
+describe("settings stored before Snap existed", () => {
+  it("read as Snap off", () => {
+    expect(snapDefaulted({ tileGap: 10 })).toEqual({ tileGap: 10, canvasSnap: "off" })
+  })
+
+  it("keep a Snap that is set", () => {
+    expect(snapDefaulted({ canvasSnap: "edges" })).toEqual({ canvasSnap: "edges" })
   })
 })

@@ -246,6 +246,11 @@ export const resized = (rect: Rect, by: Point, zoom: number): Rect => ({
   h: Math.max(SMALLEST.h, rect.h + by.y / zoom),
 })
 
+export const snapDefaulted = (settings: unknown): unknown =>
+  typeof settings === "object" && settings !== null && !("canvasSnap" in settings)
+    ? { ...settings, canvasSnap: "off" }
+    : settings
+
 export type Change = "move" | "resize"
 
 export type Guide = { readonly axis: "x" | "y"; readonly at: number; readonly from: number; readonly to: number }
