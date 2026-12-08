@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/canvas.ts:10"],"kind":"codebase","title":"A collapsed canvas panel is 34px tall by constant, so a 26px header would leave a gap"}}

@@ -1,0 +1,1 @@
+The collapsed header fills the 34px under the chrome with flex: 1 rather than changing TITLE_H.
