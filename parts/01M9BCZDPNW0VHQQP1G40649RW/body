@@ -1,0 +1,1 @@
+The hook tests the checked-out tree, not the pushed refs, so the integration tree is what gets tested. A merge conflict or a failure there shows before anything reaches the fork.
