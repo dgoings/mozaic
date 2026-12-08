@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["templates/claude-tool/wit/jot.wit","wit/ui.wit:582","extensions/devtools/src/customizing.rs:672"],"needs":["Drag a card on the Workbook board to change its status, and let workflows hear task-moved"],"title":"Keep a Todo list that you and your agents add to, tick and rank"}}

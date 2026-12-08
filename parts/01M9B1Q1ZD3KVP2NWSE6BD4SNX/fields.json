@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["wit/ui.wit:773","extensions/agent/wit/agent.wit:715","extensions/sketch/src/reactor.rs:376"],"needs":["Give agents a memory they can recall, add to and revise, kept as Markdown files with history"],"title":"See your day in an Agenda that agents fill from your calendar, with suggestions you accept or dismiss"}}

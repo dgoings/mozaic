@@ -1,0 +1,18 @@
+The components stack (X-2) is one line of stacked pull requests on the fork, merged bottom-up with merge commits:
+
+C1a, C1b (workbook-board), C2 (todo), C3 (memory), C4a, C4b (agenda), C5 (schedules), C6a, C6b, C6c (workflows), C7 (control), C8a, C8b (deckard).
+
+Shared files:
+
+- `Cargo.lock`: every story that adds an extension (C1a, C2, C3, C4a, C5, C6a, C7, C8a). Each rebases on `main` before its pull request and reruns its tier.
+- `crates/mozaic-reactor/src/lib.rs`: C6a adds `request_named` and `query_named`; it takes the shared-crate tier.
+- `extensions/canvas/mozaic.toml` and `crates/mozaicd/src/bin/mozaic/`: C8a only.
+- `wit/ui.wit`, generated types and goldens: not touched by this feature.
+
+Waiting on other features:
+
+- C6b needs agent story A1 (`choose-provider`).
+- C7 needs agent story A6 (`sessions`, `stop-session`, `end-session`). Move to the cloud uses ds9's `move-sandbox` (DS-5) when installed, with no build dependency.
+- C8a needs window stories W2 (Split and `set-split`) and W7 (the Deckard theme) and agent story A8 ("Light on memory").
+
+The pinned versions in Workflows' `reacts` (C6b) and Control's (C7) must match what `main` has when each is built.

@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["templates/data-panel/mozaic.toml","extensions/sketch/src/reactor.rs:376","wit/ui.wit:733","crates/mozaic-reactor/src/lib.rs:320"],"needs":[],"title":"Open a Workbook board for a repository and see its tasks, kept fresh as they change"}}

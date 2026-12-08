@@ -1,0 +1,1 @@
+Section block tests first. Then the split app: listing with toggles and marks, New, Removed with Restore, the editor form with When and up to 5 steps, the request menu from catalog's `installed` and args prefilled from `read-wit`, Run now and Save, Runs with Open thread, Versions with Restore. Checks: the extension tier and a look with `scripts/window`.

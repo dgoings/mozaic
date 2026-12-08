@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["wit/ui.wit:692","wit/ui.wit:733"],"needs":["Open a Workbook board for a repository and see its tasks, kept fresh as they change"],"title":"Drag a card on the Workbook board to change its status, and let workflows hear task-moved"}}

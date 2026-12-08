@@ -1,0 +1,1 @@
+Parser tests first with `.ics` fixtures. Then the `ics-files` setting, one `Watch` per file (unwatched when removed from the setting), the 5 MB cap, the window of yesterday to 14 days ahead, simple RRULE expansion, and `day-set` with `from: file(path)` only for days that changed. Checks: as C4a.

@@ -1,0 +1,1 @@
+Write `docs/extensions/deckard-components.md` and link it from the extension guide's More list. Checks: `bun scripts/docs-lists.ts` and the commit hooks.
