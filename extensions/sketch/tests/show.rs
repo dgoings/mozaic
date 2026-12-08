@@ -110,6 +110,7 @@ fn explanation() -> String {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_shown_as_json_is_saved_as_recent_and_opens_beside_the_panel_it_was_asked_on() {
     let rig = rig();
     let text = explanation();
@@ -155,6 +156,7 @@ fn a_sketch_shown_as_json_is_saved_as_recent_and_opens_beside_the_panel_it_was_a
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_shown_by_its_path_is_keyed_by_it_so_showing_it_again_brings_the_same_panel_in_front() {
     let rig = rig();
     let dir = tempfile::tempdir().expect("a temporary folder");
@@ -181,6 +183,7 @@ fn a_sketch_shown_by_its_path_is_keyed_by_it_so_showing_it_again_brings_the_same
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn what_is_wrong_with_a_sketch_is_answered_and_drawn_at_its_place() {
     let rig = rig();
     let text = sketch_text(
@@ -257,6 +260,7 @@ fn largest() -> String {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn the_largest_sketch_draws_within_a_third_of_sketchs_budget() {
     let rig = Rig::with_settings(
         &["extensions/sketch"],
@@ -323,6 +327,7 @@ fn kept(rig: &Rig, stream: &str, path: Option<&str>) -> WitResult<String, String
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn keeping_a_recent_sketch_moves_it_into_the_repo_of_the_terminal_that_made_it() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -394,6 +399,7 @@ fn keeping_a_recent_sketch_moves_it_into_the_repo_of_the_terminal_that_made_it()
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn keeping_never_replaces_a_sketch_already_in_the_project_and_needs_a_project() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -431,6 +437,7 @@ fn keeping_never_replaces_a_sketch_already_in_the_project_and_needs_a_project() 
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_panel_with_no_path_keeps_its_own_sketch() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -453,6 +460,7 @@ fn aged(path: &str, days: u64) {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn sweeping_lets_go_of_recent_sketches_older_than_the_setting_and_of_ones_deleted_by_hand() {
     let rig = rig();
     let old = shown(
@@ -498,6 +506,7 @@ fn sweeping_lets_go_of_recent_sketches_older_than_the_setting_and_of_ones_delete
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn letting_go_deletes_only_a_recent_sketch() {
     let rig = rig();
     let path = shown(&rig, None, Some(&explanation())).path;
@@ -518,6 +527,7 @@ fn letting_go_deletes_only_a_recent_sketch() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn your_own_sketches_are_listed_and_a_plain_bar_draws_them() {
     let rig = rig();
     let yours = rig.dir().join("config/sketches");
@@ -555,6 +565,7 @@ fn your_own_sketches_are_listed_and_a_plain_bar_draws_them() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn recent_sketches_in_the_palette_open_their_sketch_and_reopening_one_keeps_its_maker() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -638,6 +649,7 @@ fn chosen_of(blocks: &[Block]) -> (String, Option<String>) {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_checklist_and_a_dropdown_remember_what_you_pick_and_draw_it_again_at_once() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&remembering()));
@@ -716,6 +728,7 @@ fn noted(key: &str, text: &str) -> Note {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_note_under_a_pick_is_remembered_drawn_changed_and_taken_away() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&remembering()));
@@ -753,6 +766,7 @@ fn a_note_under_a_pick_is_remembered_drawn_changed_and_taken_away() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_note_for_a_pick_the_file_does_not_have_or_too_long_is_refused() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&remembering()));
@@ -769,6 +783,7 @@ fn a_note_for_a_pick_the_file_does_not_have_or_too_long_is_refused() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_made_in_a_terminal_ends_with_a_button_that_sends_its_picks_to_that_agent() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -796,6 +811,7 @@ fn a_sketch_made_in_a_terminal_ends_with_a_button_that_sends_its_picks_to_that_a
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_with_no_maker_or_no_picks_has_no_send_button() {
     let rig = rig();
     let made = shown(&rig, None, Some(&remembering()));
@@ -826,6 +842,7 @@ fn a_sketch_with_no_maker_or_no_picks_has_no_send_button() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_pick_the_file_does_not_offer_is_refused_and_remembers_nothing() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&remembering()));
@@ -862,6 +879,7 @@ fn a_pick_the_file_does_not_offer_is_refused_and_remembers_nothing() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_button_for_a_terminal_that_is_not_open_is_left_out_and_the_banner_says_so() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&remembering()));
@@ -912,6 +930,7 @@ fn problems_of(drawing: &Drawing) -> Vec<(String, String)> {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_shows_pictures_from_its_folder_and_its_project_through_the_content_store() {
     let rig = rig();
     let repo = repo_in(&rig);
@@ -954,6 +973,7 @@ fn a_sketch_shows_pictures_from_its_folder_and_its_project_through_the_content_s
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_picture_outside_its_folder_and_project_missing_too_big_or_not_a_picture_is_named_in_the_banner()
  {
     let rig = rig();
@@ -1036,6 +1056,7 @@ fn a_picture_outside_its_folder_and_project_missing_too_big_or_not_a_picture_is_
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_picture_that_changes_draws_again_with_its_new_content_and_a_big_one_draws_within_budget() {
     let rig = rig();
     let repo = repo_in(&rig);
@@ -1071,6 +1092,7 @@ fn a_picture_that_changes_draws_again_with_its_new_content_and_a_big_one_draws_w
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_recent_sketch_may_show_pictures_from_the_project_of_the_terminal_that_made_it() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);

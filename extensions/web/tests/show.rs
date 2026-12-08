@@ -3,6 +3,7 @@ use mozaic_web::Show;
 use mozaic_wit_json::WitResult;
 
 #[test]
+#[ignore = "loads the built web extension, which the real tier builds"]
 fn a_page_opens_beside_the_panel_it_was_asked_on_unless_told_where() {
     let rig = Rig::new(&["extensions/web"]);
     for beside in [None, Some("panel:other".to_owned())] {

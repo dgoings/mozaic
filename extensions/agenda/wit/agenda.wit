@@ -1,0 +1,150 @@
+/// Your day as a timeline and an agent's suggestions you accept or dismiss, kept as facts: an agent reads your calendar with its own tools and sets the day, so Mozaic never holds a calendar token and never writes to a calendar.
+package mozaic:agenda@0.1.0;
+
+interface types {
+  /// Where a day's events came from, so one source replacing its day leaves the others' alone.
+  variant day-source {
+    /// An agent, through `set-day`.
+    agent,
+    /// A calendar file, named by its path.
+    file(string),
+  }
+
+  /// One event on a day. `starts` and `ends` are milliseconds since 1970 (UTC), as the decimal strings this interface writes every 64-bit number as, and both fall on the day it's set for in this computer's time zone. An all-day event starts when the day does and ends when it does.
+  record agenda-event {
+    /// Names the event within its day, such as the calendar's own id; two events of one day can't share one.
+    id: string,
+    /// At most 160 characters.
+    title: string,
+    starts: u64,
+    ends: u64,
+    all-day: bool,
+    /// Where it is, at most 120 characters.
+    location: option<string>,
+    /// What the invitation says, at most 500 characters.
+    notes: option<string>,
+    /// An http or https address, such as the meeting's.
+    link: option<string>,
+    /// What to do or bring before it, at most 300 characters.
+    prep: option<string>,
+  }
+
+  /// What accepting a suggestion does.
+  variant accept-kind {
+    /// Adds the todo that says this, at most 300 characters, to Todo.
+    add-todo(string),
+    /// Prompts the agent that made the suggestion, in its own terminal, to do this, at most 500 characters.
+    tell-agent(string),
+  }
+
+  /// One suggestion: what is offered, why, and what accepting it does.
+  record suggestion {
+    id: string,
+    /// At most 200 characters.
+    text: string,
+    /// At most 300 characters.
+    why: option<string>,
+    accept: accept-kind,
+  }
+
+  /// A suggestion still waiting, with the terminal that made it and when, in milliseconds since 1970.
+  record waiting {
+    suggestion: suggestion,
+    by: option<string>,
+    at: u64,
+  }
+
+  /// Where a suggestion stands.
+  enum suggestion-state {
+    open,
+    accepted,
+    dismissed,
+  }
+
+  /// A suggestion asked for by its id: where it stands, and what it was while it's still open.
+  record found-suggestion {
+    state: suggestion-state,
+    waiting: option<waiting>,
+  }
+
+  /// What Agenda knows without listing it: how many suggestions are open, and how many days after a date have events.
+  record standing {
+    open-suggestions: u32,
+    later-days: u32,
+  }
+}
+
+interface facts {
+  use mozaic:common/types@0.1.0.{content-ref};
+  use types.{agenda-event, day-source, suggestion};
+
+  /// A source's events for `date` (YYYY-MM-DD) were set, replacing what that source set for it before, and `by` is the terminal that set them. Calendar details live here and in the drawn page, and nowhere else.
+  record day-set {
+    date: string,
+    events: list<agenda-event>,
+    %from: day-source,
+    by: option<string>,
+  }
+
+  /// An agent suggested something, from the terminal `by`.
+  record suggestion-made {
+    suggestion: suggestion,
+    by: option<string>,
+  }
+
+  /// A suggestion was accepted and did what it said.
+  record suggestion-accepted {
+    id: string,
+  }
+
+  /// A suggestion was dismissed.
+  record suggestion-dismissed {
+    id: string,
+  }
+
+  /// The Agenda app's page for `date` was drawn again: `blocks` is it as `list<block>` in the content store, which holds the day's titles and suggestions. Recorded only when the page changed, as the next event starts or ends and when the day turns.
+  record agenda-drawn {
+    date: string,
+    blocks: content-ref,
+  }
+}
+
+interface folds {
+  use facts.{day-set, suggestion-made, suggestion-accepted, suggestion-dismissed, agenda-drawn};
+}
+
+interface requests {
+  use types.{agenda-event, accept-kind};
+
+  /// Sets your calendar's events for `date` (YYYY-MM-DD, today or up to a month away), replacing the events an agent set for that day before. Read your calendar with your own tools, never ask the user for a calendar address or token, and call this once per day with every event of it, at most 60. An event's `starts` and `ends` are milliseconds since 1970 as decimal strings, both on that day in this computer's time zone, and `ends` is not before `starts`; an all-day event starts at the day's start and ends at its end. Titles, locations, notes, and prep are cut to 160, 120, 500, and 300 characters. Setting the events a day already has changes nothing. Answers how many events the day has now. Calendar details are kept in Mozaic's event log, as facts on this extension's stream and in the request itself, and stay there.
+  set-day: func(date: string, events: list<agenda-event>) -> result<u32, string>;
+  /// Suggests one thing to the person, who sees it under Suggested by agent in the Agenda app and accepts or dismisses it. Make at most three suggestions at a time, only ones that follow from the day's events, and keep `text` short (at most 200 characters) with `why` saying the reason (at most 300). `accept` is what accepting does: `add-todo` adds that text as a todo, and `tell-agent` prompts you, in this terminal, with that text, so only offer it when you can act on it later. Twenty suggestions can wait at once; a suggestion already waiting with the same text and accept adds nothing. Answers the suggestion's id.
+  suggest: func(text: string, why: option<string>, accept: accept-kind) -> result<string, string>;
+  /// Reads the events of `date` (YYYY-MM-DD) as set by every source, earliest first.
+  day: func(date: string) -> result<list<agenda-event>, string>;
+  /// Accepts the waiting suggestion `id`, doing what it says: adding its todo, or prompting the terminal that made it. Does nothing when it was accepted or dismissed already, and says so plainly when the terminal that made it is gone.
+  accept: func(id: string) -> result<_, string>;
+  /// Dismisses the waiting suggestion `id`. Does nothing when it was accepted or dismissed already.
+  dismiss: func(id: string) -> result<_, string>;
+}
+
+interface queries {
+  use mozaic:common/types@0.1.0.{content-ref};
+  use types.{agenda-event, day-source, waiting, found-suggestion, standing, accept-kind};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// The Agenda app: the page last drawn, or a line saying nothing is set.
+  panel: func() -> list<block>;
+  /// The page last drawn, as `list<block>` in the content store.
+  drawn: func() -> option<content-ref>;
+  /// The events of `date` from `source`, or from every source together when it's left out, earliest first.
+  events-of: func(date: string, source: option<day-source>) -> list<agenda-event>;
+  /// The suggestions still waiting, oldest first.
+  suggestions: func() -> list<waiting>;
+  /// Where the suggestion `id` stands, if it's one of the open ones or of the last 200 settled.
+  find-suggestion: func(id: string) -> option<found-suggestion>;
+  /// The id of the waiting suggestion with this `text` and `accept`, so suggesting it twice adds it once.
+  same-suggestion: func(text: string, accept: accept-kind) -> option<string>;
+  /// How many suggestions wait, and how many days dated after `today` have events.
+  standing-after: func(today: string) -> standing;
+}

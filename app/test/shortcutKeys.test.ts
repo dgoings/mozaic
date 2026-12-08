@@ -40,4 +40,15 @@ describe("shortcuts", () => {
       "New Workspace…",
     ])
   })
+
+  it("list Split Right and Split Down in the Window menu with no default key, so the editor keeps its own", () => {
+    const commands = MENU_COMMANDS.flatMap(({ commands }) => commands)
+    const windowMenu = MENU_COMMANDS.find(({ menu }) => menu === "Window")?.commands ?? []
+    const found = (command: string) => commands.find((each) => each.command === command)
+    expect(windowMenu.map(({ command }) => command)).toEqual(expect.arrayContaining(["split-right", "split-down"]))
+    expect(found("split-right")).toMatchObject({ label: "Split Right", keys: "" })
+    expect(found("split-down")).toMatchObject({ label: "Split Down", keys: "" })
+    expect(found("split-alone")).toMatchObject({ keys: "" })
+    expect(commands.filter(({ keys }) => keys === "CmdOrCtrl+D" || keys === "Shift+CmdOrCtrl+D")).toEqual([])
+  })
 })

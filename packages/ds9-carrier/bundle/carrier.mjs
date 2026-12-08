@@ -1,0 +1,1912 @@
+// packages/ds9-carrier/src/carrier.ts
+import { spawn as spawn3 } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { dirname as dirname2, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+// packages/ds9-carrier/src/acp.ts
+var SANDBOX_HOME = "/home/agent";
+var SANDBOX_WORKSPACE = `${SANDBOX_HOME}/workspace`;
+var starts = new Set(["session/new", "session/load", "session/resume"]);
+function message(line) {
+  try {
+    const value = JSON.parse(line);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+var isRequest = (m) => typeof m.method === "string" && m.id !== undefined && m.id !== null;
+var isReply = (m) => m.method === undefined && m.id !== undefined && m.id !== null;
+var idKey = (id) => JSON.stringify(id) ?? "null";
+function summary(m, bytes) {
+  if (!m)
+    return `a line that isn't JSON-RPC, ${bytes} bytes`;
+  const id = m.id === undefined ? "" : ` #${idKey(m.id).slice(0, 40)}`;
+  if (typeof m.method === "string")
+    return `${m.method.slice(0, 80)}${id}, ${bytes} bytes`;
+  return `${m.error === undefined ? "reply" : "error"}${id}, ${bytes} bytes`;
+}
+var errorReply = (id, text) => JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: text } });
+function forSandbox(m, servers = () => []) {
+  if (typeof m.method !== "string" || !starts.has(m.method))
+    return false;
+  const params = m.params;
+  if (typeof params !== "object" || params === null)
+    return false;
+  const fields = params;
+  fields.mcpServers = servers(fields.mcpServers);
+  const cwd = fields.cwd;
+  if (typeof cwd !== "string" || !(cwd === SANDBOX_HOME || cwd.startsWith(`${SANDBOX_HOME}/`)))
+    fields.cwd = SANDBOX_WORKSPACE;
+  return true;
+}
+
+// packages/ds9-carrier/src/cards.ts
+var CARD_PREFIX = "ds9-";
+var SAID_NO = "The person at the Mac said no.";
+var NO_ANSWER = "The person at the Mac didn't answer, so Mozaic didn't run it.";
+var TOO_LONG = "That is too long to show the person at the Mac in full, so Mozaic won't ask them to run it.";
+var OPEN_LINE = "Its network is open, so what it reads can leave this Mac.";
+var SHOWN = 2000;
+var ACT_SHOWN = 64 * 1024;
+var MAX_ITEMS = 50;
+var DEPTH = 4;
+var TARGET = 40;
+var DESCRIPTION = 120;
+var PHRASES = {
+  terminal_command_output: { says: "read the output of a command", where: true },
+  terminal_commands: { says: "read the commands you ran", where: true },
+  terminal_cwd: { says: "read which folder is open", where: true },
+  terminal_busy: { says: "see whether a command is running", where: true },
+  terminal_ports: { says: "read which ports are open", where: true },
+  terminal_run: { says: "run a command", where: true },
+  terminal_stop_process: { says: "stop a process", where: true },
+  agent_last_turns: { says: "read your conversation with Claude", where: true },
+  agent_prompts: { says: "read the prompts you sent Claude", where: true },
+  agent_current_session: { says: "read which Claude session runs", where: true },
+  agent_prompt: { says: "send Claude a prompt", where: true },
+  ask_and_run_ask: { says: "ask Claude something", where: true },
+  ask_and_run_run: { says: "run a command", where: true },
+  workspace_list_panels: { says: "read the names of your panels", where: false },
+  workspace_workspaces: { says: "read the names of your workspaces", where: false },
+  mozaic_settings: { says: "read your settings", where: false },
+  mozaic_commands: { says: "read the commands ⌘P offers", where: false },
+  mozaic_run_command: { says: "run one of ⌘P's commands", where: false }
+};
+var fields = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var isCardId = (id) => typeof id === "string" && id.startsWith(CARD_PREFIX);
+function namesCard(m) {
+  const params = fields(m.params);
+  return isCardId(m.id) || isCardId(fields(params?.update)?.toolCallId) || isCardId(fields(params?.toolCall)?.toolCallId);
+}
+function plain(text, most) {
+  const flat = text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
+  return flat.length > most ? `${flat.slice(0, most)}…` : flat;
+}
+var sideName = (side) => side === "cloud" ? " (cloud)" : side === "local" ? " (laptop)" : "";
+function sentence(place, asking) {
+  const who = `${place.box}${sideName(place.side)}`;
+  const where = asking.target === null ? " in this terminal" : ` in your terminal “${plain(asking.target, TARGET)}”`;
+  const phrase = PHRASES[asking.name];
+  if (phrase)
+    return `${who} wants to ${phrase.says}${phrase.where || asking.target !== null ? where : ""}`;
+  const what = plain(asking.description.split(`
+`)[0] ?? "", DESCRIPTION);
+  const described = what ? ` (“${what}”)` : "";
+  return `${who} wants to use Mozaic's ${plain(asking.name, 80)}${described}${asking.target === null ? "" : where}`;
+}
+function shown(value, depth = 0) {
+  if (typeof value === "string")
+    return value.length <= SHOWN ? value : `${value.slice(0, SHOWN)}… (cut: ${value.length} characters in all)`;
+  if (value === null || typeof value !== "object")
+    return value;
+  if (depth >= DEPTH)
+    return "… (cut)";
+  if (Array.isArray(value)) {
+    const items = value.slice(0, MAX_ITEMS).map((item) => shown(item, depth + 1));
+    if (value.length > MAX_ITEMS)
+      items.push(`… (cut: ${value.length} items in all)`);
+    return items;
+  }
+  const entries = Object.entries(value);
+  const out = Object.fromEntries(entries.slice(0, MAX_ITEMS).map(([key, item]) => [key, shown(item, depth + 1)]));
+  if (entries.length > MAX_ITEMS)
+    out["…"] = `cut: ${entries.length} fields in all`;
+  return out;
+}
+function argumentsFor(asking) {
+  if (!asking.act)
+    return shown(asking.args);
+  return (JSON.stringify(asking.args) ?? "").length <= ACT_SHOWN ? asking.args : null;
+}
+var options = (remember) => [
+  { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+  ...remember ? [{ optionId: "allow-session", name: "Allow for this session", kind: "allow_always" }] : [],
+  { optionId: "reject", name: "Reject", kind: "reject_once" }
+];
+function card(id, sessionId, place, asking) {
+  const given = argumentsFor(asking);
+  if (given === null)
+    return null;
+  const lines = [sentence(place, asking)];
+  if (place.network !== "restricted")
+    lines.push(OPEN_LINE);
+  const toolCall = {
+    toolCallId: id,
+    title: lines.join(`
+`),
+    kind: asking.act ? "execute" : "read",
+    status: "pending",
+    rawInput: { description: lines.join(" "), tool: asking.name, arguments: given }
+  };
+  const update = { sessionId, update: { sessionUpdate: "tool_call", ...toolCall } };
+  return {
+    update: JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: update }),
+    request: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "session/request_permission",
+      params: { sessionId, toolCall, options: options(asking.remember) }
+    })
+  };
+}
+var settled = (id, sessionId, allowed) => JSON.stringify({
+  jsonrpc: "2.0",
+  method: "session/update",
+  params: {
+    sessionId,
+    update: { sessionUpdate: "tool_call_update", toolCallId: id, status: allowed ? "completed" : "failed" }
+  }
+});
+function chosen(reply, remember) {
+  const outcome = fields(fields(reply.result)?.outcome);
+  if (outcome?.outcome !== "selected")
+    return "unanswered";
+  if (outcome.optionId === "allow-once")
+    return "once";
+  if (outcome.optionId === "allow-session" && remember)
+    return "session";
+  return "no";
+}
+var DECIDED = {
+  once: "allowed {} once",
+  session: "allowed {} for this session",
+  no: "said no to {}",
+  unanswered: "didn't answer about {}"
+};
+var decided = (answer, name) => `the person ${DECIDED[answer].replace("{}", name)}`;
+
+// packages/ds9-carrier/src/frames.ts
+var VERSION = 2;
+var MAX_LINE = 8 * 1024 * 1024;
+var shapes = {
+  acp: { line: "string" },
+  ping: { t: "number" },
+  pong: { t: "number", got: "number" },
+  ack: { seq: "number" },
+  gap: { first: "number" },
+  stop: {},
+  stopped: {},
+  exit: { code: "code" },
+  "mcp-open": { id: "string", server: "string" },
+  mcp: { id: "string", line: "string" },
+  "mcp-close": { id: "string" }
+};
+var carrierHello = { key: "string", gen: "string", from: "number" };
+var mcpHello = { key: "string", server: "string" };
+var holderHello = { holder: "string", gen: "string", got: "number", first: "number" };
+var fits = (value, kind) => {
+  if (kind === "string")
+    return typeof value === "string";
+  if (kind === "number")
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return value === null || typeof value === "number";
+};
+var hasAll = (frame, fields) => Object.entries(fields).every(([name, kind]) => fits(frame[name], kind));
+var numbered = (frame) => ["n", "seq"].every((name) => frame[name] === undefined || fits(frame[name], "number"));
+var shapeOf = (frame) => {
+  if (frame.ch !== "hello")
+    return typeof frame.ch === "string" ? shapes[frame.ch] : undefined;
+  if (frame.role === "carrier")
+    return carrierHello;
+  if (frame.role === "mcp")
+    return mcpHello;
+  return frame.role === undefined ? holderHello : undefined;
+};
+function parsed(line, note = () => {}) {
+  if (line.length > MAX_LINE) {
+    note(`refused a line of ${line.length} bytes, over the 8 MB limit`);
+    return null;
+  }
+  let value;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    note(`dropped a line of ${line.length} bytes that isn't JSON`);
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    note(`dropped a line of ${line.length} bytes that isn't a frame`);
+    return null;
+  }
+  const frame = value;
+  if (frame.v !== VERSION) {
+    note(`dropped a frame of version ${String(frame.v)}`);
+    return null;
+  }
+  const shape = shapeOf(frame);
+  if (!shape) {
+    note(`dropped a frame on an unknown channel ${JSON.stringify(String(frame.ch)).slice(0, 40)}`);
+    return null;
+  }
+  if (!hasAll(frame, shape) || !numbered(frame)) {
+    note(`dropped a ${String(frame.ch)} frame missing a field`);
+    return null;
+  }
+  return frame;
+}
+var encoded = (frame) => JSON.stringify({ v: VERSION, ...frame });
+
+// packages/ds9-carrier/src/lines.ts
+function eachLine(stream, max, on) {
+  let pending = [];
+  let length = 0;
+  let skipped = 0;
+  const emit = (tail) => {
+    if (skipped > 0 || length + tail.length > max) {
+      on.oversize?.(skipped + length + tail.length);
+      skipped = 0;
+      pending = [];
+      length = 0;
+      return;
+    }
+    const whole = pending.length === 0 ? tail : Buffer.concat([...pending, tail]);
+    pending = [];
+    length = 0;
+    on.line(whole.toString("utf8"));
+  };
+  const keep = (part) => {
+    if (skipped > 0) {
+      skipped += part.length;
+      return;
+    }
+    if (length + part.length > max) {
+      skipped = length + part.length;
+      pending = [];
+      length = 0;
+      return;
+    }
+    pending.push(part);
+    length += part.length;
+  };
+  stream.on("data", (chunk) => {
+    let data = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    let at = data.indexOf(10);
+    while (at !== -1) {
+      emit(data.subarray(0, at));
+      data = data.subarray(at + 1);
+      at = data.indexOf(10);
+    }
+    if (data.length > 0)
+      keep(data);
+  });
+  stream.on("end", () => {
+    if (length > 0 || skipped > 0)
+      emit(Buffer.alloc(0));
+    on.end?.();
+  });
+}
+
+// packages/ds9-carrier/src/liveness.ts
+var SILENT_AFTER = 30000;
+var LATE_BY = 20000;
+var TICK = 1000;
+
+class Liveness {
+  #options;
+  #silentAfter;
+  #pingEvery;
+  #lateBy;
+  #every;
+  #heard = 0;
+  #last = 0;
+  #pinged = 0;
+  #timer;
+  constructor(options) {
+    this.#options = options;
+    this.#silentAfter = options.silentAfter ?? SILENT_AFTER;
+    this.#pingEvery = options.pingEvery ?? (options.silentAfter ?? SILENT_AFTER) / 3;
+    this.#lateBy = options.lateBy ?? LATE_BY;
+    this.#every = options.every ?? TICK;
+  }
+  start() {
+    this.stop();
+    const now = Date.now();
+    this.#heard = now;
+    this.#last = now;
+    this.#pinged = now;
+    this.#timer = setInterval(() => this.#check(), this.#every);
+  }
+  heard() {
+    this.#heard = Date.now();
+  }
+  stop() {
+    if (this.#timer !== undefined)
+      clearInterval(this.#timer);
+    this.#timer = undefined;
+  }
+  #check() {
+    const now = Date.now();
+    const late = now - this.#last - this.#every;
+    this.#last = now;
+    const why = late > this.#lateBy ? `a timer fired ${seconds(late)} s late` : now - this.#heard >= this.#silentAfter ? `nothing heard for ${seconds(now - this.#heard)} s` : null;
+    if (why) {
+      this.#replace(why);
+      return;
+    }
+    if (this.#options.ping && now - this.#pinged >= this.#pingEvery) {
+      this.#pinged = now;
+      this.#options.ping();
+    }
+    this.#options.tick?.();
+  }
+  #replace(why) {
+    this.stop();
+    this.#options.replace(why);
+  }
+}
+var seconds = (ms) => Math.round(ms / 100) / 10;
+
+// packages/ds9-carrier/src/log.ts
+import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { dirname } from "node:path";
+var LOG_CAP = 1024 * 1024;
+
+class Log {
+  path;
+  cap;
+  #size;
+  constructor(path, cap = LOG_CAP) {
+    this.path = path;
+    this.cap = cap;
+    this.#size = sizeOf(path);
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+    } catch {}
+  }
+  write(text) {
+    const line = `${new Date().toISOString()} ${text}
+`;
+    const bytes = Buffer.byteLength(line);
+    try {
+      if (this.#size > 0 && this.#size + bytes > this.cap) {
+        renameSync(this.path, `${this.path}.1`);
+        this.#size = 0;
+      }
+      appendFileSync(this.path, line);
+      this.#size += bytes;
+    } catch {}
+  }
+}
+var sizeOf = (path) => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+};
+
+// packages/ds9-carrier/src/mcp.ts
+import { spawn } from "node:child_process";
+
+// packages/ds9-carrier/src/policy.ts
+var FREE_READS = "catalog_installed,catalog_about";
+var READS_SERVER = "mozaic";
+var ACTS_SERVER = "mozaic-act";
+var NEVER_FREE = /^(memory|todo|agenda)_/;
+var NEVER = new Set(["mozaic_change_setting", "mozaic_apply_preset"]);
+var PASSED = new Set(["initialize", "ping", "tools/list"]);
+var NOTICES = new Set(["notifications/initialized", "notifications/cancelled"]);
+var STREAM_ARGS = ["terminal", "strm", "stream", "panel", "panels", "beside"];
+var MAX_KNOWN = 512;
+var DESCRIBED = 2000;
+var SANDBOX_INSTRUCTIONS = "You are running in a sandbox, away from the person's Mac. Mozaic, the terminal app they use there, lends you a few of its tools over the sandbox's link. When they ask what Mozaic or one of its extensions does, look it up with these tools rather than answering from memory: a name like git or terminal may mean Mozaic's extension rather than the program. The files you change and the commands you run are in the sandbox, not on the Mac.";
+var fields2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var offered = (acts) => new Set(acts ? [READS_SERVER, ACTS_SERVER] : [READS_SERVER]);
+function freeReads(list = FREE_READS) {
+  const names = list.split(",").map((name) => name.trim()).filter((name) => name && !NEVER_FREE.test(name) && !NEVER.has(name));
+  return new Set(names);
+}
+var refusal = (name) => `Mozaic doesn't offer ${name.slice(0, 80)} to a sandbox.`;
+function classOf(name, tool, rules) {
+  if (NEVER.has(name))
+    return "refused";
+  if (rules.free.has(name) && tool?.reads !== false)
+    return "free";
+  if (!tool)
+    return "refused";
+  if (tool.reads)
+    return "ask";
+  return rules.acts ? "act" : "refused";
+}
+function elsewhere(args, own) {
+  for (const key of STREAM_ARGS) {
+    const value = args[key];
+    if (value === undefined || value === null)
+      continue;
+    const other = (Array.isArray(value) ? value : [value]).find((named) => named !== own);
+    if (other === undefined)
+      continue;
+    return typeof other === "string" ? other : JSON.stringify(other) ?? "?";
+  }
+  return null;
+}
+function called(name, args, rules, known, allowed) {
+  const sort = classOf(name, known.get(name), rules);
+  if (sort === "refused")
+    return { kind: "answer", error: refusal(name) };
+  const target = elsewhere(args, rules.own);
+  if (target === null && (sort === "free" || sort === "ask" && allowed.has(name)))
+    return { kind: "call", name };
+  return { kind: "ask", name, act: sort === "act", remember: sort === "ask" && target === null, target, args };
+}
+function judged(m, rules, known = new Map, allowed = new Set) {
+  const method = typeof m.method === "string" ? m.method : null;
+  const isCall = method !== null && m.id !== undefined && m.id !== null;
+  if (!method)
+    return { kind: "drop" };
+  if (!isCall)
+    return NOTICES.has(method) ? { kind: "pass" } : { kind: "drop" };
+  if (PASSED.has(method))
+    return { kind: "pass" };
+  if (method === "tools/call") {
+    const params = fields2(m.params);
+    const name = params?.name;
+    if (typeof name !== "string")
+      return { kind: "answer", error: "Which tool?" };
+    return called(name, fields2(params?.arguments) ?? {}, rules, known, allowed);
+  }
+  if (method === "resources/list")
+    return { kind: "answer", result: { resources: [] } };
+  if (method === "resources/templates/list")
+    return { kind: "answer", result: { resourceTemplates: [] } };
+  if (method === "resources/read")
+    return { kind: "answer", error: "Mozaic's records don't reach a sandbox." };
+  return { kind: "answer", error: `Mozaic doesn't offer ${method.slice(0, 80)} to a sandbox.` };
+}
+var infoOf = (tool) => ({
+  description: typeof tool.description === "string" ? tool.description.slice(0, DESCRIBED) : "",
+  reads: fields2(tool.annotations)?.readOnlyHint === true
+});
+function toolsIn(result) {
+  const tools = fields2(result)?.tools;
+  const named = [];
+  for (const tool of Array.isArray(tools) ? tools : []) {
+    const found = fields2(tool);
+    if (found && typeof found.name === "string")
+      named.push([found.name, infoOf(found)]);
+  }
+  return named.slice(0, MAX_KNOWN);
+}
+function initializedFor(result) {
+  const capabilities = fields2(result.capabilities);
+  const shaped = {
+    protocolVersion: result.protocolVersion,
+    capabilities: capabilities?.tools === undefined ? {} : { tools: capabilities.tools },
+    instructions: SANDBOX_INSTRUCTIONS
+  };
+  if (result.serverInfo !== undefined)
+    shaped.serverInfo = result.serverInfo;
+  return shaped;
+}
+function listedFor(result, rules) {
+  const tools = Array.isArray(result.tools) ? result.tools : [];
+  const offers = (tool) => {
+    const found = fields2(tool);
+    if (!found || typeof found.name !== "string")
+      return false;
+    return classOf(found.name, infoOf(found), rules) !== "refused";
+  };
+  const shaped = { tools: tools.filter(offers).slice(0, MAX_KNOWN) };
+  if (typeof result.nextCursor === "string")
+    shaped.nextCursor = result.nextCursor;
+  return shaped;
+}
+function shaped(asked, reply, rules) {
+  const result = fields2(reply.result);
+  if (!result)
+    return reply;
+  if (asked === "initialize")
+    return { ...reply, result: initializedFor(result) };
+  if (asked === "tools/list")
+    return { ...reply, result: listedFor(result, rules) };
+  return reply;
+}
+
+// packages/ds9-carrier/src/mcp.ts
+var MCP_IDLE = 300000;
+var MCP_HOLD = 60000;
+var MAX_CHANNELS = 16;
+var MAX_PENDING = 1024;
+var MAX_QUEUED = 256;
+var MAX_HELD = 64;
+var MAX_CARDS = 4;
+var MAX_KNOWN2 = 512;
+var WRITE_CAP = 16 * 1024 * 1024;
+var OWN = "mozaic-ds9-mcp-";
+var fields3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var shim = (link, key, name) => ({
+  name,
+  command: "node",
+  args: [`${link}/attach.mjs`, "mcp", key, name],
+  env: []
+});
+function givenFrom(server) {
+  if (typeof server.command !== "string")
+    return null;
+  const args = Array.isArray(server.args) ? server.args.filter((arg) => typeof arg === "string") : [];
+  const env = {};
+  for (const pair of Array.isArray(server.env) ? server.env : []) {
+    const named = fields3(pair);
+    if (named && typeof named.name === "string" && typeof named.value === "string")
+      env[named.name] = named.value;
+  }
+  return { command: server.command, args, env };
+}
+
+class Reach {
+  #options;
+  #rules;
+  #idleMs;
+  #holdMs;
+  #link;
+  #key;
+  #given = new Map;
+  #shims = [];
+  #channels = new Map;
+  #held = [];
+  #count = 0;
+  #cards = new Map;
+  #allowed = new Set;
+  #asked = 0;
+  constructor(link, key, options) {
+    this.#link = link;
+    this.#key = key;
+    this.#options = options;
+    this.#idleMs = options.idleMs ?? MCP_IDLE;
+    this.#holdMs = options.holdMs ?? MCP_HOLD;
+    this.#rules = { free: options.free, acts: options.acts ?? false, own: options.own ?? null };
+  }
+  get shims() {
+    return this.#shims;
+  }
+  rewrite(servers) {
+    this.#given = new Map;
+    for (const server of Array.isArray(servers) ? servers : []) {
+      const named = fields3(server);
+      const name = named?.name;
+      if (!named || typeof name !== "string" || !offered(this.#rules.acts).has(name))
+        continue;
+      const given = givenFrom(named);
+      if (given)
+        this.#given.set(name, given);
+    }
+    this.#shims = [...this.#given.keys()].map((name) => shim(this.#link, this.#key, name));
+    return this.#shims;
+  }
+  open(id, server) {
+    if (this.#channels.has(id))
+      return;
+    const given = this.#given.get(server);
+    if (!given || this.#channels.size >= MAX_CHANNELS) {
+      this.#options.log(`refused a tool channel to ${server.slice(0, 40)}`);
+      this.#options.send({ ch: "mcp-close", id });
+      return;
+    }
+    const channel = {
+      id,
+      server,
+      given,
+      child: null,
+      init: null,
+      pending: new Map,
+      known: new Map,
+      own: null,
+      queue: [],
+      idle: undefined
+    };
+    this.#channels.set(id, channel);
+    this.#options.log(`a tool channel opened for ${server}`);
+    this.#start(channel);
+  }
+  line(id, text) {
+    const channel = this.#channels.get(id);
+    if (!channel) {
+      this.#options.send({ ch: "mcp-close", id });
+      return;
+    }
+    const m = message(text);
+    if (!m || isReply(m))
+      return;
+    if (this.#withdrawn(channel, m))
+      return;
+    this.#judge(channel, m, text);
+  }
+  answered(m) {
+    const waiting = typeof m.id === "string" ? this.#cards.get(m.id) : undefined;
+    if (!waiting) {
+      this.#options.log("dropped an answer to a card that isn't waiting");
+      return;
+    }
+    this.#cards.delete(waiting.id);
+    const answer = chosen(m, waiting.remember);
+    const allowed = answer === "once" || answer === "session";
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, allowed));
+    this.#options.log(decided(answer, waiting.name));
+    const channel = this.#channels.get(waiting.channel);
+    if (!channel)
+      return;
+    if (!allowed) {
+      this.#answer(channel, errorReply(waiting.m.id, answer === "no" ? SAID_NO : NO_ANSWER));
+      return;
+    }
+    if (answer === "session")
+      this.#allowed.add(waiting.name);
+    this.#forward(channel, waiting.m, waiting.text);
+  }
+  get waitingCards() {
+    return this.#cards.size;
+  }
+  #judge(channel, m, text) {
+    if (isRequest(m) && this.#cardOn(channel.id, idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+      return;
+    }
+    const verdict = judged(m, this.#rules, channel.known, this.#allowed);
+    if (verdict.kind === "drop")
+      return;
+    if (verdict.kind === "answer") {
+      this.#options.log(`refused the sandbox's ${summary(m, text.length)}`);
+      if (verdict.error !== undefined)
+        this.#answer(channel, errorReply(m.id, verdict.error));
+      else
+        this.#answer(channel, JSON.stringify({ jsonrpc: "2.0", id: m.id, result: verdict.result }));
+      return;
+    }
+    const sessionId = this.#options.sessionId();
+    if ((verdict.kind === "call" || verdict.kind === "ask") && sessionId === null) {
+      this.#hold(channel, m, text);
+      return;
+    }
+    if (verdict.kind === "ask" && sessionId !== null) {
+      this.#ask(channel, m, text, verdict, sessionId);
+      return;
+    }
+    if (m.method === "initialize")
+      channel.init = m.params;
+    this.#forward(channel, m, text);
+  }
+  #cardOn(channel, call) {
+    for (const waiting of this.#cards.values())
+      if (waiting.channel === channel && waiting.call === call)
+        return waiting;
+    return;
+  }
+  #withdrawn(channel, m) {
+    if (m.method !== "notifications/cancelled" || isRequest(m))
+      return false;
+    const requestId = m.params?.requestId;
+    const waiting = this.#cardOn(channel.id, idKey(requestId));
+    if (!waiting)
+      return false;
+    this.#drop(waiting, "the sandbox withdrew it");
+    return true;
+  }
+  #ask(channel, m, text, asked, sessionId) {
+    const kind = asked.act ? "act" : "read";
+    if (this.#cards.size >= MAX_CARDS) {
+      this.#options.log(`refused ${asked.name} (${kind}): ${MAX_CARDS} cards already wait`);
+      this.#answer(channel, errorReply(m.id, "Too many of the sandbox's calls are waiting for the person at the Mac."));
+      return;
+    }
+    if (channel.pending.has(idKey(m.id))) {
+      this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+      return;
+    }
+    this.#asked += 1;
+    const id = `ds9-ask-${this.#asked}`;
+    const asking = { ...asked, description: channel.known.get(asked.name)?.description ?? "" };
+    const made = card(id, sessionId, this.#options.place(), asking);
+    if (!made) {
+      this.#options.log(`refused ${asked.name} (${kind}), ${text.length} bytes: too long to show`);
+      this.#answer(channel, errorReply(m.id, TOO_LONG));
+      return;
+    }
+    const call = idKey(m.id);
+    this.#cards.set(id, {
+      id,
+      channel: channel.id,
+      call,
+      m,
+      text,
+      name: asked.name,
+      remember: asked.remember,
+      sessionId
+    });
+    const where = asked.target === null ? "" : ", another terminal";
+    this.#options.log(`asking the person about ${asked.name} (${kind}${where}), ${text.length} bytes`);
+    this.#options.toMozaic(made.update);
+    this.#options.toMozaic(made.request);
+  }
+  #drop(waiting, why) {
+    if (!this.#cards.delete(waiting.id))
+      return;
+    this.#options.log(`dropped the card about ${waiting.name}: ${why}`);
+    this.#options.toMozaic(settled(waiting.id, waiting.sessionId, false));
+  }
+  closed(id) {
+    const channel = this.#channels.get(id);
+    if (!channel)
+      return;
+    this.#channels.delete(id);
+    this.#stopServer(channel, "its shim closed");
+    for (const waiting of [...this.#cards.values()])
+      if (waiting.channel === id)
+        this.#drop(waiting, "its shim closed");
+    this.#held = this.#held.filter((held) => {
+      if (held.channel !== id)
+        return true;
+      clearTimeout(held.timer);
+      return false;
+    });
+  }
+  sessionKnown() {
+    if (this.#held.length === 0)
+      return;
+    const held = this.#held;
+    this.#held = [];
+    this.#options.log(`the session started; judging ${held.length} held call(s)`);
+    for (const call of held) {
+      clearTimeout(call.timer);
+      const channel = this.#channels.get(call.channel);
+      if (channel)
+        this.#judge(channel, call.m, call.text);
+    }
+  }
+  stop() {
+    for (const held of this.#held)
+      clearTimeout(held.timer);
+    this.#held = [];
+    for (const waiting of [...this.#cards.values()])
+      this.#drop(waiting, "the sandbox side is gone");
+    this.#allowed.clear();
+    for (const channel of this.#channels.values())
+      this.#stopServer(channel, "the carrier is done with it");
+    this.#channels.clear();
+  }
+  #hold(channel, m, text) {
+    if (this.#held.length >= MAX_HELD) {
+      this.#answer(channel, errorReply(m.id, "Too many of Mozaic's tools are waiting for the session to start."));
+      return;
+    }
+    this.#options.log(`holding ${summary(m, text.length)} until the session starts`);
+    const timer = setTimeout(() => {
+      this.#held = this.#held.filter((held) => held.timer !== timer);
+      this.#options.log(`refused ${summary(m, text.length)}: the session didn't start`);
+      const seconds = Math.round(this.#holdMs / 1000);
+      this.#answer(channel, errorReply(m.id, `Mozaic's tools wait for the session to start, and it didn't within ${seconds} s.`));
+    }, this.#holdMs);
+    this.#held.push({ channel: channel.id, m, text, timer });
+  }
+  #forward(channel, m, text) {
+    if (isRequest(m)) {
+      if (channel.pending.size >= MAX_PENDING) {
+        this.#answer(channel, errorReply(m.id, "Too many calls to Mozaic's tools are waiting."));
+        return;
+      }
+      if (channel.pending.has(idKey(m.id))) {
+        this.#answer(channel, errorReply(m.id, "A call with that id is still waiting."));
+        return;
+      }
+      channel.pending.set(idKey(m.id), { method: String(m.method) });
+      if (m.method === "tools/call")
+        this.#options.log(`passing ${summary(m, text.length)}`);
+    }
+    if (!channel.child && !isRequest(m))
+      return;
+    if (!channel.child)
+      this.#start(channel, m.method !== "initialize");
+    this.#touch(channel);
+    if (channel.own !== null) {
+      if (channel.queue.length >= MAX_QUEUED) {
+        if (isRequest(m))
+          this.#fail(channel, m.id, "Too many calls to Mozaic's tools are waiting.");
+        return;
+      }
+      channel.queue.push(text);
+      return;
+    }
+    this.#write(channel, text);
+  }
+  #write(channel, text) {
+    const stdin = channel.child?.stdin;
+    if (!stdin || stdin.destroyed)
+      return;
+    if (stdin.writableLength > WRITE_CAP) {
+      this.#stopServer(channel, "it isn't reading what's written to it");
+      return;
+    }
+    stdin.write(`${text}
+`);
+  }
+  #start(channel, handshake = false) {
+    const { command, args, env } = channel.given;
+    const child = spawn(command, args, {
+      env: { ...process.env, ...env, MOZAIC_MCP_INSTRUCTIONS: SANDBOX_INSTRUCTIONS },
+      stdio: ["pipe", "pipe", "ignore"]
+    });
+    channel.child = child;
+    channel.own = null;
+    this.#options.log(`started the ${channel.server} tool server, pid ${child.pid ?? "none"}`);
+    child.stdin?.on("error", () => {});
+    if (child.stdout)
+      eachLine(child.stdout, MAX_LINE, {
+        line: (line) => {
+          if (channel.child === child)
+            this.#fromServer(channel, line);
+        },
+        oversize: (bytes) => this.#options.log(`dropped a tool server line of ${bytes} bytes, over the 8 MB limit`)
+      });
+    const gone = (how) => {
+      if (channel.child !== child)
+        return;
+      this.#serverGone(channel, how);
+    };
+    child.on("error", (error) => {
+      if (child.pid === undefined)
+        gone(`didn't start: ${error.message}`);
+    });
+    child.on("exit", (code, signal) => gone(`exited ${code ?? signal}`));
+    if (handshake && channel.init !== null) {
+      this.#count += 1;
+      channel.own = idKey(`${OWN}${this.#count}`);
+      this.#write(channel, JSON.stringify({ jsonrpc: "2.0", id: `${OWN}${this.#count}`, method: "initialize", params: channel.init }));
+    }
+  }
+  #fromServer(channel, line) {
+    const m = message(line);
+    if (!m || !isReply(m))
+      return;
+    const key = idKey(m.id);
+    if (key === channel.own) {
+      channel.own = null;
+      if (m.error !== undefined) {
+        this.#stopServer(channel, "it didn't start again");
+        return;
+      }
+      this.#write(channel, JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+      const queued = channel.queue;
+      channel.queue = [];
+      for (const text of queued)
+        this.#write(channel, text);
+      return;
+    }
+    const asked = channel.pending.get(key);
+    if (!asked)
+      return;
+    channel.pending.delete(key);
+    this.#touch(channel);
+    const answer = shaped(asked.method, m, this.#rules);
+    if (asked.method === "tools/list")
+      this.#learn(channel, answer.result);
+    const text = JSON.stringify(answer);
+    if (!this.#options.send({ ch: "mcp", id: channel.id, line: text })) {
+      this.#options.log(`an answer of ${text.length} bytes is too large for the link`);
+      this.#answer(channel, errorReply(m.id, "That answer is too large to send to the sandbox."));
+    }
+  }
+  #learn(channel, result) {
+    for (const [name, info] of toolsIn(result)) {
+      if (channel.known.size >= MAX_KNOWN2 && !channel.known.has(name))
+        break;
+      channel.known.set(name, info);
+    }
+  }
+  #answer(channel, text) {
+    this.#options.send({ ch: "mcp", id: channel.id, line: text });
+  }
+  #fail(channel, id, why) {
+    channel.pending.delete(idKey(id));
+    this.#answer(channel, errorReply(id, why));
+  }
+  #touch(channel) {
+    clearTimeout(channel.idle);
+    channel.idle = setTimeout(() => this.#stopServer(channel, `after ${Math.round(this.#idleMs / 1000)} s without a call`), this.#idleMs);
+  }
+  #serverGone(channel, how) {
+    this.#options.log(`the ${channel.server} tool server ${how}`);
+    channel.child = null;
+    channel.own = null;
+    clearTimeout(channel.idle);
+    const waiting = [...channel.pending.keys()];
+    for (const key of waiting)
+      this.#fail(channel, JSON.parse(key), "Mozaic's tools stopped. Try again.");
+    channel.queue = [];
+  }
+  #stopServer(channel, why) {
+    const child = channel.child;
+    clearTimeout(channel.idle);
+    if (!child)
+      return;
+    this.#options.log(`stopped the ${channel.server} tool server ${why}`);
+    this.#serverGone(channel, "was stopped");
+    child.kill("SIGTERM");
+    setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+  }
+}
+
+// packages/ds9-carrier/src/places.ts
+var NO_HOLDER = 3;
+var linkIn = (home, hash) => `${home}/.mozaic/ds9/link/${hash}`;
+var sandboxLink = (hash) => linkIn(SANDBOX_HOME, hash);
+
+// packages/ds9-carrier/src/rehome.ts
+var REHOME_WAITS = [5000, 30000, 120000];
+var START_GRACE = 1e4;
+var RESTING_POLL = 2000;
+var CALL_LIMIT = 120000;
+var RESTING = new Set(["moving", "unclear"]);
+var MAX_OPTIONS = 64;
+var MAX_ASKS = 1024;
+var cutTurn = (box) => `${box} stopped while Claude was working. Its files and conversation are kept.`;
+var fields4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
+var child = (parent, name) => {
+  const found = fields4(parent[name]);
+  if (found)
+    return found;
+  const made = {};
+  parent[name] = made;
+  return made;
+};
+var remember = (set, value, cap) => {
+  set.add(value);
+  if (set.size > cap)
+    set.delete(set.values().next().value);
+};
+function waitsFrom(text) {
+  if (!text)
+    return REHOME_WAITS;
+  const waits = text.split(",").map((part) => Number(part) * 1000);
+  return waits.length > 0 && waits.every((wait) => wait >= 0) ? waits : REHOME_WAITS;
+}
+function canResume(initialized) {
+  const caps = fields4(fields4(initialized.result)?.agentCapabilities);
+  if (fields4(caps?.sessionCapabilities)?.resume != null)
+    return "resume";
+  return caps?.loadSession === true ? "load" : null;
+}
+
+class Session {
+  initialize = null;
+  sessionId = null;
+  cwd = SANDBOX_WORKSPACE;
+  #mode = null;
+  #options = new Map;
+  #inits = new Set;
+  #starts = new Map;
+  #asks = new Set;
+  #oldAsks = new Set;
+  fromMozaic(m) {
+    const params = fields4(m.params);
+    if (isReply(m)) {
+      this.#asks.delete(idKey(m.id));
+      return;
+    }
+    if (!isRequest(m) || !params)
+      return;
+    const id = idKey(m.id);
+    if (m.method === "initialize") {
+      this.initialize = params;
+      remember(this.#inits, id, MAX_ASKS);
+    }
+    if (m.method === "session/new" || m.method === "session/resume" || m.method === "session/load") {
+      if (typeof params.cwd === "string")
+        this.cwd = params.cwd;
+      const named = typeof params.sessionId === "string" ? params.sessionId : null;
+      this.#starts.set(id, named);
+      if (this.#starts.size > MAX_ASKS)
+        this.#starts.delete(this.#starts.keys().next().value);
+    }
+    if (m.method === "session/set_mode")
+      this.#mode = params;
+    if (m.method === "session/set_config_option" && typeof params.configId === "string") {
+      this.#options.delete(params.configId);
+      this.#options.set(params.configId, params);
+      if (this.#options.size > MAX_OPTIONS)
+        this.#options.delete(this.#options.keys().next().value);
+    }
+  }
+  fromAdapter(m) {
+    if (isRequest(m)) {
+      this.#oldAsks.delete(idKey(m.id));
+      remember(this.#asks, idKey(m.id), MAX_ASKS);
+      return false;
+    }
+    if (!isReply(m))
+      return false;
+    const id = idKey(m.id);
+    if (this.#starts.has(id)) {
+      const named = this.#starts.get(id) ?? null;
+      this.#starts.delete(id);
+      const result = fields4(m.result);
+      if (result && typeof result.sessionId === "string")
+        this.sessionId = result.sessionId;
+      else if (result && named)
+        this.sessionId = named;
+    }
+    if (!this.#inits.delete(id))
+      return false;
+    const result = fields4(m.result);
+    if (!result)
+      return false;
+    child(child(result, "agentCapabilities"), "sessionCapabilities").close = {};
+    return true;
+  }
+  isOldAsk(m) {
+    return isReply(m) && this.#oldAsks.delete(idKey(m.id));
+  }
+  retire() {
+    for (const id of this.#asks)
+      remember(this.#oldAsks, id, MAX_ASKS);
+    this.#asks = new Set;
+    this.#inits.clear();
+    this.#starts.clear();
+  }
+  resumeCall(how, mcpServers = []) {
+    if (!this.sessionId)
+      return null;
+    return { method: `session/${how}`, params: { sessionId: this.sessionId, cwd: this.cwd, mcpServers } };
+  }
+  replays() {
+    const sessionId = this.sessionId;
+    const calls = [];
+    if (this.#mode)
+      calls.push({ method: "session/set_mode", params: { ...this.#mode, sessionId } });
+    for (const option of this.#options.values())
+      calls.push({ method: "session/set_config_option", params: { ...option, sessionId } });
+    return calls;
+  }
+}
+
+// packages/ds9-carrier/src/ring.ts
+var RING_BYTES = 16 * 1024 * 1024;
+var RING_FRAMES = 50000;
+
+class Ring {
+  maxBytes;
+  maxFrames;
+  next = 0;
+  dropped = 0;
+  #frames = [];
+  #head = 0;
+  #bytes = 0;
+  constructor(maxBytes = RING_BYTES, maxFrames = RING_FRAMES) {
+    this.maxBytes = maxBytes;
+    this.maxFrames = maxFrames;
+  }
+  get size() {
+    return this.#frames.length - this.#head;
+  }
+  get bytes() {
+    return this.#bytes;
+  }
+  get first() {
+    return this.next - this.size;
+  }
+  full() {
+    return this.size >= this.maxFrames || this.#bytes >= this.maxBytes;
+  }
+  add(build) {
+    const text = build(this.next);
+    this.next += 1;
+    this.#frames.push(text);
+    this.#bytes += Buffer.byteLength(text);
+    while (this.size > 1 && (this.size > this.maxFrames || this.#bytes > this.maxBytes)) {
+      this.#dropOldest();
+      this.dropped += 1;
+    }
+    return text;
+  }
+  ack(upTo) {
+    const end = Math.min(upTo, this.next);
+    while (this.first < end)
+      this.#dropOldest();
+  }
+  from(start) {
+    const gap = start < this.first;
+    const begin = Math.max(start, this.first);
+    const offset = this.#head + (begin - this.first);
+    return { gap, first: this.first, frames: this.#frames.slice(offset) };
+  }
+  clear() {
+    this.next = 0;
+    this.#frames = [];
+    this.#head = 0;
+    this.#bytes = 0;
+  }
+  #dropOldest() {
+    const oldest = this.#frames[this.#head];
+    if (oldest === undefined)
+      return;
+    this.#bytes -= Buffer.byteLength(oldest);
+    this.#frames[this.#head] = "";
+    this.#head += 1;
+    if (this.#head > 1024 && this.#head * 2 > this.#frames.length) {
+      this.#frames = this.#frames.slice(this.#head);
+      this.#head = 0;
+    }
+  }
+}
+
+// packages/ds9-carrier/src/sandbox.ts
+import { spawn as spawn2 } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+var OUTPUT_CAP = 1024 * 1024;
+var RUN_LIMIT = 120000;
+var outside = () => ({
+  PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
+  HOME: userInfo().homedir
+});
+var cloudFlag = (side) => side === "cloud" ? ["--cloud"] : [];
+var sideFlag = (side) => `--${side}`;
+var isSide = (value) => value === "local" || value === "cloud";
+function run(command, args, input) {
+  return new Promise((done) => {
+    const child = spawn2(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
+    child.stdout.on("data", (chunk) => {
+      stdout = keep(stdout, chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = keep(stderr, chunk);
+    });
+    const limit = setTimeout(() => child.kill("SIGKILL"), RUN_LIMIT);
+    let finished = false;
+    const end = (code, extra = "") => {
+      if (finished)
+        return;
+      finished = true;
+      clearTimeout(limit);
+      done({ code, stdout, stderr: stderr + extra });
+    };
+    child.on("error", (error) => end(null, error.message));
+    child.on("close", (code) => end(code));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input ?? "");
+  });
+}
+function saved(state, box) {
+  try {
+    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
+    return typeof value === "object" && value !== null ? value : null;
+  } catch {
+    return null;
+  }
+}
+function savedSide(state, box) {
+  const side = saved(state, box)?.side;
+  return isSide(side) ? side : null;
+}
+function savedState(state, box) {
+  const said = saved(state, box)?.state;
+  return typeof said === "string" ? said : null;
+}
+function savedNetwork(state, box) {
+  const network = saved(state, box)?.network;
+  return typeof network === "string" ? network : null;
+}
+function listedBox(listing, box) {
+  try {
+    const listed = JSON.parse(listing);
+    const row = listed.boxes?.find((found) => found.name === box);
+    if (!row || !isSide(row.where))
+      return null;
+    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
+  } catch {
+    return null;
+  }
+}
+var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
+function uploadScript(dir, files, tag) {
+  const marker = `MOZAIC_DS9_${tag}_EOF`;
+  const writes = Object.entries(files).map(([name, text]) => {
+    const body = text.endsWith(`
+`) ? text : `${text}
+`;
+    return `cat > "$d/${name}.part" <<'${marker}'
+${body}${marker}
+mv "$d/${name}.part" "$d/${name}"`;
+  });
+  return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(`
+`);
+}
+
+// packages/ds9-carrier/src/carrier.ts
+var FIRST_BACKOFF = 500;
+var LAST_BACKOFF = 1e4;
+var ACK_EVERY = 200;
+var WRITE_CAP2 = 16 * 1024 * 1024;
+var STDERR_TAIL = 4096;
+var LINK_FILES = ["holder.mjs", "attach.mjs"];
+var OWN2 = "mozaic-ds9-rehome-";
+var CLOSE_WITHIN = 1500;
+var MAX_WAITING = 4096;
+var { values, positionals } = parseArgs({
+  options: {
+    box: { type: "string" },
+    state: { type: "string" },
+    logs: { type: "string" },
+    sbx: { type: "string", default: "sbx" },
+    ds9: { type: "string", default: "ds9" },
+    idle: { type: "string", default: "30" },
+    "silent-after": { type: "string" },
+    "rehome-waits": { type: "string" },
+    reads: { type: "string", default: FREE_READS },
+    acts: { type: "string", default: "0" },
+    "mcp-idle": { type: "string" },
+    "mcp-hold": { type: "string" }
+  },
+  allowPositionals: true
+});
+var box = values.box ?? "";
+var silentAfter = values["silent-after"] ? Number(values["silent-after"]) * 1000 : SILENT_AFTER;
+var seconds2 = (text, fallback) => {
+  const value = Number(text) * 1000;
+  return text && value > 0 ? value : fallback;
+};
+if (!box || !values.state || !values.logs || positionals.length === 0 || !(silentAfter > 0)) {
+  process.stderr.write(`usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> --acts <0|1> -- <adapter argv>
+`);
+  process.exit(64);
+}
+var state = values.state;
+var waits = waitsFrom(values["rehome-waits"]);
+var ds9 = values.ds9 ?? "ds9";
+var adapterArgv = positionals;
+var terminal = process.env.MOZAIC_TERMINAL;
+var key = terminal ? createHash("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
+var gen = randomBytes(8).toString("hex");
+var log = new Log(join2(values.logs, `${key}.log`));
+var here = dirname2(fileURLToPath(import.meta.url));
+var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync2(join2(here, name), "utf8")]));
+var hash = createHash("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
+var link = sandboxLink(hash);
+var ring = new Ring;
+var sideNow = null;
+var reach = new Reach(link, key, {
+  free: freeReads(values.reads),
+  acts: values.acts === "1",
+  own: terminal ?? null,
+  send: toShim,
+  toMozaic,
+  log: (text) => log.write(text),
+  sessionId: () => session.sessionId,
+  place: () => ({ box, side: sideNow, network: savedNetwork(state, box) }),
+  idleMs: seconds2(values["mcp-idle"], MCP_IDLE),
+  holdMs: seconds2(values["mcp-hold"], MCP_HOLD)
+});
+var prompts = new Set;
+var answeredHere = new Set;
+var child2 = null;
+var linked = false;
+var liveness = null;
+var received = 0;
+var acked = 0;
+var backoff = FIRST_BACKOFF;
+var retry;
+var ending = false;
+var session = new Session;
+var holderId = null;
+var lostHolder = false;
+var handshaking = false;
+var held = [];
+var heldBytes = 0;
+var loading = false;
+var dropped = 0;
+var calls = new Map;
+var callCount = 0;
+var failures = 0;
+var holderStarted = null;
+var sideNext = null;
+var resting = false;
+var closing = null;
+var lostAt = null;
+var parked = null;
+var waiting = new Set;
+var lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`;
+var tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`;
+function toMozaic(line) {
+  process.stdout.write(`${line}
+`);
+}
+function write(text) {
+  const to = child2;
+  if (!to || to.stdin.destroyed)
+    return;
+  if (to.stdin.writableLength > WRITE_CAP2) {
+    replace("the link isn't taking what's written to it");
+    return;
+  }
+  to.stdin.write(`${text}
+`);
+}
+function control(frame) {
+  write(encoded(frame));
+}
+function sendFrame(frame) {
+  const before = ring.dropped;
+  const text = ring.add((n) => encoded({ ...frame, n }));
+  if (ring.dropped > before)
+    log.write(`dropped ${ring.dropped - before} unsent frames to stay within the buffer`);
+  if (linked)
+    write(text);
+}
+function send(text) {
+  sendFrame({ ch: "acp", line: text });
+}
+function toShim(frame) {
+  if (Buffer.byteLength(encoded({ ...frame, n: ring.next })) > MAX_LINE)
+    return false;
+  sendFrame(frame);
+  return true;
+}
+var heldFull = () => held.length >= RING_FRAMES || heldBytes >= RING_BYTES;
+function hold(lines) {
+  held = lines;
+  heldBytes = lines.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+}
+function sendAck() {
+  if (received === acked || !linked)
+    return;
+  acked = received;
+  control({ ch: "ack", seq: received });
+}
+function fromMozaic(line) {
+  const m = message(line);
+  if (m && isReply(m) && isCardId(m.id)) {
+    reach.answered(m);
+    return;
+  }
+  let text = line;
+  if (m && forSandbox(m, (given) => reach.rewrite(given)))
+    text = JSON.stringify(m);
+  if (m && isRequest(m))
+    log.write(`from Mozaic: ${summary(m, text.length)}`);
+  if (m && isRequest(m) && m.method === "session/close") {
+    close(m.id);
+    return;
+  }
+  if (m && session.isOldAsk(m)) {
+    log.write(`dropped Mozaic's ${summary(m, text.length)} to an adapter that's gone`);
+    return;
+  }
+  const bytes = Buffer.byteLength(encoded({ ch: "acp", n: ring.next, line: text }));
+  if (bytes > MAX_LINE) {
+    log.write(`refused a message of ${bytes} bytes, over the 8 MB limit`);
+    if (m && isRequest(m))
+      toMozaic(errorReply(m.id, `That message is too large to send to ${box}.`));
+    return;
+  }
+  if (m)
+    session.fromMozaic(m);
+  if (parked && m && isRequest(m) && m.method === "session/prompt")
+    unpark();
+  if (m && isRequest(m) && m.method === "session/prompt") {
+    if (handshaking ? heldFull() : !linked && ring.full()) {
+      log.write(`refused a prompt: the link is down and ${ring.size} frames wait`);
+      toMozaic(errorReply(m.id, tooFull));
+      return;
+    }
+    prompts.add(idKey(m.id));
+  }
+  if (m && isRequest(m))
+    remember(waiting, idKey(m.id), MAX_WAITING);
+  if (!handshaking) {
+    send(text);
+    return;
+  }
+  if (heldFull()) {
+    log.write(`dropped ${summary(m, text.length)}: the buffer is full while the conversation resumes`);
+    return;
+  }
+  held.push(text);
+  heldBytes += Buffer.byteLength(text);
+}
+function accepted(seq) {
+  if (seq === undefined || seq < received)
+    return false;
+  if (seq > received) {
+    log.write(`holder frames ${received} to ${seq - 1} never came`);
+    failPrompts();
+  }
+  received = seq + 1;
+  if (received - acked >= ACK_EVERY)
+    sendAck();
+  return true;
+}
+function fromHolderAcp(line) {
+  const m = message(line);
+  if (m && namesCard(m)) {
+    log.write(`dropped the sandbox's ${summary(m, line.length)}: that id is the carrier's own`);
+    return;
+  }
+  if (m && isReply(m)) {
+    const id = idKey(m.id);
+    const call = calls.get(id);
+    if (call) {
+      calls.delete(id);
+      call.done(m);
+      return;
+    }
+    waiting.delete(id);
+    if (answeredHere.delete(id)) {
+      log.write(`dropped the adapter's late ${summary(m, line.length)}`);
+      return;
+    }
+    prompts.delete(id);
+  }
+  if (loading && m?.method === "session/update") {
+    dropped += 1;
+    return;
+  }
+  const text = m && session.fromAdapter(m) ? JSON.stringify(m) : line;
+  if (session.sessionId)
+    reach.sessionKnown();
+  if (m && (isRequest(m) || isReply(m)))
+    log.write(`to Mozaic: ${summary(m, text.length)}`);
+  toMozaic(text);
+}
+function failPrompts(why = lost, after = "a gap") {
+  for (const id of prompts) {
+    toMozaic(errorReply(JSON.parse(id), why));
+    answeredHere.add(id);
+    waiting.delete(id);
+  }
+  if (prompts.size > 0)
+    log.write(`answered ${prompts.size} prompt(s) with an error after ${after}`);
+  prompts.clear();
+}
+function noteHolderLost() {
+  if (holderId === null || lostHolder)
+    return;
+  lostHolder = true;
+  lostAt = ring.next;
+  reach.stop();
+  log.write(`the holder in ${box} is gone`);
+  failPrompts(cutTurn(box), "losing the holder");
+}
+function call(method, params) {
+  callCount += 1;
+  const id = `${OWN2}${callCount}`;
+  const key = idKey(id);
+  return new Promise((done, fail) => {
+    const limit = setTimeout(() => {
+      calls.delete(key);
+      fail(new Error(`its agent didn't answer ${method}`));
+    }, CALL_LIMIT);
+    const settle = (then) => (value) => {
+      clearTimeout(limit);
+      then(value);
+    };
+    calls.set(key, { done: settle(done), fail: settle(fail) });
+    const text = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+    log.write(`rehoming: ${summary(message(text), text.length)}`);
+    send(text);
+  });
+}
+function dropCalls() {
+  const pending = [...calls.values()];
+  calls.clear();
+  for (const pendingCall of pending)
+    pendingCall.fail(new Error("replaced"));
+}
+function stillQueued() {
+  const lines = [];
+  const since = lostAt ?? ring.next;
+  for (const text of ring.from(ring.first).frames) {
+    const frame = parsed(text);
+    if (frame?.ch !== "acp")
+      continue;
+    const m = message(frame.line);
+    const before = (frame.n ?? 0) < since;
+    if (before && !(m && isRequest(m) && waiting.has(idKey(m.id))))
+      continue;
+    if (m && isRequest(m) && typeof m.id === "string" && m.id.startsWith(OWN2))
+      continue;
+    if (m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)))
+      continue;
+    if (m && session.isOldAsk(m))
+      continue;
+    lines.push(frame.line);
+  }
+  return lines;
+}
+function rehomed(token) {
+  log.write(`a new holder in ${box}; resuming the conversation`);
+  received = 0;
+  acked = 0;
+  if (!lostHolder)
+    failPrompts(cutTurn(box), "losing the holder");
+  lostHolder = false;
+  session.retire();
+  reach.stop();
+  answeredHere.clear();
+  dropCalls();
+  hold([...stillQueued(), ...held]);
+  lostAt = null;
+  ring.clear();
+  handshaking = true;
+  handshake(token);
+}
+async function handshake(token) {
+  try {
+    if (session.initialize) {
+      const initialized = await call("initialize", session.initialize);
+      if (initialized.error !== undefined)
+        throw new Error("its agent didn't start");
+      if (session.sessionId)
+        await resume(initialized);
+    }
+    if (holderId !== token || ending)
+      return;
+    handshaking = false;
+    const lines = held;
+    held = [];
+    heldBytes = 0;
+    log.write(`resumed the conversation; sending ${lines.length} waiting message(s)`);
+    for (const text of lines)
+      send(text);
+  } catch (error) {
+    if (holderId !== token || ending)
+      return;
+    loading = false;
+    giveUp(`Couldn't continue the conversation in ${box}: ${error.message}.`);
+  }
+}
+function unasked(text) {
+  const m = message(text);
+  return !(m && isRequest(m) && m.method === "session/prompt" && !prompts.has(idKey(m.id)));
+}
+function park(reason) {
+  log.write(`waiting for a prompt to try again: ${reason}`);
+  parked = reason;
+  clearTimeout(retry);
+  failPrompts(`${reason} Send another prompt to try again.`, "giving up for now");
+  hold(held.filter(unasked));
+  if (!linked)
+    return;
+  lostHolder = true;
+  lostAt = ring.next;
+  reach.stop();
+  control({ ch: "stop" });
+}
+function unpark() {
+  log.write("a prompt came; trying again");
+  parked = null;
+  failures = 0;
+  holderStarted = null;
+  backoff = FIRST_BACKOFF;
+  if (!child2)
+    connect();
+}
+async function resume(initialized) {
+  const how = canResume(initialized);
+  const resuming = how ? session.resumeCall(how, reach.shims) : null;
+  if (!how || !resuming)
+    throw new Error("its agent can't resume a conversation");
+  loading = how === "load";
+  dropped = 0;
+  const resumed = await call(resuming.method, resuming.params);
+  loading = false;
+  if (how === "load")
+    log.write(`dropped ${dropped} replayed update(s) while loading`);
+  if (resumed.error !== undefined)
+    throw new Error(`its agent couldn't ${how} the conversation`);
+  for (const replay of session.replays()) {
+    const answered = await call(replay.method, replay.params);
+    if (answered.error !== undefined)
+      log.write(`${replay.method} didn't take after rehoming`);
+  }
+}
+function giveUp(reason) {
+  if (session.sessionId) {
+    park(reason);
+    return;
+  }
+  log.write(`giving up: ${reason}`);
+  process.stderr.write(`${reason}
+`);
+  end(75);
+}
+function close(id) {
+  if (ending || closing)
+    return;
+  log.write("Mozaic closed the session; stopping the holder");
+  let done = false;
+  const finish = () => {
+    if (done)
+      return;
+    done = true;
+    toMozaic(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+    end(0);
+  };
+  if (!linked) {
+    finish();
+    return;
+  }
+  closing = finish;
+  setTimeout(finish, CLOSE_WITHIN);
+  control({ ch: "stop" });
+}
+function fromHolder(frame) {
+  liveness?.heard();
+  if (frame.ch === "hello" && frame.role === undefined) {
+    const fresh = holderId !== null && frame.holder !== holderId;
+    holderId = frame.holder;
+    linked = true;
+    backoff = FIRST_BACKOFF;
+    failures = 0;
+    holderStarted = null;
+    sideNext = null;
+    if (fresh) {
+      rehomed(frame.holder);
+      return;
+    }
+    ring.ack(frame.got);
+    const replay = ring.from(frame.got);
+    if (replay.gap)
+      log.write(`the holder never got frames ${frame.got} to ${replay.first - 1}`);
+    log.write(`attached; replaying ${replay.frames.length}, the holder keeps from ${frame.first}`);
+    for (const text of replay.frames)
+      write(text);
+    return;
+  }
+  if (!linked)
+    return;
+  if (frame.ch === "acp") {
+    if (accepted(frame.seq))
+      fromHolderAcp(frame.line);
+    return;
+  }
+  if (frame.ch === "mcp-open" || frame.ch === "mcp" || frame.ch === "mcp-close") {
+    if (accepted(frame.seq))
+      fromTool(frame);
+    return;
+  }
+  if (frame.ch === "gap") {
+    log.write(`a gap: holder frames ${received} to ${frame.first - 1} were dropped`);
+    received = frame.first;
+    failPrompts();
+    return;
+  }
+  if (frame.ch === "pong") {
+    ring.ack(frame.got);
+    return;
+  }
+  if (frame.ch === "stopped") {
+    closing?.();
+    return;
+  }
+  if (frame.ch === "exit") {
+    if (frame.seq !== undefined && frame.seq >= received)
+      received = frame.seq + 1;
+    log.write(`the adapter exited ${frame.code}`);
+    sendAck();
+    end(frame.code ?? 1);
+  }
+}
+function fromTool(frame) {
+  if (frame.ch === "mcp-open")
+    reach.open(frame.id, frame.server);
+  if (frame.ch === "mcp")
+    reach.line(frame.id, frame.line);
+  if (frame.ch === "mcp-close")
+    reach.closed(frame.id);
+}
+function replace(why) {
+  const old = child2;
+  if (!old)
+    return;
+  log.write(`replacing the link: ${why}`);
+  old.kill("SIGTERM");
+  setTimeout(() => old.kill("SIGKILL"), 3000).unref();
+}
+async function sideOf() {
+  if (sideNext)
+    return sideNext;
+  const saved = savedSide(state, box);
+  if (saved)
+    return saved;
+  const listed = await run(ds9, ["ls", "--json"]);
+  return listedSide(listed.stdout, box);
+}
+async function startHolder(side) {
+  const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash);
+  const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script);
+  if (prepared.code !== 0)
+    return `couldn't put the link files in ${box} (exit ${prepared.code})`;
+  const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapterArgv];
+  const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder]);
+  if (started.code !== 0)
+    return `couldn't start Claude's holder in ${box} (exit ${started.code})`;
+  log.write(`started a holder in ${box}`);
+  return null;
+}
+function again() {
+  if (ending || closing || parked)
+    return;
+  clearTimeout(retry);
+  retry = setTimeout(() => void connect(), backoff);
+  backoff = Math.min(backoff * 2, LAST_BACKOFF);
+}
+function failed(reason) {
+  if (ending)
+    return;
+  failures += 1;
+  log.write(`a rehome failed (${failures} of ${waits.length + 1}): ${reason}`);
+  if (failures > waits.length) {
+    giveUp(`Lost ${box} and couldn't bring it back: ${reason}.`);
+    return;
+  }
+  clearTimeout(retry);
+  retry = setTimeout(() => void connect(), waits[failures - 1]);
+}
+async function needHolder(side, stopped) {
+  noteHolderLost();
+  if (holderStarted !== null) {
+    if (!stopped && Date.now() - holderStarted < START_GRACE)
+      return again();
+    holderStarted = null;
+    return failed(`the holder started in ${box} never answered`);
+  }
+  if (stopped) {
+    const started = await run(ds9, ["start", box, sideFlag(side)]);
+    if (ending)
+      return;
+    if (started.code !== 0)
+      return failed(`ds9 couldn't start ${box} (exit ${started.code})`);
+    log.write(`started ${box}`);
+  }
+  const why = await startHolder(side);
+  if (ending)
+    return;
+  if (why)
+    return failed(why);
+  holderStarted = Date.now();
+  again();
+}
+async function connect() {
+  if (ending || closing || child2 || parked)
+    return;
+  if (RESTING.has(savedState(state, box) ?? "")) {
+    if (!resting)
+      log.write(`${box} is moving or unclear; waiting`);
+    resting = true;
+    clearTimeout(retry);
+    retry = setTimeout(() => void connect(), RESTING_POLL);
+    return;
+  }
+  resting = false;
+  const side = await sideOf();
+  if (ending)
+    return;
+  if (!side)
+    return failed(`can't tell where ${box} is`);
+  sideNow = side;
+  const attach = spawn3(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
+    env: outside(),
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  child2 = attach;
+  linked = false;
+  let errors = "";
+  attach.stdin.on("error", () => {});
+  attach.stderr.on("data", (chunk) => {
+    errors = (errors + chunk.toString("utf8")).slice(-STDERR_TAIL);
+  });
+  eachLine(attach.stdout, MAX_LINE, {
+    line: (line) => {
+      if (child2 !== attach)
+        return;
+      const frame = parsed(line, (why) => log.write(why));
+      if (frame)
+        fromHolder(frame);
+    },
+    oversize: (bytes) => log.write(`refused a holder line of ${bytes} bytes, over the 8 MB limit`)
+  });
+  control({ ch: "hello", role: "carrier", key, gen, from: received });
+  liveness?.stop();
+  liveness = new Liveness({
+    silentAfter,
+    replace,
+    ping: () => control({ ch: "ping", t: Date.now() }),
+    tick: sendAck
+  });
+  liveness.start();
+  let gone = false;
+  const closed = (code) => {
+    if (gone)
+      return;
+    gone = true;
+    lostLink(attach, code, errors, side);
+  };
+  attach.on("error", (error) => {
+    errors += error.message;
+    if (attach.pid === undefined)
+      closed(null);
+  });
+  attach.on("close", closed);
+}
+async function lostLink(attach, code, errors, side) {
+  if (child2 !== attach)
+    return;
+  const wasLinked = linked;
+  child2 = null;
+  linked = false;
+  liveness?.stop();
+  if (ending || closing)
+    return;
+  log.write(`the link to ${box} closed (exit ${code})${wasLinked ? "" : " before a holder answered"}`);
+  if (wasLinked)
+    return again();
+  if (code === NO_HOLDER || /Cannot find module/.test(errors))
+    return needHolder(side, false);
+  const row = listedBox((await run(ds9, ["ls", "--json"])).stdout, box);
+  if (ending || closing)
+    return;
+  if (!row)
+    return failed(`ds9 doesn't list ${box}`);
+  if (row.where !== side) {
+    log.write(`${box} is on the ${row.where} side now`);
+    sideNext = row.where;
+    return again();
+  }
+  if (row.status === "stopped")
+    return needHolder(side, true);
+  again();
+}
+function end(code) {
+  if (ending)
+    return;
+  ending = true;
+  clearTimeout(retry);
+  liveness?.stop();
+  dropCalls();
+  reach.stop();
+  const last = child2;
+  log.write(`exiting ${code}`);
+  setTimeout(() => {
+    last?.kill("SIGTERM");
+    process.stdout.write("", () => process.exit(code));
+  }, 100);
+}
+eachLine(process.stdin, MAX_LINE, {
+  line: fromMozaic,
+  oversize: (bytes) => log.write(`refused a line from Mozaic of ${bytes} bytes, over the 8 MB limit`),
+  end: () => end(0)
+});
+process.on("SIGTERM", () => end(0));
+process.on("SIGINT", () => end(0));
+process.on("exit", () => {
+  child2?.kill("SIGTERM");
+  reach.stop();
+});
+log.write(`starting for ${box}, link ${hash}, generation ${gen}`);
+connect();

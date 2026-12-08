@@ -1,0 +1,102 @@
+/// A memory your agents recall, add to, and revise through tools: one Markdown file per memory in a folder outside every repository, which is a Git repository committed after every write. Recall answers general memories and those of the calling terminal's repository.
+package mozaic:memory@0.1.0;
+
+interface types {
+  /// Whose a memory is: everyone's, or the calling terminal's repository's.
+  enum scope {
+    general,
+    project,
+  }
+
+  /// A memory as it's listed, without its text: its `path` inside the memory folder, such as general/tea.md, its title and tags, whose it is (`project` names the repository's folder when it's a project's), when it was last written, and the SHA-256 of its file, which `revise` takes as `base`.
+  record memory {
+    path: string,
+    title: string,
+    tags: list<string>,
+    scope: scope,
+    project: option<string>,
+    updated: string,
+    hash: string,
+  }
+
+  /// A memory as recall answers it: as listed, with its `text`, which `cut` says was shortened to fit.
+  record recalled {
+    path: string,
+    title: string,
+    tags: list<string>,
+    scope: scope,
+    project: option<string>,
+    updated: string,
+    hash: string,
+    text: string,
+    cut: bool,
+  }
+
+  /// A memory that was written: its `path` inside the memory folder and the SHA-256 of its file.
+  record written {
+    path: string,
+    hash: string,
+  }
+
+  /// A memory's file as it is now, when it changed since it was read: its text and the SHA-256 of its file.
+  record current {
+    text: string,
+    hash: string,
+  }
+
+  /// What `revise` did: wrote the memory, or wrote nothing because its file changed since `base` was read.
+  variant revision {
+    revised(written),
+    changed(current),
+  }
+}
+
+interface facts {
+  use mozaic:common/types@0.1.0.{content-ref};
+
+  /// The Memory app's list was drawn again: `blocks` is its filter and list as `list<block>` in the content store, holding titles and tags and never a memory's text. On `mozaic:memory`.
+  record memories-drawn {
+    blocks: content-ref,
+  }
+}
+
+interface folds {
+  use facts.{memories-drawn};
+}
+
+interface requests {
+  use types.{scope, memory, recalled, written, revision};
+
+  /// Recalls the memories that share the most words with `about`, newest first among equals: general ones and those of the repository this terminal is in, never another repository's. Answers at most `limit` and never more than 10 memories, with at most 8 KB of text in all. What it answers is also kept in Mozaic's event log, on this terminal's stream.
+  recall: func(about: string, limit: option<u32>) -> result<list<recalled>, string>;
+  /// Lists the memories in `scope`, or both general ones and this terminal's repository's when it's left out, newest first and at most 200, without their text. What it answers is also kept in Mozaic's event log, on this terminal's stream.
+  memories: func(scope: option<scope>) -> result<list<memory>, string>;
+  /// Remembers `text`, Markdown of at most 64 KB, under a one-line `title` and up to 10 `tags`, as a new file: in general, or in this terminal's repository's memories when `scope` is project. It never replaces a memory; a title already taken gets a file of its own. Answers its path and hash. The text is also kept in Mozaic's event log, on this terminal's stream.
+  remember: func(title: string, text: string, tags: list<string>, scope: scope) -> result<written, string>;
+  /// Replaces the text of the memory at `path` with `text` when its file's SHA-256 is still `base`, as recall or memories answered it, keeping its title and tags. When the file changed since, it writes nothing and answers the file's text now (at most 64 KB) and its hash. Only general memories and this terminal's repository's can be revised. The text is also kept in Mozaic's event log, on this terminal's stream.
+  revise: func(path: string, text: string, base: string) -> result<revision, string>;
+  /// Forgets the memory at `path` by moving its file into the folder's .trash, from where you can bring it back; nothing is deleted. Only general memories and this terminal's repository's can be forgotten. Answers where it went.
+  forget: func(path: string) -> result<string, string>;
+  /// Opens the memory folder in the Finder.
+  open-folder: func() -> result<_, string>;
+}
+
+interface queries {
+  use mozaic:common/types@0.1.0.{content-ref};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// The Memory app: a filter, the memories' titles under General and each project, each opening its file beside you, and Open folder.
+  panel: func() -> list<block>;
+  /// The list the app shows now in the content store, so it's recorded again only when it changes.
+  drawn: func() -> option<content-ref>;
+}
+
+interface settings {
+  type folder-path = string;
+
+  /// Memory.
+  record settings {
+    /// The folder your memories are kept in, one Markdown file each, under general and projects. It's a Git repository committed after every write.
+    folder: folder-path,
+  }
+}

@@ -1,0 +1,21 @@
+not-tools = ["panel", "accept", "dismiss", "drawn", "events-of", "suggestions", "find-suggestion", "same-suggestion", "standing-after"]
+
+[[tool]]
+function = "set-day"
+
+[[tool]]
+function = "suggest"
+
+[[tool]]
+function = "day"
+reads = true
+
+[[swept-content]]
+kind = "agenda-page"
+
+[[section]]
+id = "agenda"
+title = "Agenda"
+icon = "flag"
+query = "panel"
+rail = "right"

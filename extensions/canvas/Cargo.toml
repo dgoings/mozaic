@@ -25,3 +25,7 @@ serde_json.workspace = true
 [build-dependencies]
 anyhow.workspace = true
 mozaic-witgen.workspace = true
+
+[dev-dependencies]
+mozaic-canvas.workspace = true
+mozaic-test.workspace = true

@@ -1804,6 +1804,22 @@ interface layout {
     tiling: tiling,
   }
 
+  /// One pane of a split: the panel it shows, if any, and the cells it covers on a 24 by 24 grid.
+  record pane {
+    panel: option<string>,
+    column: u32,
+    row: u32,
+    columns: u32,
+    rows: u32,
+  }
+
+  /// The tabs split into panes that cover a 24 by 24 grid, the focused pane, and whether the split is shown.
+  record tab-split {
+    panes: list<pane>,
+    focus: u32,
+    shown: bool,
+  }
+
   record arrangement {
     panels: list<placed>,
     camera: option<camera>,
@@ -1815,6 +1831,8 @@ interface layout {
     collapsed-panels: list<string>,
     /// The sidebar's open apps, kept on the workspaces' pool.
     sections: option<list<string>>,
+    /// The tabs split into panes, when they have been.
+    split: option<tab-split>,
   }
 
   /// A panel taken off every workspace to live in a sidebar of its own, drawn as `kind` draws it.
@@ -1851,6 +1869,8 @@ interface layout {
     docked: option<query-name>,
     /// A request taking `panels`, each a `docked-panel`: the panels docked from now on.
     dock: option<request-name>,
+    /// A request taking `split`, a `tab-split`. Tabs can't be split without it.
+    split: option<request-name>,
   }
 }
 

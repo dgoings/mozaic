@@ -44,10 +44,16 @@ export const RESIZING: readonly MenuCommand[] = ARROWS.map(([key, way]) => ({
   keys: `Shift+Alt+CmdOrCtrl+${key}`,
 }))
 
+export const SPLITS: readonly MenuCommand[] = [
+  { command: "split-right", label: "Split Right", keys: "" },
+  { command: "split-down", label: "Split Down", keys: "" },
+  { command: "split-alone", label: "Show Pane Alone or Back to Split", keys: "" },
+]
+
 export const MENU_COMMANDS: readonly { readonly menu: string; readonly commands: readonly MenuCommand[] }[] = [
   { menu: "File", commands: [...NEW, ...CLOSING] },
   { menu: "Go", commands: [...STEPS, ...WORKSPACES] },
-  { menu: "Window", commands: [...MOVES, ...RESIZING] },
+  { menu: "Window", commands: [...SPLITS, ...MOVES, ...RESIZING] },
 ]
 
 export const keysFor = ({ command, keys }: MenuCommand, chosen: Shortcuts) => chosen[command] ?? keys

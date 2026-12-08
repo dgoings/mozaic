@@ -55,6 +55,7 @@ type Params = {
   bounds: Bounds
   onMade: (panel: string) => void
   onProblem: (problem: string | undefined) => void
+  onCancel?: () => void
 }
 
 export type NewPanelFlow = {
@@ -63,7 +64,15 @@ export type NewPanelFlow = {
   readonly overlay: ReactNode
 }
 
-export const useNewPanel = ({ connection, workspace, workspaces, bounds, onMade, onProblem }: Params): NewPanelFlow => {
+export const useNewPanel = ({
+  connection,
+  workspace,
+  workspaces,
+  bounds,
+  onMade,
+  onProblem,
+  onCancel,
+}: Params): NewPanelFlow => {
   const registry = useContext(RegistryContext)
   const laying = useLaying(connection)
   const id = workspace.workspace
@@ -158,7 +167,10 @@ export const useNewPanel = ({ connection, workspace, workspaces, bounds, onMade,
               setOverlay(undefined)
               makePanel(overlay.offered, overlay.place, text)
             }}
-            onCancel={() => setOverlay(undefined)}
+            onCancel={() => {
+              setOverlay(undefined)
+              onCancel?.()
+            }}
           />
         </AskBox>
       )}

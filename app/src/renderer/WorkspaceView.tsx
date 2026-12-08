@@ -2,7 +2,7 @@ import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type CSSProperties, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
-import type { LayoutView as Shown } from "../generated/mozaic_ui.ts"
+import type { LayoutView as Shown, TabSplit } from "../generated/mozaic_ui.ts"
 import type { Workspace } from "../generated/mozaic_workspace.ts"
 import { appPanel, dockingSide, WELCOME, WORKSPACE_ZONE } from "./apps.ts"
 import {
@@ -28,28 +28,29 @@ import {
   revealAllAtom,
   revealAtom,
   settingsDialogAtom,
+  settingValuesAtom,
   tilingAtom,
   undockedAtom,
   workspaceViewAtom,
 } from "./atoms.ts"
 import { Canvas } from "./Canvas.tsx"
-import { ChoiceMenu } from "./ChoiceMenu.tsx"
 import { arranged, besideOf, type Point } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
-import { usePanelChoices } from "./described.ts"
 import { focusFront } from "./focus.ts"
 import { heldElsewhere } from "./grouping.ts"
 import { useHeld } from "./held.ts"
 import { APP, TERMINAL, WORKSPACE } from "./kinds.ts"
 import { ListView } from "./ListView.tsx"
 import { MenuBox } from "./MenuBox.tsx"
-import { useCloses, useMenuCommands } from "./menu.ts"
+import { type SplitCommand, splitCommand, useCloses, useMenuCommands } from "./menu.ts"
 import { NewPanelButton } from "./NewPanelButton.tsx"
 import { useNewPanel } from "./newPanel.tsx"
 import { PanelDot } from "./PanelDot.tsx"
+import { type Kinds, PanelBody, PanelTools, PaneMenu, TabName } from "./PaneParts.tsx"
 import { Problem } from "./Problem.tsx"
 import { Here, KeepPreview, OpenBeside, type Opening } from "./panel.ts"
 import {
+  canSplit,
   hereFor,
   includeAt,
   keepPreview,
@@ -60,15 +61,35 @@ import {
   placeBehind,
   placeWanted,
   type Spreads,
+  setSplit,
   setTabs,
   showAs,
   useLaying,
   type WantedPanel,
 } from "./panels.ts"
-import { type BodyProps, Edited, panelTitle, panelType } from "./panelTypes.tsx"
+import { Edited, panelTitle } from "./panelTypes.tsx"
+import { type PaneChoices, SplitTiles } from "./SplitTiles.tsx"
+import { MOZAIC } from "./settingsPage.ts"
 import { openPanelSheet } from "./sheets.ts"
+import { shortcutsIn, splitKeysIn } from "./shortcutKeys.ts"
 import { placedBefore, useSortable } from "./sortable.ts"
+import {
+  closedIn,
+  stepped as dividerStepped,
+  fillPane,
+  focused,
+  fromTiling,
+  inPanes,
+  neighbour,
+  openedIn,
+  paneAfter,
+  returned,
+  showing,
+  splitPane,
+  synced,
+} from "./split.ts"
 import { closed, members, NO_TABS, only, opened, stepped, type TabState, TILINGS, tiled } from "./tabs.ts"
+import { RULE } from "./textMenu.ts"
 import { useHere } from "./useHere.ts"
 import { firstPlaces } from "./welcome.ts"
 
@@ -102,6 +123,14 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const tabs = members(chosen ?? stored, panels)
   const view = shownAs ?? arrangement?.view ?? startingView
   const panelSize = useAtomValue(panelSizeAtom)
+  const { gap, share } = useAtomValue(tilingAtom)
+  const [chosenSplit, setChosenSplit] = useState<TabSplit>()
+  const kept = chosenSplit ?? arrangement?.split ?? null
+  const split = kept && showing(kept, tabs.open)
+  const splitShown = split?.shown === true && tabs.active !== null
+  const filling = useRef<number>(undefined)
+
+  const splitKeys = splitKeysIn(shortcutsIn(useAtomValue(settingValuesAtom(MOZAIC))))
 
   const failed = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error))
 
@@ -112,9 +141,112 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     setTabs(laying, id, next).catch(failed)
   }
 
+  const changeSplit = (next: TabSplit) => {
+    setChosenSplit(next)
+    setProblem(undefined)
+    setSplit(laying, id, next).catch((error) => {
+      setChosenSplit(undefined)
+      failed(error)
+    })
+  }
+
+  const arrange = (next: { readonly tabs: TabState; readonly split: TabSplit }) => {
+    if (tabs.active !== null && next.tabs.active === null) setFocusing({ panel: tabs.active })
+    setChosen(next.tabs)
+    setChosenSplit(next.split)
+    setProblem(undefined)
+    const sent = next.tabs === tabs ? Promise.resolve() : setTabs(laying, id, next.tabs)
+    sent
+      .then(() => (next.split === split ? undefined : setSplit(laying, id, next.split)))
+      .catch((error) => {
+        setChosen(undefined)
+        setChosenSplit(undefined)
+        failed(error)
+      })
+  }
+
+  const together = split?.shown === true
+
+  const openTab = (panel: string) => {
+    if (split?.shown) arrange(openedIn(tabs, split, panel))
+    else change(opened(tabs, panel))
+  }
+
+  const closeTab = (panel: string) => {
+    if (split?.shown) arrange(closedIn(tabs, split, panel))
+    else change(closed(tabs, panel))
+  }
+
+  const stepTab = (by: 1 | -1) => {
+    const next = stepped(tabs, by)
+    if (together && next.active !== null) openTab(next.active)
+    else change(next)
+  }
+
+  const splitChosen = (shown: boolean) => {
+    if (!shown) return split && changeSplit({ ...split, shown: false })
+    const start = { ...(split ?? fromTiling(tabs, share)), shown: true }
+    const next = tabs.active === null ? { ...tabs, active: tabs.open[0] ?? null } : tabs
+    arrange({ tabs: synced(next, start), split: start })
+  }
+
+  const backToSplit = () => {
+    if (split === null) return
+    const back = returned(split, tabs.active)
+    arrange({ tabs: synced(tabs, back), split: back })
+  }
+
+  const paneFocused = (at: number) => {
+    if (split === null) return
+    const next = focused(split, at)
+    arrange({ tabs: synced(tabs, next), split: at === split.focus ? split : next })
+  }
+
+  const paneClosed = (next: TabSplit) => arrange({ tabs: synced(tabs, next), split: next })
+
+  const paneFilled = (at: number, panel: string) => {
+    if (split === null) return
+    const next = fillPane(split, at, panel)
+    arrange({ tabs: synced(opened(tabs, panel), next), split: next })
+  }
+
+  const splitKeyed = (action: SplitCommand) => {
+    if (!canSplit(laying) || tabs.active === null) return
+    const live = splitShown ? split : null
+    if (action.kind === "split") {
+      const base = live ?? { ...(split ?? fromTiling(tabs, share)), shown: true }
+      const next = splitPane(base, base.focus, action.axis)
+      return next && arrange({ tabs: synced(tabs, next), split: next })
+    }
+    if (action.kind === "alone") {
+      const panel = live?.panes[live.focus]?.panel
+      if (panel) return alone(panel)
+      return split !== null && !split.shown ? backToSplit() : undefined
+    }
+    if (live === null) return
+    const at =
+      action.kind === "cycle"
+        ? paneAfter(live, action.by)
+        : action.kind === "focus"
+          ? neighbour(live, live.focus, action.direction)
+          : undefined
+    if (action.kind === "step") {
+      const next = dividerStepped(live, live.focus, action.direction)
+      return next && paneClosed(next)
+    }
+    if (at !== undefined && at !== live.focus) paneFocused(at)
+  }
+
+  const madeInPane = useEffectEvent((at: number, panel: string) => paneFilled(at, panel))
+
+  const alone = (panel: string) => {
+    splitChosen(false)
+    change(only(tabs, panel))
+  }
+
   useCloses(() => {
     if (tabs.active === null) return false
-    change(closed(tabs, tabs.active))
+    closeTab(tabs.active)
     return true
   })
 
@@ -136,16 +268,18 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   }
 
   useMenuCommands((command) => {
-    if (command === "next-tab") change(stepped(tabs, 1))
-    if (command === "previous-tab") change(stepped(tabs, -1))
+    if (command === "next-tab") stepTab(1)
+    if (command === "previous-tab") stepTab(-1)
     if (command === "new-terminal") newTerminal()
     if (command === "new-panel") chooseNewPanel()
+    const keyed = splitCommand(command, splitShown)
+    if (keyed) splitKeyed(keyed)
   })
 
   const show = (panel: string, line: number | null) => {
     if (line !== null) registry.set(lineAtom(panel), line)
     if (tabs.active === null && view === "canvas") setFocusing({ panel })
-    else change(opened(tabs, panel))
+    else openTab(panel)
   }
 
   const newPanel = useNewPanel({
@@ -156,11 +290,20 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
       const box = body.current?.getBoundingClientRect()
       return { w: box?.width ?? 0, h: box?.height ?? 0 }
     },
-    onMade: (panel) => show(panel, null),
+    onMade: (panel) => {
+      const at = filling.current
+      filling.current = undefined
+      if (at === undefined) show(panel, null)
+      else madeInPane(at, panel)
+    },
     onProblem: setProblem,
+    onCancel: () => {
+      filling.current = undefined
+    },
   })
 
   const chooseNewPanel = () => {
+    filling.current = undefined
     if (tabs.active !== null) change({ ...tabs, active: null })
     setChoosing(true)
   }
@@ -168,6 +311,13 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const openTabs = (opening: readonly string[]) => {
     const first = opening[0]
     if (first === undefined) return
+    if (split?.shown) {
+      const placed = opening.reduce<{ readonly tabs: TabState; readonly split: TabSplit }>(
+        (held, panel) => openedIn(held.tabs, held.split, panel),
+        { tabs, split },
+      )
+      return arrange(placed)
+    }
     const next = opening.reduce(opened, tabs)
     const alone = opening.length > 1 && next.open.every((panel) => opening.includes(panel))
     change({ ...next, active: first, tiling: alone ? "sideBySide" : next.tiling })
@@ -323,7 +473,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const onReveal = useEffectEvent((panel: string, tab: boolean) => {
     registry.set(revealAtom, null)
     if (!panels.includes(panel)) return
-    if (tab) change(opened(tabs, panel))
+    if (tab) openTab(panel)
     else show(panel, null)
   })
 
@@ -355,6 +505,27 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     [connection],
   )
 
+  const paneChoices: PaneChoices = (at, from) => {
+    const placed = split === null ? new Set<string>() : inPanes(split)
+    const fill = (panel: string) => ({ label: titleOf(panel), run: () => paneFilled(at, panel) })
+    const loose = tabs.open.filter((panel) => !placed.has(panel)).map(fill)
+    const others = panels.filter((panel) => !tabs.open.includes(panel)).map(fill)
+    const made = newPanel.entries(from, nextPlace()).map((entry) =>
+      "run" in entry
+        ? {
+            ...entry,
+            run: () => {
+              filling.current = at
+              entry.run()
+            },
+          }
+        : entry,
+    )
+    return [loose, others, made]
+      .filter((group) => group.length > 0)
+      .flatMap((group, each) => (each === 0 ? group : [RULE, ...group]))
+  }
+
   const stripes = new Map(
     workspace.groups.flatMap((group) =>
       group.panels.map((panel) => [panel, groupColors.get(group.group) ?? ""] as const),
@@ -372,7 +543,13 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
               kinds={kinds}
               stripes={stripes}
               sorting={sorting}
+              together={splitShown && split ? inPanes(split) : null}
+              splittable={canSplit(laying)}
               onChange={change}
+              onOpen={openTab}
+              onClose={closeTab}
+              onSplit={splitChosen}
+              onBack={split !== null && !split.shown && tabs.active !== null && canSplit(laying) ? backToSplit : null}
             />
             {problem && <Problem text={problem} />}
             {tabs.active === null ? (
@@ -393,7 +570,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
                     tools={tools}
                     focusing={focusing}
                     newPanel={newPanel}
-                    onOpenTab={(panel) => change(opened(tabs, panel))}
+                    onOpenTab={openTab}
                   />
                 )}
                 <div className="view-tools">
@@ -408,6 +585,21 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
                 {newPanel.overlay}
                 {view === "canvas" && <div ref={setTools} className="view-tools zoom-corner" />}
               </div>
+            ) : splitShown && split ? (
+              <div ref={body} className="workspace-body">
+                <SplitTiles
+                  connection={connection}
+                  split={split}
+                  kinds={kinds}
+                  gap={gap}
+                  choices={paneChoices}
+                  overlay={newPanel.overlay}
+                  onSplit={paneClosed}
+                  keys={splitKeys}
+                  onFocus={paneFocused}
+                  onAlone={alone}
+                />
+              </div>
             ) : (
               <Tiles connection={connection} tabs={tabs} kinds={kinds} onChange={change} />
             )}
@@ -418,8 +610,6 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   )
 }
 
-type Kinds = ReadonlyMap<string, string>
-
 const TABS = "tabs"
 
 type TabStripProps = {
@@ -428,12 +618,33 @@ type TabStripProps = {
   kinds: Kinds
   stripes: ReadonlyMap<string, string>
   sorting: ReturnType<typeof useSortable>
+  together: ReadonlySet<string> | null
+  splittable: boolean
   onChange: (tabs: TabState) => void
+  onOpen: (panel: string) => void
+  onClose: (panel: string) => void
+  onSplit: (shown: boolean) => void
+  onBack: (() => void) | null
 }
 
-function TabStrip({ connection, tabs, kinds, stripes, sorting, onChange }: TabStripProps) {
+function TabStrip({
+  connection,
+  tabs,
+  kinds,
+  stripes,
+  sorting,
+  together,
+  splittable,
+  onChange,
+  onOpen,
+  onClose,
+  onSplit,
+  onBack,
+}: TabStripProps) {
   const abouts = useAtomValue(aboutAtom)
-  const viewing = tabs.active !== null && tiled(tabs).cells.length === 1 ? tabs.active : null
+  const viewing = together === null && tabs.active !== null && tiled(tabs).cells.length === 1 ? tabs.active : null
+  const selected = (panel: string) =>
+    together === null ? tabs.active === panel || (tabs.active !== null && tabs.tiling !== "one") : together.has(panel)
   return (
     <div className="tabs">
       <div className="tab-list" role="tablist" aria-label="Workspace tabs" {...sorting.zone(TABS, "x")}>
@@ -443,10 +654,10 @@ function TabStrip({ connection, tabs, kinds, stripes, sorting, onChange }: TabSt
         {tabs.open.map((panel) => (
           <Tab
             key={panel}
-            selected={tabs.active === panel || (tabs.active !== null && tabs.tiling !== "one")}
+            selected={selected(panel)}
             current={tabs.active === panel}
-            onSelect={() => onChange({ ...tabs, active: panel })}
-            onClose={() => onChange(closed(tabs, panel))}
+            onSelect={() => onOpen(panel)}
+            onClose={() => onClose(panel)}
             panel={panel}
             stripe={stripes.get(panel)}
             name={panelTitle(kinds.get(panel) ?? "", abouts.get(panel))}
@@ -459,7 +670,20 @@ function TabStrip({ connection, tabs, kinds, stripes, sorting, onChange }: TabSt
         ))}
       </div>
       {viewing && <PanelTools kinds={kinds} connection={connection} panel={viewing} />}
-      {tabs.open.length > 1 && <TilingMenu tabs={tabs} onChange={onChange} />}
+      {onBack && (
+        <button type="button" className="btn sm ghost back-to-split" onClick={onBack}>
+          Back to split
+        </button>
+      )}
+      {(tabs.open.length > 1 || together !== null) && (
+        <TilingMenu
+          tabs={tabs}
+          splitShown={together !== null}
+          splittable={splittable}
+          onChange={onChange}
+          onSplit={onSplit}
+        />
+      )}
     </div>
   )
 }
@@ -522,14 +746,21 @@ function Tab({ selected, current = selected, onSelect, onClose, panel, stripe, n
   )
 }
 
-type TilingMenuProps = { tabs: TabState; onChange: (tabs: TabState) => void }
+type TilingMenuProps = {
+  tabs: TabState
+  splitShown: boolean
+  splittable: boolean
+  onChange: (tabs: TabState) => void
+  onSplit: (shown: boolean) => void
+}
 
-function TilingMenu({ tabs, onChange }: TilingMenuProps) {
+function TilingMenu({ tabs, splitShown, splittable, onChange, onSplit }: TilingMenuProps) {
   const [open, setOpen] = useState(false)
   const setDialog = useAtomSet(settingsDialogAtom)
 
   const pick = (tiling: TabState["tiling"]) => {
     setOpen(false)
+    if (splitShown) onSplit(false)
     onChange({ ...tabs, tiling, active: tabs.active ?? tabs.open[0] ?? null })
   }
 
@@ -558,13 +789,27 @@ function TilingMenu({ tabs, onChange }: TilingMenuProps) {
               key={tiling}
               type="button"
               role="menuitemradio"
-              aria-checked={tabs.tiling === tiling}
+              aria-checked={!splitShown && tabs.tiling === tiling}
               className="option-choice"
               onClick={() => pick(tiling)}
             >
               <span className="option-name">{name}</span>
             </button>
           ))}
+          {splittable && (
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={splitShown}
+              className="option-choice"
+              onClick={() => {
+                setOpen(false)
+                onSplit(true)
+              }}
+            >
+              <span className="option-name">Split</span>
+            </button>
+          )}
           <hr className="text-menu-line" />
           <button
             type="button"
@@ -682,36 +927,10 @@ function Tiles({ connection, tabs, kinds, onChange }: TilesProps) {
           panel={menu.panel}
           kind={kinds.get(menu.panel) ?? ""}
           at={menu.at}
+          before={[]}
           onClose={() => setMenu(undefined)}
         />
       )}
     </div>
   )
-}
-
-type PaneMenuProps = { connection: Connection; panel: string; kind: string; at: Point; onClose: () => void }
-
-function PaneMenu({ connection, panel, kind, at, onClose }: PaneMenuProps) {
-  const choices = usePanelChoices(connection, panel, kind)
-  return choices.length > 0 ? <ChoiceMenu at={at} label="Panel actions" choices={choices} onClose={onClose} /> : null
-}
-
-function TabName({ kinds, panel }: { kinds: Kinds; panel: string }) {
-  const kind = kinds.get(panel) ?? ""
-  const { Name } = panelType(kind)
-  return <Name panel={panel} kind={kind} />
-}
-
-type PanelBodyProps = Omit<BodyProps, "kind"> & { kinds: Kinds }
-
-function PanelBody({ kinds, ...body }: PanelBodyProps) {
-  const kind = kinds.get(body.panel) ?? ""
-  const { Body } = panelType(kind)
-  return <Body {...body} kind={kind} />
-}
-
-function PanelTools({ kinds, connection, panel }: { kinds: Kinds; connection: Connection; panel: string }) {
-  const kind = kinds.get(panel) ?? ""
-  const { Tools } = panelType(kind)
-  return Tools ? <Tools connection={connection} panel={panel} kind={kind} /> : null
 }

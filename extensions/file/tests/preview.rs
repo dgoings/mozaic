@@ -19,6 +19,7 @@ fn written(name: &str) -> (tempfile::TempDir, String) {
 }
 
 #[test]
+#[ignore = "loads the built file extension, which the real tier builds"]
 fn a_file_opened_as_a_preview_stays_one_until_it_is_kept() {
     let (_folder, path) = written("notes.md");
     let rig = Rig::new(&["extensions/file"]);
@@ -31,6 +32,7 @@ fn a_file_opened_as_a_preview_stays_one_until_it_is_kept() {
 }
 
 #[test]
+#[ignore = "loads the built file extension, which the real tier builds"]
 fn a_file_opened_without_preview_is_its_own_and_keeping_it_changes_nothing() {
     let (_folder, path) = written("notes.md");
     let rig = Rig::new(&["extensions/file"]);
@@ -42,6 +44,7 @@ fn a_file_opened_without_preview_is_its_own_and_keeping_it_changes_nothing() {
 }
 
 #[test]
+#[ignore = "loads the built file extension, which the real tier builds"]
 fn a_preview_opens_to_keep_when_settings_turn_previews_off() {
     let (_folder, path) = written("notes.md");
     let rig = Rig::with_settings(

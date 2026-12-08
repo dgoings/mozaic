@@ -125,18 +125,29 @@ impl Rig {
     }
 
     pub fn request<R: Request>(&self, stream: &str, request: &R) -> R::Reply {
+        self.request_during(stream, request, || ()).0
+    }
+
+    pub fn request_during<R: Request, T>(
+        &self,
+        stream: &str,
+        request: &R,
+        during: impl FnOnce() -> T,
+    ) -> (R::Reply, T) {
         let asked = Asked {
             stream: stream.to_owned(),
             type_name: R::TYPE.to_owned(),
             payload: serde_json::to_value(request).expect("a request encodes"),
             source: SOURCE.to_owned(),
         };
-        let reply = self
+        let (reply, during) = self
             .runtime
-            .block_on(self.core.request(asked))
-            .unwrap_or_else(|error| panic!("`{}` wasn't answered: {error:#}", R::TYPE));
-        serde_json::from_str(&reply)
-            .unwrap_or_else(|_| panic!("`{}` was answered {reply}", R::TYPE))
+            .block_on(async { tokio::join!(self.core.request(asked), async { during() }) });
+        let reply =
+            reply.unwrap_or_else(|error| panic!("`{}` wasn't answered: {error:#}", R::TYPE));
+        let reply = serde_json::from_str(&reply)
+            .unwrap_or_else(|_| panic!("`{}` was answered {reply}", R::TYPE));
+        (reply, during)
     }
 
     pub fn log<F: Fact>(&self, stream: &str, fact: &F) {

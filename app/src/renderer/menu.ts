@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react"
-import { isDirection } from "./canvas.ts"
+import { type Direction, isDirection } from "./canvas.ts"
+import type { Axis } from "./split.ts"
 
 export const CLOSE = "close"
 
@@ -18,6 +19,25 @@ export const isMenu = (data: unknown, command: string) => menuOf(data) === comma
 export const panelArranged = (command: string) => {
   const [, how, direction] = /^(move|resize)-(left|right|up|down)$/.exec(command) ?? []
   return how === undefined || !isDirection(direction) ? null : { resize: how === "resize", direction }
+}
+
+export type SplitCommand =
+  | { readonly kind: "split"; readonly axis: Axis }
+  | { readonly kind: "focus"; readonly direction: Direction }
+  | { readonly kind: "step"; readonly direction: Direction }
+  | { readonly kind: "cycle"; readonly by: 1 | -1 }
+  | { readonly kind: "alone" }
+
+export const splitCommand = (command: string, shown: boolean): SplitCommand | null => {
+  if (command === "split-right") return { kind: "split", axis: "right" }
+  if (command === "split-down") return { kind: "split", axis: "down" }
+  if (command === "split-alone") return { kind: "alone" }
+  if (!shown) return null
+  if (command === "next-panel") return { kind: "cycle", by: 1 }
+  if (command === "previous-panel") return { kind: "cycle", by: -1 }
+  const arranging = panelArranged(command)
+  if (!arranging) return null
+  return { kind: arranging.resize ? "step" : "focus", direction: arranging.direction }
 }
 
 export const workspaceNumbered = (command: string) => {

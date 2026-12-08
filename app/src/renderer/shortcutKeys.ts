@@ -1,4 +1,4 @@
-import { isShortcuts, keysFor, type MenuCommand, type Shortcuts } from "../main/shortcuts.ts"
+import { isShortcuts, keysFor, type MenuCommand, type Shortcuts, SPLITS } from "../main/shortcuts.ts"
 import { type Pressed, plainKeyOf } from "./keys.ts"
 
 const MODIFIERS: readonly (readonly [string, string, readonly string[]])[] = [
@@ -75,3 +75,10 @@ export const shortcutsIn = (values: unknown): Shortcuts => {
 
 export const stilled = (commands: readonly MenuCommand[]): Shortcuts =>
   Object.fromEntries(commands.map(({ command }) => [command, ""]))
+
+export const splitKeysIn = (chosen: Shortcuts): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    SPLITS.map((each) => [each.command, keysFor(each, chosen) === "" ? "" : shownKeys(keysFor(each, chosen))]),
+  )
+
+export const withKeys = (name: string, keys: string | undefined) => (keys ? `${name} (${keys})` : name)

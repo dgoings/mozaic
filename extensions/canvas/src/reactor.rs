@@ -7,8 +7,9 @@ use crate::mozaic_canvas::{
     CollapsePanel, CollapsePanelReply, DockPanel, DockPanelReply, DockPanels, DockPanelsReply,
     Docked, GroupCollapsed, Layout, MoveCamera, MoveCameraReply, PanelCollapsed, PanelPlaced,
     PanelsDocked, PanelsPlaced, PlacePanel, PlacePanelReply, PlacePanels, PlacePanelsReply, Placed,
-    RailEditor, RailEditorReply, Reactor, SectionsArranged, SetTabs, SetTabsReply, Settings,
-    ShowAs, ShowAsReply, Tabs, TabsChanged, UndockPanel, UndockPanelReply, ViewChanged,
+    RailEditor, RailEditorReply, Reactor, SectionsArranged, SetSplit, SetSplitReply, SetTabs,
+    SetTabsReply, Settings, ShowAs, ShowAsReply, SplitChanged, Tabs, TabsChanged, UndockPanel,
+    UndockPanelReply, ViewChanged,
 };
 
 const SMALLEST: (u32, u32) = (160, 100);
@@ -127,6 +128,23 @@ impl Reactor for Canvas {
         };
         mozaic_reactor::emit(&stream, &changed, Some(&id))?;
         Ok(Answer::Now(SetTabsReply::Ok { value: () }))
+    }
+
+    fn set_split(&mut self, event: Event<SetSplit>) -> Result<Answer<SetSplitReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        if let Some(value) = crate::split::refusal(&payload.split) {
+            return Ok(Answer::Now(SetSplitReply::Err { value }));
+        }
+        let changed = SplitChanged {
+            split: payload.split,
+        };
+        mozaic_reactor::emit(&stream, &changed, Some(&id))?;
+        Ok(Answer::Now(SetSplitReply::Ok { value: () }))
     }
 
     fn place_panels(

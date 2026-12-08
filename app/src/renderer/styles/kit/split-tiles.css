@@ -1,0 +1,108 @@
+.split-tiles {
+  position: relative;
+}
+
+.split-tiles .split-pane svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.split-tiles .split-pane:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.split-tiles .pane.focused > header .hover-only:not(:disabled) {
+  opacity: 1;
+}
+
+.split-tiles .empty-pane {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  border-style: dashed;
+  background: var(--bg);
+}
+
+.split-tiles .empty-pane .empty-pane-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.split-tiles .pane {
+  container: split-pane / inline-size;
+}
+
+.split-tiles .pane > header .grow {
+  min-width: 4ch;
+}
+
+@container split-pane (max-width: 420px) {
+  .split-tiles .pane > header .show-alone {
+    display: none;
+  }
+}
+
+.split-tiles .split-divider {
+  --unit: calc((100% - var(--gap)) / 24);
+  --hit: max(var(--gap), 8px);
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+  outline: none;
+  cursor: row-resize;
+  left: calc(var(--gap) + var(--from) * var(--unit));
+  width: calc((var(--to) - var(--from)) * var(--unit) - var(--gap));
+  top: calc(var(--at) * var(--unit) + var(--gap) / 2 - var(--hit) / 2);
+  height: var(--hit);
+}
+
+.split-tiles .split-divider[data-vertical] {
+  cursor: col-resize;
+  left: calc(var(--at) * var(--unit) + var(--gap) / 2 - var(--hit) / 2);
+  width: var(--hit);
+  top: calc(var(--gap) + var(--from) * var(--unit));
+  height: calc((var(--to) - var(--from)) * var(--unit) - var(--gap));
+}
+
+.split-tiles .split-divider::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.split-tiles .split-divider:not([data-vertical])::after {
+  height: 3px;
+}
+
+.split-tiles .split-divider[data-vertical]::after {
+  width: 3px;
+}
+
+.split-tiles .split-divider:hover::after,
+.split-tiles .split-divider:focus-visible::after,
+.split-tiles .split-divider[data-dragging]::after {
+  background: var(--accent);
+}
+
+.split-tiles .split-label {
+  position: absolute;
+  z-index: 4;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

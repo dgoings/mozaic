@@ -10,6 +10,7 @@ import {
   type LayoutView,
   type Panel,
   Placed,
+  TabSplit,
   Tabs,
 } from "../generated/mozaic_ui.ts"
 import type { PanelWanted } from "../generated/mozaic_window.ts"
@@ -77,6 +78,7 @@ const pool = (connection: Connection) => ({ connection, stream: POOL })
 
 const NO_LAYOUT = "No installed extension lays out workspaces"
 const NO_DOCKING = "The installed layout can't dock panels in sidebars"
+const NO_SPLIT = "The installed layout can't split tabs"
 const encodePlaced = Schema.encodeSync(Placed)
 
 export type Laying = { readonly connection: Connection; readonly layout: OfferedLayout | null }
@@ -86,10 +88,16 @@ export const useLaying = (connection: Connection): Laying => {
   return useMemo(() => ({ connection, layout }), [connection, layout])
 }
 
-const laid = ({ connection, layout }: Laying, stream: string, request: keyof Layout, payload: string) => {
+const laid = (
+  { connection, layout }: Laying,
+  stream: string,
+  request: keyof Layout,
+  payload: string,
+  missing = NO_DOCKING,
+) => {
   const named = layout?.value[request] ?? null
   if (layout === null) return Promise.reject(new Error(NO_LAYOUT))
-  if (named === null) return Promise.reject(new Error(NO_DOCKING))
+  if (named === null) return Promise.reject(new Error(missing))
   return answered({ connection, stream }, `${layout.pkg}/${named}`, payload)
 }
 
@@ -124,6 +132,11 @@ export const moveCamera = (laying: Laying, workspace: string, camera: Stored) =>
 
 export const setTabs = (laying: Laying, workspace: string, tabs: Tabs) =>
   laid(laying, workspace, "tabs", toJson(Schema.encodeSync(Tabs)(tabs)))
+
+export const canSplit = ({ layout }: Laying) => (layout?.value.split ?? null) !== null
+
+export const setSplit = (laying: Laying, workspace: string, split: TabSplit) =>
+  laid(laying, workspace, "split", toJson({ split: Schema.encodeSync(TabSplit)(split) }), NO_SPLIT)
 
 export const include = (connection: Connection, workspace: string, panel: string, kind: string) =>
   answered(pool(connection), ADD_PANEL, toJson(Schema.encodeSync(AddPanel)({ workspace, panel, kind })))

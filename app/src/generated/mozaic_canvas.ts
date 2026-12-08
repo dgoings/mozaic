@@ -47,6 +47,22 @@ export const Docking = Schema.Struct({
 })
 export type Docking = typeof Docking.Type
 
+export const Pane = Schema.Struct({
+  panel: OptionalField(WitString),
+  column: U32,
+  row: U32,
+  columns: U32,
+  rows: U32,
+})
+export type Pane = typeof Pane.Type
+
+export const Split = Schema.Struct({
+  panes: Schema.Array(Pane),
+  focus: U32,
+  shown: WitBool,
+})
+export type Split = typeof Split.Type
+
 export const Arrangement = Schema.Struct({
   panels: Schema.Array(Placed),
   camera: OptionalField(Camera),
@@ -55,6 +71,7 @@ export const Arrangement = Schema.Struct({
   view: View,
   collapsedPanels: Schema.Array(WitString),
   sections: OptionalField(Schema.Array(WitString)),
+  split: OptionalField(Split),
 })
 export type Arrangement = typeof Arrangement.Type
 
@@ -104,6 +121,11 @@ export const PanelsDocked = Schema.Struct({
   panels: Schema.Array(DockedPanel),
 })
 export type PanelsDocked = typeof PanelsDocked.Type
+
+export const SplitChanged = Schema.Struct({
+  split: Split,
+})
+export type SplitChanged = typeof SplitChanged.Type
 
 export const WorkspaceView = Schema.Literals(["canvas", "listView"])
 export type WorkspaceView = typeof WorkspaceView.Type
@@ -261,6 +283,14 @@ export type RailEditor = typeof RailEditor.Type
 export const RailEditorReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Array(Block) }), Schema.TaggedStruct("err", { value: WitString })])
 export type RailEditorReply = typeof RailEditorReply.Type
 
+export const SetSplit = Schema.Struct({
+  split: Split,
+})
+export type SetSplit = typeof SetSplit.Type
+
+export const SetSplitReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type SetSplitReply = typeof SetSplitReply.Type
+
 export const Layout = Schema.Struct({})
 export type Layout = typeof Layout.Type
 
@@ -283,6 +313,7 @@ export const facts = {
   "mozaic:canvas/panel-collapsed": PanelCollapsed,
   "mozaic:canvas/sections-arranged": SectionsArranged,
   "mozaic:canvas/panels-docked": PanelsDocked,
+  "mozaic:canvas/split-changed": SplitChanged,
 } as const
 
 export const requests = {
@@ -298,6 +329,7 @@ export const requests = {
   "mozaic:canvas/dock-panel": { payload: DockPanel, reply: DockPanelReply },
   "mozaic:canvas/undock-panel": { payload: UndockPanel, reply: UndockPanelReply },
   "mozaic:canvas/rail-editor": { payload: RailEditor, reply: RailEditorReply },
+  "mozaic:canvas/set-split": { payload: SetSplit, reply: SetSplitReply },
 } as const
 
 export const queries = {

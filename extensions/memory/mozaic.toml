@@ -1,0 +1,31 @@
+not-tools = ["panel", "drawn", "open-folder"]
+
+[[tool]]
+function = "recall"
+reads = true
+
+[[tool]]
+function = "memories"
+reads = true
+
+[[tool]]
+function = "remember"
+
+[[tool]]
+function = "revise"
+
+[[tool]]
+function = "forget"
+
+[settings]
+folder = "~/.config/mozaic/memory"
+
+[[swept-content]]
+kind = "memory-list"
+
+[[section]]
+id = "memory"
+title = "Memory"
+icon = "sparkle"
+query = "panel"
+rail = "left"
