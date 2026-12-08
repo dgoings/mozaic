@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["crates/mozaic-host/src/reactors.rs:823","crates/mozaic-host/src/reactors.rs:272"],"kind":"risk","title":"Are request payloads and replies kept in the event log? Yes, both"}}
