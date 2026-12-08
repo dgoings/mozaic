@@ -1,0 +1,1 @@
+Connects OpenAI's Codex to Mozaic. When you choose Codex for a terminal, it installs the adapter that lets Mozaic talk to Codex and offers it to the agent extension, signed in with the ChatGPT login `codex login` keeps. Terminals left on Automatic or on Claude are untouched: it prepares nothing for them.

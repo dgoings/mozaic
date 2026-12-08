@@ -1,0 +1,6 @@
+.snap-guide {
+  position: absolute;
+  pointer-events: none;
+  background: var(--accent);
+  z-index: 100000;
+}

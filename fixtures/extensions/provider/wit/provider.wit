@@ -14,6 +14,8 @@ interface requests {
   provide: func(ready: string, fallback: option<string>) -> result<_, string>;
   /// Offers the scripted limits agent in Mozaic's source, `fixtures/agents/limits.mjs`, as the provider `limits`, which answers `usage 92` with a reading at 92% and `limit 2m` with a limit that resets in two minutes, so usage warnings and a reached limit can be tried without spending yours.
   offer-limits: func() -> result<_, string>;
+  /// Offers the fake Codex in Mozaic's source, `fixtures/agents/codex.mjs`, as the provider `codex`, an agent shaped like codex-acp that resumes and closes sessions, edits with a diff, and reports usage without cost, so Codex can be tried without the real one.
+  offer-codex: func() -> result<_, string>;
 }
 
 interface folds {

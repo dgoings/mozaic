@@ -1,0 +1,36 @@
+[package]
+name = "agenda-extension"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["folds", "reactor"]
+folds = ["dep:mozaic-fold"]
+reactor = ["dep:mozaic-reactor", "dep:futures"]
+
+[dependencies]
+futures = { workspace = true, optional = true, features = ["async-await"] }
+mozaic-agent.workspace = true
+mozaic-common.workspace = true
+mozaic-fold = { workspace = true, optional = true }
+mozaic-reactor = { workspace = true, optional = true }
+mozaic-terminal.workspace = true
+mozaic-todo.workspace = true
+mozaic-ui.workspace = true
+mozaic-wit-json.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+anyhow.workspace = true
+mozaic-witgen.workspace = true
+
+[dev-dependencies]
+mozaic-test.workspace = true
+tempfile.workspace = true

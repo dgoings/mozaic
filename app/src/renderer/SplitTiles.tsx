@@ -12,7 +12,8 @@ import { PanelDot } from "./PanelDot.tsx"
 import { type Kinds, PanelBody, PanelTools, PaneMenu, TabName } from "./PaneParts.tsx"
 import { panelTitle } from "./panelTypes.tsx"
 import { type Preview, SplitDividers } from "./SplitDividers.tsx"
-import { type Axis, cells, closePane, splitPane, TRACKS } from "./split.ts"
+import { withKeys } from "./shortcutKeys.ts"
+import { type Axis, cells, closePane, placed, splitPane, TRACKS } from "./split.ts"
 import type { MenuAction, MenuRule } from "./textMenu.ts"
 
 export type PaneChoices = (at: number, from: Point) => readonly (MenuAction | MenuRule)[]
@@ -24,17 +25,34 @@ type Props = {
   gap: number
   choices: PaneChoices
   overlay: ReactNode
+  keys: Readonly<Record<string, string>>
   onSplit: (split: TabSplit) => void
   onFocus: (at: number) => void
   onAlone: (panel: string) => void
 }
 
-const AXES: readonly { readonly axis: Axis; readonly name: string; readonly icon: string }[] = [
-  { axis: "right", name: "Split right", icon: "split-right" },
-  { axis: "down", name: "Split down", icon: "split-down" },
+const AXES: readonly {
+  readonly axis: Axis
+  readonly name: string
+  readonly icon: string
+  readonly command: string
+}[] = [
+  { axis: "right", name: "Split right", icon: "split-right", command: "split-right" },
+  { axis: "down", name: "Split down", icon: "split-down", command: "split-down" },
 ]
 
-export function SplitTiles({ connection, split, kinds, gap, choices, overlay, onSplit, onFocus, onAlone }: Props) {
+export function SplitTiles({
+  connection,
+  split,
+  kinds,
+  gap,
+  choices,
+  overlay,
+  keys,
+  onSplit,
+  onFocus,
+  onAlone,
+}: Props) {
   const holder = useRef<HTMLDivElement>(null)
   const abouts = useAtomValue(aboutAtom)
   const [menu, setMenu] = useState<{ readonly panel: string; readonly at: Point }>()
@@ -70,6 +88,15 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
   const close = (at: number) => {
     const next = closePane(split, at)
     if (next) onSplit(next)
+  }
+
+  const splitChoices = (panel: string): readonly MenuAction[] => {
+    const at = placed(split, panel)
+    if (at === undefined) return []
+    return AXES.flatMap(({ axis, name, command }) => {
+      const next = splitPane(split, at, axis)
+      return next ? [{ label: withKeys(name, keys[command]), run: () => onSplit(next) }] : []
+    })
   }
 
   return (
@@ -109,19 +136,20 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
                 <TabName kinds={kinds} panel={panel} />
               </span>
               <PanelTools kinds={kinds} connection={connection} panel={panel} />
-              {AXES.map(({ axis, name, icon }) => {
+              {AXES.map(({ axis, name, icon, command }) => {
                 const next = splitPane(split, at, axis)
+                const named = withKeys(name, keys[command])
                 return (
                   <button
                     key={axis}
                     type="button"
                     className="tp-close hover-only split-pane"
                     aria-label={`${name} of ${title}`}
-                    title={next ? name : `${name}: this pane is too small`}
+                    title={next ? named : `${name}: this pane is too small`}
                     disabled={!next}
                     onClick={() => next && onSplit(next)}
                   >
-                    <NamedIcon name={icon} title={name} />
+                    <NamedIcon name={icon} title={named} />
                   </button>
                 )
               })}
@@ -129,6 +157,7 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
                 type="button"
                 className="btn sm ghost hover-only show-alone"
                 aria-label={`Show ${title} alone`}
+                title={withKeys("Show alone", keys["split-alone"])}
                 onClick={() => onAlone(panel)}
               >
                 Show alone
@@ -166,6 +195,7 @@ export function SplitTiles({ connection, split, kinds, gap, choices, overlay, on
           panel={menu.panel}
           kind={kinds.get(menu.panel) ?? ""}
           at={menu.at}
+          before={splitChoices(menu.panel)}
           onClose={() => setMenu(undefined)}
         />
       )}

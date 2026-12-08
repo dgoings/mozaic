@@ -1,0 +1,3 @@
+[[tool]]
+function = "current-status"
+stream = "mozaic:codex"

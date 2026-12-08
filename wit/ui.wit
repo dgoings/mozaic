@@ -1334,6 +1334,18 @@ interface theme {
     dim-foreground: string,
   }
 
+  /// The font families a theme names, each a CSS font-family list such as `"IBM Plex Sans", sans-serif`. One you leave out keeps Mozaic's own.
+  record faces {
+    /// Text across the window.
+    ui: option<string>,
+    /// Code, paths, and the terminal.
+    mono: option<string>,
+    /// Tab names, panel titles, and pane titles. Left out, it follows `ui`.
+    frame: option<string>,
+    /// Numbers and status readouts. Left out, it follows `mono`.
+    readout: option<string>,
+  }
+
   record theme {
     id: string,
     name: string,
@@ -1343,6 +1355,12 @@ interface theme {
     terminal: terminal,
     /// The palette colors, by name, that workspaces and groups take, in the order they're handed out, such as `orange` and `blue`. Left out, every color from `red` to `pink`.
     swatches: option<list<string>>,
+    /// The fonts the window uses. Left out, the window draws as Mozaic does.
+    faces: option<faces>,
+    /// The roundest a corner gets, as a CSS length such as `2px`; dots and lamps stay round. Left out, corners are as Mozaic draws them.
+    corners: option<string>,
+    /// How the window's frame is drawn, such as `machined`. One the window doesn't know is ignored.
+    chrome: option<string>,
   }
 }
 

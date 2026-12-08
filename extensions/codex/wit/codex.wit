@@ -1,0 +1,36 @@
+/// Connects OpenAI's Codex to the agent extension: it installs the Codex adapter and offers it as a provider to the terminals that choose Codex.
+package mozaic:codex@0.1.0;
+
+interface types {
+  record status {
+    adapter: option<string>,
+    codex: option<string>,
+  }
+}
+
+interface facts {
+  /// Codex's adapter was installed at `adapter`'s version, with the Codex it bundles at `codex`'s.
+  record adapter-installed {
+    adapter: string,
+    codex: string,
+  }
+}
+
+interface folds {
+  use facts.{adapter-installed};
+}
+
+interface queries {
+  use types.{status};
+
+  /// Which adapter and which bundled Codex Mozaic last installed. Each is nothing until one is.
+  current-status: func() -> status;
+}
+
+interface logs {
+  use mozaic:agent/facts@0.14.0.{provider-ready, provider-changed};
+}
+
+interface reacts {
+  use mozaic:agent/facts@0.14.0.{provider-wanted, session-failed};
+}

@@ -47,7 +47,7 @@ import {
   WorkspacesReply,
 } from "../generated/mozaic_workspace.ts"
 import { appKey, appOfPanel, currentApp, type DockingSide, ownAppTitle } from "./apps.ts"
-import { PANEL_SIZE } from "./canvas.ts"
+import { PANEL_SIZE, snapDefaulted } from "./canvas.ts"
 import { Connection, type Watched } from "./connection.ts"
 import { decodedTables } from "./contributions.ts"
 import { FEATURES, type Feature, offeredFeatures } from "./features.ts"
@@ -571,7 +571,9 @@ export const railActionsAtom = Atom.make((get): readonly OfferedAction[] =>
   ),
 )
 
-const canvasSettingsAtom = settingsOf("mozaic:canvas", Schema.decodeUnknownSync(Schema.fromJsonString(CanvasSettings)))
+const canvasSettingsAtom = settingsOf("mozaic:canvas", (text) =>
+  Schema.decodeUnknownSync(CanvasSettings)(snapDefaulted(JSON.parse(text))),
+)
 
 export const lookAtom = Atom.make((get) => {
   const tuned = answer(get(canvasSettingsAtom))
@@ -646,6 +648,11 @@ export const groupColorsAtom = Atom.family((workspace: string) =>
 export const tilingAtom = Atom.make((get) => {
   const tuned = answer(get(canvasSettingsAtom))
   return { gap: tuned?.tileGap ?? 10, share: tuned?.mainShare ?? 60 }
+})
+
+export const snapAtom = Atom.make((get) => {
+  const tuned = answer(get(canvasSettingsAtom))
+  return { edges: tuned?.canvasSnap === "edges", gap: tuned?.tileGap ?? 10 }
 })
 
 export const railAtom = Atom.make((get) => {

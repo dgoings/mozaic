@@ -6,3 +6,10 @@ label = "Use the scripted limits agent"
 group = "Fixtures"
 detail = "Then pick limits in Settings → Claude → Provider"
 request = "offer-limits"
+
+[[command]]
+id = "offer-codex"
+label = "Use the fake Codex agent"
+group = "Fixtures"
+detail = "Then choose Codex for a terminal"
+request = "offer-codex"

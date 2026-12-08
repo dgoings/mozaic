@@ -54,14 +54,14 @@
 .kit-bar-track meter::-webkit-meter-bar {
   height: 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: min(3px, var(--corner-max));
   background: var(--surface-sunken);
 }
 
 .kit-bar-track meter::-webkit-meter-optimum-value,
 .kit-bar-track meter::-webkit-meter-suboptimum-value,
 .kit-bar-track meter::-webkit-meter-even-less-good-value {
-  border-radius: 3px;
+  border-radius: min(3px, var(--corner-max));
   background: var(--tone);
 }
 
