@@ -1,0 +1,1 @@
+Attention records the requester as source on signal-raised, which is what lets Workflows ignore its own signals and treat a step's run-now as triggered. A Rig test proves both.

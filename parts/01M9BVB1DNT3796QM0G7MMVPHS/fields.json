@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/workflows/src/reactor.rs:Starter","extensions/workflows/tests/workflows.rs"],"kind":"codebase","title":"Event.source of a workflow's own request is mozaic:workflows"}}
