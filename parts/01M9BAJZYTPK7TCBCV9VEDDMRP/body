@@ -1,0 +1,1 @@
+Rig is not Sync (it holds a rusqlite connection), and request blocks, so a thread could not answer the spawned processes. The closure runs on the same thread while the multi-thread runtime delivers the reply.
