@@ -1,0 +1,1 @@
+Same information, no version bump. resume() reads it to skip stopped sessions at start and on resume-wanted.
