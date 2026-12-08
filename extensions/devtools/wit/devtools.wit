@@ -351,8 +351,8 @@ interface settings {
 world optional {
   import mozaic:workspace/requests@0.9.0;
   import mozaic:workspace/queries@0.9.0;
-  import mozaic:agent/requests@0.13.0;
-  import mozaic:agent/queries@0.13.0;
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:agent/queries@0.14.0;
   import mozaic:terminal/requests@0.6.0;
   import mozaic:terminal/queries@0.6.0;
   import mozaic:file/requests@0.5.0;

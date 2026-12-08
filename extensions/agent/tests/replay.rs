@@ -67,6 +67,8 @@ fn provided(rig: Rig) -> Rig {
                 sign_in: None,
                 start_mode: None,
                 fallback: false,
+                folder: None,
+                place: None,
             },
         },
     );
@@ -2548,6 +2550,7 @@ fn cut_off_in(rig: Rig, queued: Option<&str>) -> Rig {
             modes: vec!["default".into()],
             steering: true,
             options: Vec::new(),
+            place: None,
         },
     );
     rig.log(
@@ -2807,6 +2810,7 @@ fn session_in(rig: &Rig) {
             modes: vec!["default".into()],
             steering: true,
             options: Vec::new(),
+            place: None,
         },
     );
 }

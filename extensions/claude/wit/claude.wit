@@ -34,9 +34,9 @@ interface queries {
 }
 
 interface logs {
-  use mozaic:agent/facts@0.13.0.{provider-ready, provider-changed};
+  use mozaic:agent/facts@0.14.0.{provider-ready, provider-changed};
 }
 
 interface reacts {
-  use mozaic:agent/facts@0.13.0.{provider-wanted, session-failed};
+  use mozaic:agent/facts@0.14.0.{provider-wanted, session-failed};
 }

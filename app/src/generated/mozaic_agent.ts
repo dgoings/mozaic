@@ -114,6 +114,8 @@ export const Provider = Schema.Struct({
   signIn: OptionalField(WitString),
   startMode: OptionalField(WitString),
   fallback: WitBool,
+  folder: OptionalField(WitString),
+  place: OptionalField(WitString),
 })
 export type Provider = typeof Provider.Type
 
@@ -140,6 +142,7 @@ export const Session = Schema.Struct({
   options: Schema.Array(ConfigOption),
   usage: OptionalField(Usage),
   ended: OptionalField(WitString),
+  place: OptionalField(WitString),
 })
 export type Session = typeof Session.Type
 
@@ -367,6 +370,7 @@ export const SessionStarted = Schema.Struct({
   modes: Schema.Array(WitString),
   steering: WitBool,
   options: Schema.Array(ConfigOption),
+  place: OptionalField(WitString),
 })
 export type SessionStarted = typeof SessionStarted.Type
 
@@ -384,6 +388,7 @@ export const SessionFailed = Schema.Struct({
   provider: WitString,
   fallback: WitBool,
   reason: WitString,
+  name: OptionalField(WitString),
 })
 export type SessionFailed = typeof SessionFailed.Type
 
@@ -612,6 +617,11 @@ export const DefaultProvider = Schema.Struct({
 })
 export type DefaultProvider = typeof DefaultProvider.Type
 
+export const AutomaticPicked = Schema.Struct({
+  provider: WitString,
+})
+export type AutomaticPicked = typeof AutomaticPicked.Type
+
 export const SubagentBegan = Schema.Struct({
   parent: WitString,
   sessionId: WitString,
@@ -836,6 +846,12 @@ export type StartFresh = typeof StartFresh.Type
 export const StartFreshReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
 export type StartFreshReply = typeof StartFreshReply.Type
 
+export const RetryStart = Schema.Struct({})
+export type RetryStart = typeof RetryStart.Type
+
+export const RetryStartReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
+export type RetryStartReply = typeof RetryStartReply.Type
+
 export const ToolText = Schema.Struct({
   text: ContentRef,
   part: ToolPart,
@@ -958,6 +974,12 @@ export type ChosenProvider = typeof ChosenProvider.Type
 
 export const ChosenProviderReply = WitString
 export type ChosenProviderReply = typeof ChosenProviderReply.Type
+
+export const AutomaticProvider = Schema.Struct({})
+export type AutomaticProvider = typeof AutomaticProvider.Type
+
+export const AutomaticProviderReply = Schema.NullOr(WitString)
+export type AutomaticProviderReply = typeof AutomaticProviderReply.Type
 
 export const CurrentSession = Schema.Struct({})
 export type CurrentSession = typeof CurrentSession.Type
@@ -1162,6 +1184,7 @@ export const facts = {
   "mozaic:agent/command-finished": CommandFinished,
   "mozaic:agent/provider-chosen": ProviderChosen,
   "mozaic:agent/default-provider": DefaultProvider,
+  "mozaic:agent/automatic-picked": AutomaticPicked,
   "mozaic:agent/subagent-began": SubagentBegan,
   "mozaic:agent/limit-read": LimitRead,
   "mozaic:agent/limit-reset": LimitReset,
@@ -1192,6 +1215,7 @@ export const requests = {
   "mozaic:agent/carry-on-now": { payload: CarryOnNow, reply: CarryOnNowReply },
   "mozaic:agent/cancel-carry-on": { payload: CancelCarryOn, reply: CancelCarryOnReply },
   "mozaic:agent/start-fresh": { payload: StartFresh, reply: StartFreshReply },
+  "mozaic:agent/retry-start": { payload: RetryStart, reply: RetryStartReply },
   "mozaic:agent/tool-text": { payload: ToolText, reply: ToolTextReply },
   "mozaic:agent/subagent-text": { payload: SubagentText, reply: SubagentTextReply },
   "mozaic:agent/answer-ask": { payload: AnswerAsk, reply: AnswerAskReply },
@@ -1211,6 +1235,7 @@ export const queries = {
   "mozaic:agent/provider-statuses": { args: ProviderStatuses, reply: ProviderStatusesReply },
   "mozaic:agent/stream-provider": { args: StreamProvider, reply: StreamProviderReply },
   "mozaic:agent/chosen-provider": { args: ChosenProvider, reply: ChosenProviderReply },
+  "mozaic:agent/automatic-provider": { args: AutomaticProvider, reply: AutomaticProviderReply },
   "mozaic:agent/current-session": { args: CurrentSession, reply: CurrentSessionReply },
   "mozaic:agent/last-turns": { args: LastTurns, reply: LastTurnsReply },
   "mozaic:agent/items": { args: Items, reply: ItemsReply },

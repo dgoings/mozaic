@@ -1508,6 +1508,8 @@ mod tests {
             sign_in: None,
             start_mode: None,
             fallback: false,
+            folder: None,
+            place: None,
         }
     }
 

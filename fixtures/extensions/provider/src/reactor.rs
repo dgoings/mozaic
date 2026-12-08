@@ -41,6 +41,8 @@ fn scripted(sdk: &str) -> ProviderReady {
             sign_in: None,
             start_mode: None,
             fallback: false,
+            folder: None,
+            place: None,
         },
     }
 }
@@ -60,6 +62,8 @@ fn second() -> ProviderReady {
             sign_in: None,
             start_mode: None,
             fallback: false,
+            folder: None,
+            place: None,
         },
     }
 }

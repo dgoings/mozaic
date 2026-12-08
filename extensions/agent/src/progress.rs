@@ -291,7 +291,10 @@ impl Standing<'_> {
                     reason: last.stop_reason.clone(),
                     ..progress(RunState::Stopped, "Stopped")
                 },
-                _ => progress(RunState::Idle, "Idle"),
+                _ => Progress {
+                    doing: session.place.clone(),
+                    ..progress(RunState::Idle, "Idle")
+                },
             });
         }
         let asked = self.asked();

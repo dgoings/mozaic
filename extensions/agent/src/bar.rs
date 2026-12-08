@@ -283,6 +283,7 @@ mod tests {
             options,
             usage,
             ended: None,
+            place: None,
         }
     }
 
