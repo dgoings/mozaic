@@ -1,0 +1,1 @@
+Folds cannot query, so the name and the one-provider hiding come from this fact; the menu entries come from provider-picks through the item's `more`.
