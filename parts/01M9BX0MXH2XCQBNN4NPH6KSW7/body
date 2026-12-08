@@ -1,0 +1,1 @@
+show_panel beside the terminal places the form on the canvas to the right of the terminal, clipped by the right sidebar, with its shield up, so the first click only focuses it. The sheet=true flag applies only when the panel is opened through the panel picker. A window change (focus or scroll a newly shown panel into view) would fix it; not done here.
