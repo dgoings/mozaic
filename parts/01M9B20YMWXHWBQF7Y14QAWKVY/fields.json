@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run --workspace --no-fail-fast","result":"passed","seconds":14,"title":"CI tier after marking the 29 Rig tests","where":"laptop"}}
