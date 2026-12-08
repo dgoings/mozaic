@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["app/src/renderer/styles/fonts.css:1"],"kind":"design","title":"A face loads only when text uses it, so unused weights stay unloaded"}}

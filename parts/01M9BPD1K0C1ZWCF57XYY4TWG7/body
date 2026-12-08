@@ -1,0 +1,1 @@
+With @font-face alone, document.fonts shows all 8 faces unloaded on the default theme. After choosing a theme naming the four families, only the weights on screen load (Chakra 600, Plex Sans 400/500/600, Plex Mono 400); Chakra 700, Plex Mono 500 and Doto 900 stay unloaded. No console error, so the CSP default-src 'self' covers the fonts folder as the ruling said.
