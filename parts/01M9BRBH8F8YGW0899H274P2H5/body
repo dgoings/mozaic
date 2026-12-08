@@ -1,0 +1,1 @@
+Without ACP session/close (A7), a DS9 holder waits until its idle timeout and a container's agent may keep running, as on every reload today. The reading says local-only for these.

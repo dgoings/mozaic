@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agent/src/session.rs:364"],"kind":"follow-up","title":"Stopping a DS9 or container session kills only the local client"}}
