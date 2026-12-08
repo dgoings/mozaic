@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/loop agent --test stopping","load":"2.66","result":"passed","seconds":52.8,"title":"loop agent --test stopping","where":"laptop"}}
