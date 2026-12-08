@@ -1,0 +1,1 @@
+The agent's reason is only 'didn't start a session within 30 s' and the carrier is killed without cleanup. The install keeps running detached; Retry attaches to it. Confirm the timing on real sandboxes in S6.
