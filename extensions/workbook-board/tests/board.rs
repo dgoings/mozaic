@@ -117,10 +117,7 @@ fn opening_a_board_on_a_repository_draws_its_statuses_as_columns_and_closing_it_
     assert_eq!(closed.panel, PANEL);
 }
 
-#[test]
-#[ignore = "loads the built workbook-board extension, which the real tier builds"]
-fn a_long_list_with_long_descriptions_draws_within_the_reactors_budget() {
-    let rig = Rig::new(&["extensions/workbook-board"]);
+fn serve_tasks(rig: &Rig, count: usize) {
     let repo = rig.dir().join("home/source/large");
     let common = repo.join(".git");
     std::fs::create_dir_all(common.join("refs/workbook")).expect("a repository's refs");
@@ -134,7 +131,7 @@ fn a_long_list_with_long_descriptions_draws_within_the_reactors_budget() {
         &format!("{}\n{}", repo.display(), common.display()),
     );
     answer(&rig.spawned(), STATUS_LIST);
-    let tasks: Vec<serde_json::Value> = (0..900)
+    let tasks: Vec<serde_json::Value> = (0..count)
         .map(|at| {
             serde_json::json!({
                 "id": format!("EX-{at:026}"),
@@ -150,6 +147,13 @@ fn a_long_list_with_long_descriptions_draws_within_the_reactors_budget() {
         .collect();
     let list = serde_json::json!({ "format": "workbook.result", "version": 1, "data": tasks });
     answer(&rig.spawned(), &list.to_string());
+}
+
+#[test]
+#[ignore = "loads the built workbook-board extension, which the real tier builds"]
+fn a_long_list_with_long_descriptions_draws_within_the_reactors_budget() {
+    let rig = Rig::new(&["extensions/workbook-board"]);
+    serve_tasks(&rig, 1_300);
     let drawn = rig.wait_for::<BoardDrawn>(PANEL, |_| true);
     let blocks: Vec<Block> =
         serde_json::from_str(&rig.read(&drawn.blocks.hash)).expect("the board decodes");
@@ -158,4 +162,17 @@ fn a_long_list_with_long_descriptions_draws_within_the_reactors_budget() {
     };
     assert_eq!(board.columns[0].cards.len(), 50);
     assert_eq!(board.columns[0].total, Some(500));
+}
+
+#[test]
+#[ignore = "loads the built workbook-board extension, which the real tier builds"]
+fn a_list_too_large_to_parse_within_the_budget_is_refused_not_parsed() {
+    let rig = Rig::new(&["extensions/workbook-board"]);
+    serve_tasks(&rig, 2_400);
+    let failed = rig.wait_for::<ReadFailed>(PANEL, |_| true);
+    assert!(
+        failed.reason.contains("more than 6 MB"),
+        "{}",
+        failed.reason
+    );
 }

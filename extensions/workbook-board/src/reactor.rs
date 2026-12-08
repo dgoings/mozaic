@@ -19,7 +19,7 @@ use crate::tasks::{self, Answered, Refused, Statuses};
 const GATHER_MS: u32 = 1_000;
 const WITHIN_MS: u32 = 20_000;
 const WITHIN_SECONDS: u32 = WITHIN_MS / 1_000;
-const MOST_OUTPUT: usize = 16 * 1024 * 1024;
+const MOST_OUTPUT: usize = 6 * 1024 * 1024;
 const BOARD: &str = "board";
 const STATUSES: &str = "board-statuses";
 const COMMAND: &str = "workbook";
