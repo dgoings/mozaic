@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { themeManifests } from "./themeFiles.ts"
 
 type Theme = { id: string; dark: boolean; colors: Record<string, string> }
 type Rgb = [number, number, number]
@@ -45,7 +45,7 @@ const themesIn = (toml: string): Theme[] =>
     })
     .filter((theme) => theme.id !== "")
 
-const themes = themesIn(readFileSync(new URL("../../extensions/canvas/mozaic.toml", import.meta.url), "utf8"))
+const themes = themeManifests().flatMap(themesIn)
 
 const at = (theme: Theme, name: string) => {
   const value = theme.colors[name]
