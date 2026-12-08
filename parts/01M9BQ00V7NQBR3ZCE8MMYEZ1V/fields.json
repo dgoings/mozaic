@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy scripts/loop agent --test session","load":"2.80 3.94 4.67","result":"passed","seconds":40,"title":"agent loop with session filter","where":"laptop"}}
