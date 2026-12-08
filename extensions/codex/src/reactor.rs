@@ -25,6 +25,7 @@ const BUNDLED: &str = "node_modules/@openai/codex/package.json";
 const INSTALLED: &str = ".installed";
 const SIGN_IN: &str = "Codex isn't signed in: run codex login in a terminal, then ask again";
 const SIGN_IN_WITHOUT_CODEX: &str = "Codex isn't signed in: install the codex command with npm install -g @openai/codex, run codex login in a terminal, then ask again";
+const FIRST_USE: &str = "sets itself up the first time a terminal uses it";
 const SIGNED_OUT: &str = "authentication required";
 const PROBE_LIMIT: Duration = Duration::from_secs(30);
 const INSTALL_LIMIT: Duration = Duration::from_secs(300);
@@ -76,11 +77,18 @@ impl State {
 
 #[derive(Default)]
 pub struct Codex {
+    announced: bool,
     state: Rc<RefCell<State>>,
 }
 
 impl Reactor for Codex {
     fn provider_wanted(&mut self, event: Event<ProviderWanted>) -> Result<(), String> {
+        if !self.announced {
+            self.announced = true;
+            if status().is_none() {
+                changed(ProviderState::Ready, Some(FIRST_USE.into()), &event.id);
+            }
+        }
         let Ok(wanted) = mozaic_reactor::query(&event.payload.strm, &StreamProvider {}) else {
             return Ok(());
         };

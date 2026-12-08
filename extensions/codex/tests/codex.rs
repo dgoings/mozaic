@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mozaic_agent::{
     ChooseProvider, ChooseProviderReply, Prompt, PromptReply, Provider, ProviderReady,
-    ProviderState, ProviderStatuses, ProviderWanted, SessionFailed,
+    ProviderState, ProviderStatuses, ProviderWanted, Providers, SessionFailed,
 };
 use mozaic_test::{Rig, Spawned, until};
 
@@ -115,7 +115,18 @@ fn a_terminal_on_automatic_runs_claude_and_codex_prepares_nothing_for_it() {
     assert_eq!(rig.spawned().program, "claude-agent-acp");
     rig.wait_for::<ProviderWanted>(PROVIDERS, |wanted| wanted.strm == FIRST);
     assert!(rig.spawned_within(QUIET).is_none());
-    assert_eq!(codex_status(&rig), None);
+    assert_eq!(
+        codex_status(&rig),
+        Some((
+            ProviderState::Ready,
+            Some("sets itself up the first time a terminal uses it".into())
+        ))
+    );
+    assert!(
+        rig.query(PROVIDERS, &Providers {})
+            .iter()
+            .all(|provider| provider.provider != "codex")
+    );
 }
 
 #[test]
