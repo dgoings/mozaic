@@ -1,0 +1,1 @@
+Restart and catch-up are tested on the pure functions a restart runs (due::run, plan::plan) and on the timer Gate. The Rig test for a schedule due the next minute takes 35 to 65 s of real time and passes under nextest's 120 s limit; a test polling for a fact right after answering the date process must poll, not block, or it hangs for the length of its wait.
