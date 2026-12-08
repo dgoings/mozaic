@@ -6,7 +6,8 @@ pre-commit:
 pre-push:
   jobs:
     - name: real tier
-      run: scripts/budget "real tier" 180 bun x lefthook run real
+      use_stdin: true
+      run: scripts/unless-only-refs refs/workbook/ scripts/budget "real tier" 180 bun x lefthook run real
 
 fast:
   parallel: true
