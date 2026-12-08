@@ -1,0 +1,1 @@
+The implementer's check had missed the editor's binding; the one review round found it by reading the keymaps and fixed it in 1b4241c, with the shortcuts test now expecting that nothing takes Cmd-D or Shift-Cmd-D.
