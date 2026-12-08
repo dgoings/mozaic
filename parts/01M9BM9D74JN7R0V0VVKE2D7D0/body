@@ -1,0 +1,1 @@
+No wasm dependency was added, so no size change. The symlinks /var/db/timezone/zoneinfo and /usr/share/zoneinfo are refused by the sandbox (absolute symlinks), so the reactor lists /var/db/timezone/tz and reads the versioned folder. A slim file whose instant lies past its last transition with rules following is treated as unknown rather than guessed.
