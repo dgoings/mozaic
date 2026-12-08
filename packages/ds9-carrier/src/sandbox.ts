@@ -68,6 +68,11 @@ export function savedState(state: string, box: string): string | null {
   return typeof said === "string" ? said : null
 }
 
+export function savedNetwork(state: string, box: string): string | null {
+  const network = saved(state, box)?.network
+  return typeof network === "string" ? network : null
+}
+
 export type Listed = { where: Side; status: string }
 
 export function listedBox(listing: string, box: string): Listed | null {

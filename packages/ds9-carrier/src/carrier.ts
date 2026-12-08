@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { errorReply, forSandbox, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
+import { isCardId } from "./cards.ts"
 import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
 import { eachLine } from "./lines.ts"
 import { Liveness, SILENT_AFTER } from "./liveness.ts"
@@ -31,6 +32,7 @@ import {
   outside,
   run,
   type Side,
+  savedNetwork,
   savedSide,
   savedState,
   sideFlag,
@@ -58,6 +60,7 @@ const { values, positionals } = parseArgs({
     "silent-after": { type: "string" },
     "rehome-waits": { type: "string" },
     reads: { type: "string", default: FREE_READS },
+    acts: { type: "string", default: "0" },
     "mcp-idle": { type: "string" },
     "mcp-hold": { type: "string" },
   },
@@ -71,7 +74,7 @@ const seconds = (text: string | undefined, fallback: number): number => {
 }
 if (!box || !values.state || !values.logs || positionals.length === 0 || !(silentAfter > 0)) {
   process.stderr.write(
-    "usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> -- <adapter argv>\n",
+    "usage: carrier --box <box> --state <dir> --logs <dir> --sbx <cmd> --ds9 <cmd> --idle <minutes> --reads <tools> --acts <0|1> -- <adapter argv>\n",
   )
   process.exit(64)
 }
@@ -93,11 +96,16 @@ const hash = createHash("sha256")
 const link = sandboxLink(hash)
 
 const ring = new Ring()
+let sideNow: Side | null = null
 const reach = new Reach(link, key, {
   free: freeReads(values.reads),
+  acts: values.acts === "1",
+  own: terminal ?? null,
   send: toShim,
+  toMozaic,
   log: (text) => log.write(text),
-  started: () => session.sessionId !== null,
+  sessionId: () => session.sessionId,
+  place: () => ({ box, side: sideNow, network: savedNetwork(state, box) }),
   idleMs: seconds(values["mcp-idle"], MCP_IDLE),
   holdMs: seconds(values["mcp-hold"], MCP_HOLD),
 })
@@ -183,6 +191,10 @@ function sendAck(): void {
 
 function fromMozaic(line: string): void {
   const m = message(line)
+  if (m && isReply(m) && isCardId(m.id)) {
+    reach.answered(m)
+    return
+  }
   let text = line
   if (m && forSandbox(m, (given) => reach.rewrite(given))) text = JSON.stringify(m)
   if (m && isRequest(m)) log.write(`from Mozaic: ${summary(m, text.length)}`)
@@ -236,6 +248,10 @@ function accepted(seq: number | undefined): boolean {
 
 function fromHolderAcp(line: string): void {
   const m = message(line)
+  if (m && isCardId(m.id)) {
+    log.write(`dropped the sandbox's ${summary(m, line.length)}: that id is the carrier's own`)
+    return
+  }
   if (m && isReply(m)) {
     const id = idKey(m.id)
     const call = calls.get(id)
@@ -275,6 +291,7 @@ function noteHolderLost(): void {
   if (holderId === null || lostHolder) return
   lostHolder = true
   lostAt = ring.next
+  reach.stop()
   log.write(`the holder in ${box} is gone`)
   failPrompts(cutTurn(box), "losing the holder")
 }
@@ -376,6 +393,7 @@ function park(reason: string): void {
   if (!linked) return
   lostHolder = true
   lostAt = ring.next
+  reach.stop()
   control({ ch: "stop" })
 }
 
@@ -570,6 +588,7 @@ async function connect(): Promise<void> {
   const side = await sideOf()
   if (ending) return
   if (!side) return failed(`can't tell where ${box} is`)
+  sideNow = side
   const attach = spawn(
     values.sbx ?? "sbx",
     [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key],

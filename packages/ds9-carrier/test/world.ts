@@ -63,8 +63,8 @@ export class World {
     return existsSync(file) ? readFileSync(file, "utf8") : ""
   }
 
-  saveSide(side: string): void {
-    writeFileSync(join(this.state, "boxes", `${BOX}.json`), JSON.stringify({ side, state: "running" }))
+  saveSide(side: string, network?: string): void {
+    writeFileSync(join(this.state, "boxes", `${BOX}.json`), JSON.stringify({ side, state: "running", network }))
   }
 
   order(what: "drop" | "hang" | "stop"): void {
@@ -143,6 +143,7 @@ export class World {
 export class Carrier {
   readonly child: ChildProcessWithoutNullStreams
   readonly chunks: string[] = []
+  readonly heard: Record<string, unknown>[] = []
   readonly exited: Promise<number | null>
   stderr = ""
   readonly #waiting = new Map<number, (reply: Reply) => void>()
@@ -156,6 +157,7 @@ export class Carrier {
     })
     createInterface({ input: child.stdout }).on("line", (line) => {
       const message = JSON.parse(line)
+      if (message.params?.update?.sessionUpdate !== "agent_message_chunk") this.heard.push(message)
       if (message.method === "session/update") {
         const text = message.params?.update?.content?.text
         if (typeof text === "string") this.chunks.push(text)
@@ -170,6 +172,14 @@ export class Carrier {
     const id = this.#next++
     this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`)
     return new Promise((done) => this.#waiting.set(id, done))
+  }
+
+  asks(): Record<string, unknown>[] {
+    return this.heard.filter((message) => message.method === "session/request_permission")
+  }
+
+  answer(id: unknown, result: Record<string, unknown>): void {
+    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`)
   }
 
   notify(method: string, params: Record<string, unknown> = {}): void {

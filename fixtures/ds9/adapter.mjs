@@ -130,6 +130,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (message.method === "session/prompt") return prompted(message.id, message.params)
   if (message.method === "_fake/mcp") return mcp(message.id, message.params)
+  if (message.method === "_fake/send") {
+    send(message.params?.message ?? {})
+    return reply(message.id, {})
+  }
   const delay = Number(message.params?._meta?.delay ?? 0)
   if (message.method === "session/new" && delay > 0) {
     startServers(message.params?.mcpServers)

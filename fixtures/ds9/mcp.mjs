@@ -16,14 +16,11 @@ const tool = (name) => ({
   inputSchema: { type: "object", properties: {} },
   annotations: { readOnlyHint: true },
 })
+const act = (name) => ({ name, description: `The fake ${name}.`, inputSchema: { type: "object", properties: {} } })
 const tools = [
-  "catalog_installed",
-  "catalog_about",
-  "terminal_command_output",
-  "mozaic_settings",
-  "mozaic_change_setting",
-  "memory_recall",
-].map(tool)
+  ...["catalog_installed", "catalog_about", "terminal_command_output", "mozaic_settings", "memory_recall"].map(tool),
+  ...["mozaic_change_setting", "mozaic_apply_preset", "terminal_run"].map(act),
+]
 
 let initialized = false
 note(`started socket=${process.env.MOZAIC_SOCKET ?? ""}`)
