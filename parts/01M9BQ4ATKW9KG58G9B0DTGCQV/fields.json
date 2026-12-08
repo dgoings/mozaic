@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo nextest run -p schedules-extension --run-ignored all","load":"4.10 3.77 4.40","result":"passed","seconds":35,"title":"Unit and Rig tests of schedules-extension, final","where":"laptop"}}
