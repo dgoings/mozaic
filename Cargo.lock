@@ -4727,6 +4727,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "workflows-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-attention",
+ "mozaic-catalog",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "workspace-extension"
 version = "0.1.0"
 dependencies = [

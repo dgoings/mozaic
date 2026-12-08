@@ -1,0 +1,15 @@
+pub const MOST_STEPS: usize = 5;
+pub const MOST_WORKFLOWS: usize = 50;
+pub const MOST_REMOVED: usize = 20;
+pub const MOST_VERSIONS: usize = 30;
+pub const MOST_RUNS: usize = 20;
+pub const MOST_ID: usize = 64;
+pub const MOST_NAME: usize = 80;
+pub const MOST_TEXT: usize = 2_000;
+pub const MOST_REPLY: usize = 1_024;
+pub const MOST_STEP_REPLY: usize = 4_096;
+pub const MOST_PAYLOAD: usize = 65_536;
+pub const MOST_BACKUP: u64 = 256 * 1024;
+pub const MOST_WAITING: usize = 3;
+pub const MOST_STARTS: usize = 6;
+pub const START_WINDOW_MS: i64 = 60_000;
