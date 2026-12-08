@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/agenda/src/accepting.rs:48"],"kind":"codebase","title":"A terminal's stream is its panel id, and a stream with no terminal answers an error to sessions"}}

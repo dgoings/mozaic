@@ -1,0 +1,1 @@
+In the window a terminal's stream is `panel:<uuid>` (workspace_list_panels), not `terminal:...`. Asking `sessions(1)` on a stream with no terminal, or on a terminal whose shell ended, is how Agenda tells that the terminal is gone; both the ended and the unknown stream were tested.
