@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p agent-extension -- --include-ignored","load":"4.94","result":"passed","seconds":11,"title":"agent extension unit and ignored tests","where":"laptop"}}
