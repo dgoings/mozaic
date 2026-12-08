@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bunx vitest run test/textContrast.test.ts test/syntaxContrast.test.ts","load":"6","result":"passed","seconds":1,"title":"Contrast tests","where":"laptop"}}
