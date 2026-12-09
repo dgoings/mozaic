@@ -1,0 +1,1 @@
+A test's git init/commit/tag in a temp folder hit the worktree's repository: 3 commits, a tag, a replaced index, and core.bare=true in the fork's config. Repaired by reset, tag delete and config fix. The tests now strip GIT_*. The S4a window steps' git helper has the same risk.
