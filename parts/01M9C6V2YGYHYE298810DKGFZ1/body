@@ -1,0 +1,1 @@
+Bounded: three tries 5, 30, 120 s apart, then the existing park keeps the session and tries again on the next prompt.
