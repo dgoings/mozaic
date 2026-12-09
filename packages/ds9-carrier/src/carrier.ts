@@ -179,6 +179,7 @@ const waiting = new Set<string>()
 
 const lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`
 const atLimit = (): boolean => savedState(state, box) === "stopped" && savedSide(state, box) === "cloud"
+const toWait = (): boolean => RESTING.has(savedState(state, box) ?? "") || atLimit()
 const cutFor = (side: Side | null): string =>
   holderSide && side && side !== holderSide ? movedTurn(box, side) : cutTurn(box)
 const tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`
@@ -609,6 +610,8 @@ async function adapterFor(side: Side): Promise<string[] | string> {
   return adapterArgv(ready.dir, adapterWords.slice(1))
 }
 
+const WAIT = "waiting on the state file"
+
 async function startHolder(side: Side): Promise<string | null> {
   const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash)
   const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script)
@@ -616,6 +619,7 @@ async function startHolder(side: Side): Promise<string | null> {
   const adapter = await adapterFor(side)
   if (ending) return "ending"
   if (typeof adapter === "string") return adapter
+  if (toWait()) return WAIT
   const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapter]
   const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder])
   if (started.code !== 0) return `couldn't start Claude's holder in ${box} (exit ${started.code})`
@@ -649,6 +653,7 @@ async function needHolder(side: Side, stopped: boolean): Promise<void> {
     holderStarted = null
     return failed(`${box} stopped at its time limit`)
   }
+  if (toWait()) return again()
   if (holderStarted !== null) {
     if (!stopped && Date.now() - holderStarted < START_GRACE) return again()
     holderStarted = null
@@ -669,6 +674,7 @@ async function needHolder(side: Side, stopped: boolean): Promise<void> {
     return giveUp(error.message)
   }
   if (ending) return
+  if (why === WAIT) return again()
   if (why) return failed(why)
   holderStarted = Date.now()
   again()
