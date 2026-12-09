@@ -1,0 +1,1 @@
+In the ask row, getByRole('button', {name: 'Move to the cloud'}) also matched Don't move, and the first window run clicked it, which canceled the move. Steps must match the button's text exactly.
