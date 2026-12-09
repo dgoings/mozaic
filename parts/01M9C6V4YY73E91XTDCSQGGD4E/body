@@ -1,0 +1,1 @@
+places.ts holds only paths. savedState/savedSide in sandbox.ts already read <state>/boxes/<box>.json, and carrier.connect already rested on moving and unclear (S1b), so the story's places.ts work went into carrier.ts and rehome.ts.
