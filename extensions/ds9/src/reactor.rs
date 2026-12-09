@@ -74,6 +74,7 @@ pub struct Shared {
     pub made_waiters: Waiters<Vec<oneshot::Sender<Result<(), String>>>>,
     pub confirming: Waiters<oneshot::Sender<String>>,
     pub bringing: RefCell<HashSet<String>>,
+    pub form_streams: RefCell<HashMap<String, String>>,
     pub removing: RefCell<HashSet<String>>,
 }
 

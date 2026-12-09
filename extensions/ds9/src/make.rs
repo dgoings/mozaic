@@ -303,9 +303,11 @@ async fn drive(
             Next::Failed(reason) => break Err(reason),
         }
     };
-    let recorded = match &result {
+    let form = shared.form_streams.borrow_mut().remove(&made.name);
+    let mut streams = std::iter::once(PACKAGE.to_owned()).chain(form);
+    let recorded = streams.try_for_each(|stream| match &result {
         Ok(()) => mozaic_reactor::emit(
-            PACKAGE,
+            &stream,
             &SandboxMade {
                 name: made.name.clone(),
                 side: made.side,
@@ -316,7 +318,7 @@ async fn drive(
             None,
         ),
         Err(reason) => mozaic_reactor::emit(
-            PACKAGE,
+            &stream,
             &MakeFailed {
                 make_failure: MakeFailure {
                     name: made.name.clone(),
@@ -325,7 +327,7 @@ async fn drive(
             },
             None,
         ),
-    };
+    });
     if let Err(reason) = recorded {
         eprintln!("couldn't record how making {} went: {reason}", made.name);
     }
@@ -477,6 +479,12 @@ pub async fn from_form(
     };
     let name = begin(&shared, plan).await?;
     mozaic_reactor::emit(&stream, &NewSandboxConfirmed { name: name.clone() }, None)?;
+    if stream != PACKAGE {
+        shared
+            .form_streams
+            .borrow_mut()
+            .insert(name.clone(), stream.clone());
+    }
     if let Some(asked) = form.asked
         && let Some(waiting) = shared.confirming.borrow_mut().remove(&asked)
     {
