@@ -598,6 +598,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "control-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-attention",
+ "mozaic-catalog",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
