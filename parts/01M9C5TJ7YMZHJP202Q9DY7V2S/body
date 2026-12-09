@@ -1,0 +1,1 @@
+git grep for schedules outside extensions found only the workspace Cargo.toml (for a generated crate, which Control does not add). The daemon tests that list every built extension, sections, and themes pass with Control built, and cargo test -p mozaicd --bin mozaic passes.
