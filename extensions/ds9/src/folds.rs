@@ -194,19 +194,10 @@ impl Fold for Sandboxes {
     fn work_brought_back(&mut self, event: Event<WorkBroughtBack>) -> Result<(), String> {
         let WorkBroughtBack {
             sandbox,
-            kind,
-            r#where,
-            turns,
+            brought_back,
         } = event.payload;
         self.refused.remove(&sandbox);
-        self.brought.insert(
-            sandbox,
-            BroughtBack {
-                kind,
-                r#where,
-                turns,
-            },
-        );
+        self.brought.insert(sandbox, brought_back);
         Ok(())
     }
 
@@ -591,7 +582,7 @@ mod tests {
         );
         folded.fold(
             "work-brought-back",
-            json!({"sandbox": "ds9-api-k3x9q", "kind": "patch", "where": "/d/ds9-api-k3x9q-1.patch", "turns": 2}),
+            json!({"sandbox": "ds9-api-k3x9q", "broughtBack": {"kind": "patch", "where": "/d/ds9-api-k3x9q-1.patch", "turns": 2}}),
         );
         let state = folded.ask("work-of", json!({"name": "ds9-api-k3x9q"}));
         assert_eq!(state["turns"], 2);

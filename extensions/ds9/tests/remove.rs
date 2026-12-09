@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use mozaic_agent::{Provider, ProviderReady};
 use mozaic_ds9::{
-    BringBack, BringBackReply, JobEnded, Network, RemoveRefused, RemoveSandbox, RemoveSandboxReply,
-    SandboxMade, SandboxRemoved, SandboxesListed, Side, WorkBroughtBack,
+    BringBack, BringBackReply, BroughtBack, JobEnded, Network, RemoveRefused, RemoveSandbox,
+    RemoveSandboxReply, SandboxMade, SandboxRemoved, SandboxesListed, Side, WorkBroughtBack,
 };
 use mozaic_test::Rig;
 
@@ -152,9 +152,11 @@ fn remove_on_an_upload_never_calls_ds9_rm_with_or_without_a_bring_back() {
         DS9,
         &WorkBroughtBack {
             sandbox: BOX.into(),
-            kind: "patch".into(),
-            r#where: "/data/brought-back/ds9-api-k3x9q-1.patch".into(),
-            turns: 0,
+            brought_back: BroughtBack {
+                kind: "patch".into(),
+                r#where: "/data/brought-back/ds9-api-k3x9q-1.patch".into(),
+                turns: 0,
+            },
         },
     );
     let RemoveSandboxReply::Err { value } = rig.request(DS9, &RemoveSandbox { name: BOX.into() })
@@ -252,5 +254,5 @@ fn bring_back_runs_the_carrier_as_a_job_and_records_where_the_work_went() {
         }
     );
     let brought = rig.wait_for::<WorkBroughtBack>(DS9, |brought| brought.sandbox == BOX);
-    assert_eq!(brought.kind, "branch");
+    assert_eq!(brought.brought_back.kind, "branch");
 }

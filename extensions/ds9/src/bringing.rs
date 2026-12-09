@@ -10,8 +10,8 @@ use crate::jobs::{self, Ended, Launch};
 use crate::link;
 use crate::making::within_minutes;
 use crate::mozaic_ds9::{
-    BringBackFailed, Job, PACKAGE, RemoveRefused, Sandbox, SandboxRemoved, WorkBroughtBack,
-    WorkState,
+    BringBackFailed, BroughtBack, Job, PACKAGE, RemoveRefused, Sandbox, SandboxRemoved,
+    WorkBroughtBack, WorkState,
 };
 use crate::reactor::{NO_NODE, Shared, ensure_listed, folder, list, node_path, settings, short};
 
@@ -154,9 +154,11 @@ pub fn finish_bring_back(name: &str, ended: &Ended) -> Result<String, String> {
     let place = written.r#where.unwrap_or_default();
     let fact = WorkBroughtBack {
         sandbox: name.to_owned(),
-        kind,
-        r#where: place.clone(),
-        turns: written.turns.unwrap_or_default(),
+        brought_back: BroughtBack {
+            kind,
+            r#where: place.clone(),
+            turns: written.turns.unwrap_or_default(),
+        },
     };
     mozaic_reactor::emit(PACKAGE, &fact, None)?;
     Ok(if place.is_empty() {

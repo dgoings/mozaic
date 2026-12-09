@@ -113,7 +113,7 @@ interface types {
 }
 
 interface facts {
-  use types.{sandbox, side, network, job, make-failure};
+  use types.{sandbox, side, network, job, make-failure, brought-back};
 
   /// `ds9 ls` listed these sandboxes, which differ from the ones it listed before.
   record sandboxes-listed {
@@ -208,12 +208,10 @@ interface facts {
     name: string,
   }
 
-  /// Sandbox `sandbox`'s work was brought back to this Mac: on the branch `where` in the folder it was made from, in the patch file `where`, or, with kind `nothing`, there was nothing new. `turns` counts Claude's turns in it when the bring-back began.
+  /// Sandbox `sandbox`'s work was brought back to this Mac, to where `brought-back` says.
   record work-brought-back {
     sandbox: string,
-    kind: string,
-    where: string,
-    turns: u32,
+    brought-back: brought-back,
   }
 
   /// Sandbox `sandbox`'s work couldn't be brought back, for `reason`.
