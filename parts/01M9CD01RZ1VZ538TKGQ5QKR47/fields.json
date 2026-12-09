@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo build -p mozaicd -p mozaic-pty --bins","load":"5.55 5.17 4.03","result":"passed","seconds":0.2,"title":"native binaries","where":"laptop"}}
