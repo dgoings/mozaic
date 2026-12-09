@@ -67,3 +67,4 @@ Give your extension an `ABOUT.md` beside its `mozaic.toml`: two to four plain se
 - [Versions and upcasters](reference.md#changing-a-shape-versions-and-upcasters): changing the shape of what an extension records.
 - [Testing](reference.md#testing): testing folds and reactors, and the lints.
 - [Budgets](reference.md#budgets): the fuel and memory each call may use.
+- [Building a component like Control, Memory, or Agenda](deckard-components.md): showing other extensions' data, tools for your agent, getting an agent to do work, and keeping private data and resources safe.
