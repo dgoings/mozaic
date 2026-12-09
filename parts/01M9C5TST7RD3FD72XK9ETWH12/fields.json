@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p mozaicd --bin mozaic","load":"2.26","result":"passed","seconds":7.33,"title":"mozaic CLI tests","where":"laptop"}}
