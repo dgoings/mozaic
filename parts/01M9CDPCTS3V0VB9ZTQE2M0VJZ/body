@@ -1,0 +1,1 @@
+The daemon's reload_settings applies new settings and re-answers only the window's settings watches; reactor.wit has no settings-changed message. So no part of the agent reactor could react to a lowered cap or stop-idle-after; that, not only Session::arm_stop, is why S2's setting change and S3 did nothing.
