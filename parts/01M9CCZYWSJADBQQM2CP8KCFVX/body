@@ -1,0 +1,1 @@
+With stop-idle-after = 60 applied to 5 sessions idle for 6+ min, none stopped in 150 s. Likely Session::arm_stop (extensions/agent/src/session.rs ~1148) only arms on session events, so a settings change doesn't arm sessions already idle.
