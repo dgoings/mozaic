@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -q -p codex-extension -p ds9-extension -- --include-ignored","load":"8.68","result":"passed","seconds":32.8,"title":"Codex and DS9 tests (other Rig users)","where":"laptop"}}
