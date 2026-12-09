@@ -1,0 +1,1 @@
+A symlink to home gives 'isn't a folder on this Mac' in the Rig, so aliases are refused anyway; the Rig test uses a dotted path instead.
