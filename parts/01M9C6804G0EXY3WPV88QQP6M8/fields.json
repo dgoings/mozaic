@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p mozaicd --bin mozaic","load":"7.05","result":"failed","seconds":5.33,"title":"mozaic CLI tests (before c6acd150)","where":"laptop"}}
