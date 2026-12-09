@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p control-extension -- --include-ignored","load":"1.98","result":"passed","seconds":7.05,"title":"control-extension Rig tests with the built extensions","where":"laptop"}}
