@@ -68,3 +68,4 @@ Give your extension an `ABOUT.md` beside its `mozaic.toml`: two to four plain se
 - [Testing](reference.md#testing): testing folds and reactors, and the lints.
 - [Budgets](reference.md#budgets): the fuel and memory each call may use.
 - [Building a component like Control, Memory, or Agenda](deckard-components.md): showing other extensions' data, tools for your agent, getting an agent to do work, and keeping private data and resources safe.
+- [Running work in a sandbox](sandboxes.md): asking the ds9 extension to run work in a DS9 sandbox, make, move, bring back and remove one, what a sandboxed agent may do in Mozaic, and what not to assume.
