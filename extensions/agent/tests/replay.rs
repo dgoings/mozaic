@@ -3597,3 +3597,127 @@ fn at_the_cap_a_working_session_is_never_stopped_and_the_new_one_starts_anyway_s
     assert!(rig.facts::<SessionStopped>(STREAM).is_empty());
     assert!(!working.process().killed());
 }
+
+const THIRD: &str = "terminal:c";
+const TOO_MANY: &str = "too many live sessions";
+
+fn working_in(rig: &Rig, stream: &str) -> Player {
+    prompt_on(rig, stream, "What does hello.txt say?");
+    let recorded = transcript("read-file");
+    let prompted = client_id(&recorded, "session/prompt");
+    let asked = recorded
+        .position(|line| matches!(line, Line::Client(message) if message["id"] == prompted))
+        .expect("the recording prompts");
+    let mut working = play(rig, recorded.through(asked + 1));
+    working.finished().unwrap();
+    working
+}
+
+fn idle_in(rig: &Rig, stream: &str) -> Player {
+    prompt_on(rig, stream, "What does hello.txt say?");
+    let player = play(rig, closed(transcript("read-file")));
+    rig.wait_for::<TurnFinished>(stream, |_| true);
+    player
+}
+
+fn finish_turn(working: &Player) {
+    let id = working.sent("session/prompt")[0]["id"].clone();
+    working.process().send_line(
+        &json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}).to_string(),
+    );
+}
+
+fn stopped_in(rig: &Rig, stream: &str) -> String {
+    rig.wait_for::<SessionStopped>(stream, |_| true).reason
+}
+
+#[test]
+#[ignore = "loads the built agent and attention extensions, which the real tier builds"]
+fn over_the_cap_a_new_session_stops_as_many_idle_sessions_as_it_takes_to_keep_to_it() {
+    let rig = with_attention(ONE_LIVE_SESSION);
+    let first = working_in(&rig, STREAM);
+    let mut second = idle_in(&rig, OTHER);
+    signal_titled(&rig, "2 sessions are working, over your 1");
+    finish_turn(&first);
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+    prompt_on(&rig, THIRD, "What does hello.txt say?");
+    assert_eq!(stopped_in(&rig, STREAM), TOO_MANY);
+    assert_eq!(stopped_in(&rig, OTHER), TOO_MANY);
+    let mut third = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(THIRD, |_| true);
+    third.finished().unwrap();
+    second.finished().unwrap();
+    assert!(first.process().killed());
+    assert!(second.process().killed());
+    assert!(rig.facts::<SessionStopped>(THIRD).is_empty());
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    assert!(rig.facts::<SessionEnded>(OTHER).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built agent and attention extensions, which the real tier builds"]
+fn lowering_the_cap_stops_the_sessions_idle_longest_until_it_is_kept() {
+    let mut rig = with_attention("");
+    let mut first = idle_in(&rig, STREAM);
+    let mut second = idle_in(&rig, OTHER);
+    prompt_on(&rig, THIRD, "What does hello.txt say?");
+    let mut third = play(&rig, transcript("read-file"));
+    rig.wait_for::<TurnFinished>(THIRD, |_| true);
+    third.finished().unwrap();
+    rig.change_settings("[extensions.\"mozaic:agent\"]\nlive-sessions = 1\n");
+    assert_eq!(stopped_in(&rig, STREAM), TOO_MANY);
+    assert_eq!(stopped_in(&rig, OTHER), TOO_MANY);
+    first.finished().unwrap();
+    second.finished().unwrap();
+    assert!(first.process().killed());
+    assert!(second.process().killed());
+    let told = signal_titled(
+        &rig,
+        "Stopped Claude in terminal, the session idle longest, to keep to your 1 live sessions. It picks up again when you type.",
+    );
+    assert_eq!(told.severity, Severity::Info);
+    assert!(rig.facts::<SessionStopped>(THIRD).is_empty());
+    assert!(!third.process().killed());
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    assert!(rig.facts::<SessionEnded>(OTHER).is_empty());
+}
+
+#[test]
+#[ignore = "loads the built agent extension, which the real tier builds"]
+fn lowering_stop_idle_after_stops_a_session_already_idle_longer_than_that() {
+    let mut rig = started_with("[extensions.\"mozaic:agent\"]\nstop-idle-after = 600\n");
+    let mut first = idle_in(&rig, STREAM);
+    let session_id = rig.query(STREAM, &CurrentSession {}).unwrap().session_id;
+    std::thread::sleep(Duration::from_millis(1_500));
+    let lowered = Instant::now();
+    rig.change_settings(STOP_IDLE_AFTER_ONE_SECOND);
+    assert_eq!(stopped_in(&rig, STREAM), "idle for 1 s");
+    assert!(lowered.elapsed() < Duration::from_secs(8));
+    first.finished().unwrap();
+    assert!(first.process().killed());
+    assert!(rig.facts::<SessionEnded>(STREAM).is_empty());
+    assert_eq!(prompt(&rig, "And now?"), Prompted::Queued);
+    let mut second = play(&rig, carrying_on(resumed(setup()), "p1"));
+    rig.wait_for::<TurnFinished>(STREAM, |finished| finished.turn == 2);
+    second.finished().unwrap();
+    assert_eq!(
+        second.sent("session/resume")[0]["params"]["sessionId"],
+        session_id
+    );
+}
+
+#[test]
+#[ignore = "loads the built agent and attention extensions, which the real tier builds"]
+fn a_working_session_is_never_stopped_by_a_lowered_cap_or_idle_stop() {
+    let mut rig = with_attention("");
+    let working = working_in(&rig, STREAM);
+    let mut idle = idle_in(&rig, OTHER);
+    rig.change_settings("[extensions.\"mozaic:agent\"]\nlive-sessions = 1\nstop-idle-after = 1\n");
+    stopped_in(&rig, OTHER);
+    idle.finished().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(rig.facts::<SessionStopped>(STREAM).is_empty());
+    assert!(!working.process().killed());
+    finish_turn(&working);
+    rig.wait_for::<TurnFinished>(STREAM, |_| true);
+}

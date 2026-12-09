@@ -51,7 +51,7 @@ use crate::questions::turn_of;
 use crate::restart::{STARTED, cause};
 use crate::session;
 use crate::sessions;
-use crate::stopping::{self, Live, at_cap, gave_way, gives_way, over_cap, refusal, working_over};
+use crate::stopping::{self, Live, gave_way, give_way, over_cap, refusal, room, working_over};
 use crate::turn::{
     Pointed, Run, TERMINAL, again, asked_terminal, attached_key, changed_note, claimed, copied,
     folder_name, holding, looking_at, offered_options, pointed_at, prompted, provider_choices,
@@ -84,7 +84,7 @@ const YOU_ENDED: &str = "you ended it";
 const STILL_STOPPING: &str =
     "this terminal's agent session is still stopping, so try again in a moment";
 const NO_SESSION: &str = "there's no agent session in this terminal";
-const TOO_MANY: &str = "too many live sessions";
+pub const TOO_MANY: &str = "too many live sessions";
 const ATTENTION: &str = mozaic_attention::PACKAGE;
 const OVER_CAP: &str = "live-sessions-over";
 const GAVE_WAY: &str = "live-sessions-stopped";
@@ -155,7 +155,7 @@ pub fn stop_idle_after() -> u32 {
     settings().stop_idle_after
 }
 
-fn live_sessions() -> u32 {
+pub fn live_sessions() -> u32 {
     settings().live_sessions
 }
 
@@ -206,7 +206,13 @@ pub struct Shared {
     pub local_only: bool,
     pub idle: bool,
     pub heard: Option<Instant>,
-    pub press: Option<UnboundedSender<()>>,
+    pub press: Option<UnboundedSender<Nudge>>,
+}
+
+pub enum Nudge {
+    Pressure,
+    Settings,
+    GiveWay(u32),
 }
 
 impl Shared {
@@ -503,9 +509,9 @@ impl Agent {
     fn make_room(&mut self, stream: &str) {
         let cap = live_sessions();
         let others = self.live_besides(stream);
-        if !at_cap(others.len(), cap) {
+        let Some(keep) = room(cap, true).filter(|keep| others.len() > *keep) else {
             return;
-        }
+        };
         let now = Instant::now();
         let live: Vec<Live> = others
             .iter()
@@ -515,15 +521,20 @@ impl Agent {
                 quiet_ms: self.streams[strm].shared.borrow().quiet_ms(now),
             })
             .collect();
-        let stopped = gives_way(&live)
+        let picked: Vec<String> = give_way(&live, keep)
+            .into_iter()
             .map(ToOwned::to_owned)
-            .filter(|strm| self.stop(strm, TOO_MANY).is_ok());
-        match stopped {
-            Some(strm) => {
-                let told = gave_way(&self.name(&strm, UNNAMED), &terminal_name(&strm), cap);
-                raise(GAVE_WAY, Severity::Info, told, Some(strm));
+            .collect();
+        let mut still = others.len();
+        for strm in picked {
+            if self.stop(&strm, TOO_MANY).is_ok() {
+                still -= 1;
+                let name = self.name(&strm, UNNAMED);
+                tell_gave_way(&strm, &name, cap);
             }
-            None => self.over(others.len() + 1, cap),
+        }
+        if still > keep {
+            self.over(still + 1, cap);
         }
     }
 
@@ -2019,6 +2030,11 @@ fn cut_off(stream: &str) -> bool {
             .ok()
             .flatten()
             .is_some()
+}
+
+pub fn tell_gave_way(stream: &str, name: &str, cap: u32) {
+    let told = gave_way(name, &terminal_name(stream), cap);
+    raise(GAVE_WAY, Severity::Info, told, Some(stream.to_owned()));
 }
 
 fn raise(key: &str, severity: Severity, title: String, panel: Option<String>) {

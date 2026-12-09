@@ -63,6 +63,10 @@ pub fn idle_stop_ms(seconds: u32) -> Option<u32> {
     (seconds > 0).then(|| seconds.saturating_mul(1000))
 }
 
+pub fn idle_stop_in(seconds: u32, quiet_ms: u64) -> Option<u32> {
+    idle_stop_ms(seconds).map(|ms| ms.saturating_sub(u32::try_from(quiet_ms).unwrap_or(u32::MAX)))
+}
+
 pub fn idle_reason(seconds: u32) -> String {
     if seconds < 60 {
         return format!("idle for {seconds} s");
@@ -82,19 +86,21 @@ pub struct Live {
     pub quiet_ms: u64,
 }
 
-pub fn at_cap(others: usize, cap: u32) -> bool {
-    cap > 0 && others >= usize::try_from(cap).unwrap_or(usize::MAX)
+pub fn room(cap: u32, starting: bool) -> Option<usize> {
+    (cap > 0).then(|| usize::try_from(cap).unwrap_or(usize::MAX) - usize::from(starting))
 }
 
 pub fn over_cap(live: usize, cap: u32) -> bool {
     cap > 0 && live > usize::try_from(cap).unwrap_or(usize::MAX)
 }
 
-pub fn gives_way(live: &[Live]) -> Option<&str> {
-    live.iter()
-        .filter(|each| each.idle)
-        .max_by_key(|each| each.quiet_ms)
+pub fn give_way(live: &[Live], keep: usize) -> Vec<&str> {
+    let mut idle: Vec<&Live> = live.iter().filter(|each| each.idle).collect();
+    idle.sort_by_key(|each| std::cmp::Reverse(each.quiet_ms));
+    idle.iter()
+        .take(live.len().saturating_sub(keep))
         .map(|each| each.strm.as_str())
+        .collect()
 }
 
 pub fn under_pressure(live: &[Live]) -> Vec<&str> {
@@ -236,21 +242,48 @@ mod tests {
             live("terminal:c", true, 60_000),
             live("terminal:d", true, 1_000),
         ];
-        assert_eq!(gives_way(&sessions), Some("terminal:c"));
+        assert_eq!(give_way(&sessions, 3), ["terminal:c"]);
         let working = [
             live("terminal:a", false, 900_000),
             live("terminal:b", false, 5),
         ];
-        assert_eq!(gives_way(&working), None);
-        assert_eq!(gives_way(&[]), None);
+        assert!(give_way(&working, 0).is_empty());
+        assert!(give_way(&[], 0).is_empty());
+    }
+
+    #[test]
+    fn over_the_cap_as_many_idle_sessions_give_way_as_it_takes_idle_longest_first() {
+        let sessions = [
+            live("terminal:a", true, 5_000),
+            live("terminal:b", false, 900_000),
+            live("terminal:c", true, 60_000),
+            live("terminal:d", true, 1_000),
+            live("terminal:e", true, 30_000),
+        ];
+        assert_eq!(room(4, false), Some(4));
+        assert_eq!(give_way(&sessions, 4), ["terminal:c"]);
+        assert_eq!(room(4, true), Some(3));
+        assert_eq!(give_way(&sessions, 3), ["terminal:c", "terminal:e"]);
+        let every_idle = ["terminal:c", "terminal:e", "terminal:a", "terminal:d"];
+        assert_eq!(give_way(&sessions, 1), every_idle);
+        assert_eq!(room(1, true), Some(0));
+        assert_eq!(give_way(&sessions, 0), every_idle);
+        assert!(give_way(&sessions, 5).is_empty());
+        assert_eq!(room(0, false), None);
+        assert_eq!(room(0, true), None);
+    }
+
+    #[test]
+    fn an_idle_stop_counts_from_when_the_session_went_quiet() {
+        assert_eq!(idle_stop_in(0, 10), None);
+        assert_eq!(idle_stop_in(60, 0), Some(60_000));
+        assert_eq!(idle_stop_in(60, 45_000), Some(15_000));
+        assert_eq!(idle_stop_in(60, 360_000), Some(0));
+        assert_eq!(idle_stop_in(60, u64::MAX), Some(0));
     }
 
     #[test]
     fn the_cap_counts_the_sessions_already_running_and_zero_never_caps() {
-        assert!(!at_cap(3, 4));
-        assert!(at_cap(4, 4));
-        assert!(at_cap(5, 4));
-        assert!(!at_cap(100, 0));
         assert!(!over_cap(4, 4));
         assert!(over_cap(5, 4));
         assert!(!over_cap(5, 0));
