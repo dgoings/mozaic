@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["extensions/ds9/link/carrier.mjs:958","extensions/ds9/src/provider.rs:41","extensions/ds9/mozaic.toml:67"],"kind":"codebase","title":"The sandbox asking policy lives in the ds9 carrier script, not in Rust"}}
