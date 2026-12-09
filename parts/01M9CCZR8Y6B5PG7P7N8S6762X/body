@@ -1,0 +1,1 @@
+3 workspaces, 8 terminals, 5 fake-API Claude sessions: 39 processes, 2,045 MB, 4.7% CPU at rest; flat over 5 min (count 39->39, RSS 2,045->2,026 MB, 0 zombies, 0 new facts). The cap held 5 live, not 4, and a 60 s idle stop stopped nothing in 150 s.
