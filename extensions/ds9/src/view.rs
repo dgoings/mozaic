@@ -60,11 +60,7 @@ fn sent(label: &str, request: &str, payload: serde_json::Value) -> Action {
 
 fn move_button(label: &str, name: &str, to: Side, now: bool, backup: bool) -> Action {
     Action {
-        confirm: match (to, backup) {
-            (Side::Cloud, _) if !now => Some(cost_question(name)),
-            (Side::Laptop, false) => Some(no_backup_question(name)),
-            _ => None,
-        },
+        confirm: (to == Side::Laptop && !backup).then(|| no_backup_question(name)),
         ..sent(
             label,
             "move-from-row",
@@ -361,7 +357,7 @@ fn move_rows(moved: &MoveState) -> Vec<ListEntry> {
         MoveStage::Asked => vec![noted(
             Tone::Warn,
             format!("Asked to move to {to}"),
-            Some("A cloud sandbox costs money while it runs, until its time limit.".to_owned()),
+            Some(cost_question(name)),
             vec![
                 Action {
                     payload: json!({

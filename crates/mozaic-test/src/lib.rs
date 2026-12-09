@@ -172,19 +172,21 @@ impl Rig {
         (reply, during)
     }
 
-    pub fn request_then<R: Request, S: Request>(
+    pub fn request_then<R: Request, S: Request, T>(
         &self,
         stream: &str,
         request: &R,
         then: impl FnOnce() -> (String, S),
-    ) -> (R::Reply, S::Reply) {
-        let (reply, then) = self.runtime.block_on(async {
+        after: impl FnOnce() -> T,
+    ) -> (R::Reply, S::Reply, T) {
+        let (reply, (then, after)) = self.runtime.block_on(async {
             tokio::join!(self.core.request(asked::<R>(stream, request)), async {
                 let (stream, second) = then();
-                self.core.request(asked::<S>(&stream, &second)).await
+                let then = self.core.request(asked::<S>(&stream, &second)).await;
+                (then, after())
             })
         });
-        (answered::<R>(reply), answered::<S>(then))
+        (answered::<R>(reply), answered::<S>(then), after)
     }
 
     pub fn log<F: Fact>(&self, stream: &str, fact: &F) {

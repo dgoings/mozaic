@@ -27,6 +27,7 @@ not-tools = [
   "cancel-move",
   "use-copy",
   "moves",
+  "chosen-copy",
 ]
 
 [[tool]]

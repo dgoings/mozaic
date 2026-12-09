@@ -358,7 +358,7 @@ interface requests {
   remove-sandbox: func(name: string) -> result<_, string>;
   /// Moves sandbox `name` to `to`, the cloud or this Mac, and Claude's sessions in it carry on there. A move to the cloud costs money while the sandbox runs, so it waits for you to confirm it on the sandbox's row and in Needs you. When Claude is working in it and `now` is false, it moves once Claude finishes. Answers once the move has started or is planned; hear how it ends as `move-finished` or `move-failed`. Mozaic never removes a copy.
   move-sandbox: func(name: string, to: side, now: bool) -> result<_, string>;
-  /// What a sandbox row's move buttons send: moves `name` to `to`, now or once Claude finishes, backed up first unless `backup` is false, which only a move to this Mac takes; `asked` is the move-sandbox request it confirms, when it confirms one.
+  /// What a sandbox row's move buttons send: moves `name` to `to`, now or once Claude finishes, backed up first unless `backup` is false, which only a move to this Mac takes; `asked` is the move-sandbox request it confirms, when it confirms one. A move to the cloud that confirms nothing and wasn't already planned first asks you on its row and in Needs you, and starts only when you answer it.
   move-from-row: func(name: string, to: side, now: bool, backup: bool, asked: option<string>) -> result<_, string>;
   /// Cancels a move of sandbox `name` that waits for you to confirm it or for Claude to finish.
   cancel-move: func(name: string) -> result<_, string>;
@@ -376,7 +376,7 @@ interface folds {
 }
 
 interface queries {
-  use types.{sandbox, terminal-use, listed-state, job, making, make-failure, work-state, move-state};
+  use types.{sandbox, side, terminal-use, listed-state, job, making, make-failure, work-state, move-state};
   use mozaic:ui/section@0.1.0.{block, here};
 
   /// Your sandboxes as `ds9 ls` last listed them.
@@ -403,6 +403,8 @@ interface queries {
   work-of: func(name: string) -> work-state;
   /// Each sandbox's latest move, for ds9's reactor.
   moves: func() -> list<move-state>;
+  /// The copy of sandbox `name` you picked with Use this copy, while both its copies are still listed.
+  chosen-copy: func(name: string) -> option<side>;
 }
 
 interface settings {

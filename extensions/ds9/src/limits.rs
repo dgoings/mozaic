@@ -6,9 +6,9 @@ use futures::pin_mut;
 use mozaic_attention::{Action, Clear, Raise, Severity};
 use serde_json::json;
 
-use crate::boxes::pick;
 use crate::moves::{self, limit_key, limit_title};
 use crate::mozaic_ds9::{PACKAGE, Sandbox, Side};
+use crate::reactor::pick;
 use crate::reactor::{Shared, list, now_ms, refresh_state};
 
 const ATTENTION: &str = mozaic_attention::PACKAGE;
