@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"title":"Commit hooks pass GIT_DIR into tests, so a test's git can hit the real repository"}}
