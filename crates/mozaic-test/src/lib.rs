@@ -41,6 +41,7 @@ pub struct Rig {
     notified: Notified,
     shown: Shown,
     settings: String,
+    settings_file: PathBuf,
     _dir: TempDir,
 }
 
@@ -99,6 +100,7 @@ impl Rig {
         let mut paths = Paths::under(dir.path(), &repo());
         paths.builtins = builtins;
         paths.compiled = built_root().join("compiled");
+        std::fs::create_dir_all(&paths.config)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?;
@@ -138,8 +140,20 @@ impl Rig {
             notified,
             shown,
             settings: text.to_owned(),
+            settings_file: paths.settings(),
             _dir: dir,
         })
+    }
+
+    pub fn change_settings(&mut self, text: &str) {
+        std::fs::write(&self.settings_file, text)
+            .unwrap_or_else(|error| panic!("writing the settings: {error}"));
+        let settings = Settings::parse(text, &self.settings_file)
+            .unwrap_or_else(|error| panic!("reading the settings: {error:#}"));
+        self.runtime
+            .block_on(self.core.apply(&settings))
+            .unwrap_or_else(|error| panic!("applying the settings: {error:#}"));
+        text.clone_into(&mut self.settings);
     }
 
     pub fn dir(&self) -> &Path {

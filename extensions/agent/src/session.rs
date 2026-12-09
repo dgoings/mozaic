@@ -48,12 +48,13 @@ use crate::account::{Account, now};
 use crate::limits::{RATE_LIMIT, readings, refusal};
 use crate::memory::{pid_file, pids_folder, wrapped};
 use crate::reactor::{
-    Command, PROVIDERS, Phase, Shared, announce_after, carry_on, carry_on_after, inside_containers,
-    mozaic_tools, panel_name, quiet_reads, stop_idle_after, when_shell_moves, workspace_name,
+    Command, Nudge, PROVIDERS, Phase, Shared, TOO_MANY, announce_after, carry_on, carry_on_after,
+    inside_containers, mozaic_tools, panel_name, quiet_reads, stop_idle_after, tell_gave_way,
+    when_shell_moves, workspace_name,
 };
 use crate::restart::cut_off_reason;
 use crate::sessions::short_reason;
-use crate::stopping::{Activity, PRESSED_AFTER_MS, idle_reason, idle_stop_ms, stops_when_idle};
+use crate::stopping::{Activity, PRESSED_AFTER_MS, idle_reason, idle_stop_in, stops_when_idle};
 use crate::turn::{
     Change, Ended, Field, Murmur, Output, Pending, Run, accepted, allowing, approval,
     asked_questions, changes, closes, config_options, context_note, explain, finished, given,
@@ -292,7 +293,7 @@ async fn run(
     provider: Provider,
     shared: Rc<RefCell<Shared>>,
     mut commands: UnboundedReceiver<Command>,
-    pressed: UnboundedReceiver<()>,
+    pressed: UnboundedReceiver<Nudge>,
     before: Option<oneshot::Receiver<()>>,
     account: Account,
 ) {
@@ -356,6 +357,7 @@ async fn run(
         flush_at: None,
         idle_at: None,
         stop_at: None,
+        quiet_since: Instant::now(),
         pressed,
         loading: false,
         watched: false,
@@ -879,7 +881,7 @@ enum Next {
     Progress,
     Idle,
     StopIdle,
-    Pressed(Option<()>),
+    Pressed(Option<Nudge>),
     CarryOn,
     Exited,
 }
@@ -911,7 +913,8 @@ struct Session {
     flush_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     idle_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     stop_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
-    pressed: UnboundedReceiver<()>,
+    quiet_since: Instant,
+    pressed: UnboundedReceiver<Nudge>,
     loading: bool,
     watched: bool,
     closes: bool,
@@ -1149,9 +1152,13 @@ impl Session {
         if !self.stoppable() {
             self.stop_at = None;
         } else if self.stop_at.is_none() {
-            self.stop_at = idle_stop_ms(stop_idle_after())
+            self.stop_at = idle_stop_in(stop_idle_after(), self.quiet_ms())
                 .map(|ms| Box::pin(mozaic_reactor::sleep(ms)) as Pin<Box<dyn Future<Output = ()>>>);
         }
+    }
+
+    fn quiet_ms(&self) -> u64 {
+        u64::try_from(self.quiet_since.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     async fn close(&self, session: &ActiveSession<'_, Agent>) {
@@ -1169,7 +1176,7 @@ impl Session {
 
     async fn stop_idle(&mut self, session: &ActiveSession<'_, Agent>) -> bool {
         let seconds = stop_idle_after();
-        if idle_stop_ms(seconds).is_none() || !self.stoppable() {
+        if idle_stop_in(seconds, self.quiet_ms()) != Some(0) || !self.stoppable() {
             return false;
         }
         self.shared.borrow_mut().stopping = Some(idle_reason(seconds));
@@ -1183,6 +1190,16 @@ impl Session {
             return false;
         }
         self.shared.borrow_mut().stopping = Some(MEMORY_LOW.to_owned());
+        self.close(session).await;
+        true
+    }
+
+    async fn give_way(&mut self, session: &ActiveSession<'_, Agent>, cap: u32) -> bool {
+        if !self.stoppable() {
+            return false;
+        }
+        self.shared.borrow_mut().stopping = Some(TOO_MANY.to_owned());
+        tell_gave_way(&self.stream, &self.provider.name, cap);
         self.close(session).await;
         true
     }
@@ -1298,6 +1315,7 @@ impl Session {
             };
             if !matches!(next, Next::StopIdle | Next::Pressed(_)) {
                 self.stop_at = None;
+                self.quiet_since = Instant::now();
             }
             if heard(&next) {
                 self.shared.borrow_mut().heard = Some(Instant::now());
@@ -1309,8 +1327,14 @@ impl Session {
                         return Ok(());
                     }
                 }
-                Next::Pressed(Some(())) => {
+                Next::Pressed(Some(Nudge::Pressure)) => {
                     if self.stop_pressed(session).await {
+                        return Ok(());
+                    }
+                }
+                Next::Pressed(Some(Nudge::Settings)) => self.stop_at = None,
+                Next::Pressed(Some(Nudge::GiveWay(cap))) => {
+                    if self.give_way(session, cap).await {
                         return Ok(());
                     }
                 }
