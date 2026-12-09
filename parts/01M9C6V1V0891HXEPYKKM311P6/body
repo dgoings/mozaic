@@ -1,0 +1,1 @@
+A set of unsent prompt ids is kept alongside prompts; failPrompts skips them when the holder is lost, and it is cleared after a same-holder replay or after the flush.
