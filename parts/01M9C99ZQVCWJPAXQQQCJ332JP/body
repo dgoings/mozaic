@@ -1,0 +1,1 @@
+2 failed: a wrong assertion on unchosen order, and the section test still expected the row's cost dialog; both fixed
