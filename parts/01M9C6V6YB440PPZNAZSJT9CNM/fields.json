@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"npx vitest run packages/ds9-carrier/test/move.test.ts","load":"5.77 6.04 5.49","result":"passed","seconds":8.9,"title":"move.test.ts","where":"laptop"}}
