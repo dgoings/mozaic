@@ -1,0 +1,1 @@
+A8's cap picked one session to give way whenever the others were at or over the cap, so once over the cap (sessions started before it was set, or working ones that later went idle) each new session stopped one and the count stayed over. The new replay test failed on main with only one of two idle sessions stopped. Not a mistake in Z1's check.
