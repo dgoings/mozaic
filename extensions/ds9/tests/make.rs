@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 use mozaic_agent::{Provider, ProviderReady, StreamProvider, TurnFinished};
 use mozaic_ds9::{
     JobEnded, JobStarted, MakeFromForm, MakeFromFormReply, MakeSandbox, MakeSandboxReply, Network,
-    NewSandboxForm, NewSandboxOpened, RunInSandbox, RunInSandboxReply, SandboxMade, SandboxSpec,
-    SandboxWork, SandboxesListed, Side, StartNewSandbox, StartNewSandboxReply,
+    NewSandboxForm, NewSandboxOpened, NewSandboxRefused, RunInSandbox, RunInSandboxReply,
+    SandboxMade, SandboxSpec, SandboxWork, SandboxesListed, Side, StartNewSandbox,
+    StartNewSandboxReply,
 };
 use mozaic_test::{Rig, Spawned, Transcript};
+use mozaic_ui::{Here, NearbyPanel};
 use mozaic_workspace::{CreateWorkspace, CreateWorkspaceReply};
 
 const AGENT: &str = mozaic_agent::PACKAGE;
@@ -419,4 +421,137 @@ fn run_in_sandbox_answers_a_terminal_whose_claude_runs_in_the_sandbox_with_the_p
     player.finished().unwrap();
     let prompted = player.sent("session/prompt");
     assert!(prompted[0].to_string().contains("What does hello.txt say?"));
+}
+
+fn terminal(panel: &str, folder: Option<&Path>, front: bool) -> NearbyPanel {
+    NearbyPanel {
+        panel: panel.into(),
+        kind: mozaic_terminal::PACKAGE.into(),
+        title: panel.into(),
+        folder: folder.map(|folder| folder.display().to_string()),
+        front,
+    }
+}
+
+fn opening_from(panels: Vec<NearbyPanel>, home: &Path) -> StartNewSandbox {
+    StartNewSandbox {
+        folder: None,
+        here: Some(Here {
+            workspace: Some("w".into()),
+            panels,
+            chosen: None,
+            home: home.display().to_string(),
+            folders: None,
+        }),
+        name: None,
+        side: None,
+        network: None,
+        asked: None,
+    }
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn the_form_names_the_folder_of_the_terminal_in_front_not_the_first_terminal() {
+    let rig = started();
+    let first = project(&rig);
+    let second = rig.dir().join("notes-app");
+    std::fs::create_dir_all(&second).unwrap();
+    let opening = opening_from(
+        vec![
+            terminal("panel:a", Some(&first), false),
+            terminal("panel:b", Some(&second), true),
+        ],
+        &rig.dir().join("nobody"),
+    );
+    let (reply, ()) = rig.request_during(FORM, &opening, || git(&rig, &second, false));
+    assert_eq!(reply, StartNewSandboxReply::Ok { value: () });
+    let opened = rig.wait_for::<NewSandboxOpened>(FORM, |_| true);
+    assert_eq!(opened.folder, second.display().to_string());
+    let form = serde_json::to_string(&rig.query(FORM, &NewSandboxForm {})).unwrap();
+    assert!(form.contains(&format!("Uploads everything in {}", second.display())));
+    assert!(!form.contains(&first.display().to_string()));
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn with_no_terminal_singled_out_the_form_offers_nothing_to_upload() {
+    let rig = started();
+    let first = project(&rig);
+    let second = rig.dir().join("notes-app");
+    std::fs::create_dir_all(&second).unwrap();
+    for panels in [
+        vec![
+            terminal("panel:a", Some(&first), false),
+            terminal("panel:b", Some(&second), false),
+        ],
+        vec![
+            terminal("panel:a", Some(&first), true),
+            terminal("panel:b", Some(&second), true),
+        ],
+        vec![
+            terminal("panel:a", Some(&first), false),
+            terminal("panel:b", None, true),
+        ],
+    ] {
+        let opening = opening_from(panels, &rig.dir().join("nobody"));
+        let StartNewSandboxReply::Err { value } = rig.request(FORM, &opening) else {
+            panic!("the form opened with no single terminal in front");
+        };
+        assert!(value.contains("terminal"), "{value}");
+    }
+    assert!(rig.facts::<NewSandboxOpened>(FORM).is_empty());
+    let refused = rig.facts::<NewSandboxRefused>(FORM);
+    assert_eq!(refused.len(), 3);
+    assert!(refused.iter().all(|refused| refused.folder.is_empty()));
+    let form = serde_json::to_string(&rig.query(FORM, &NewSandboxForm {})).unwrap();
+    assert!(!form.contains("Uploads everything"));
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn the_form_refuses_the_home_folder_and_the_root_folder() {
+    let rig = started();
+    let home = rig.dir().join("home");
+    std::fs::create_dir_all(home.join("api")).unwrap();
+    let dotted = PathBuf::from(format!("{}/../home/./", home.display()));
+    for folder in [home.clone(), dotted, PathBuf::from("/")] {
+        let opening = opening_from(vec![terminal("panel:a", Some(&folder), true)], &home);
+        let StartNewSandboxReply::Err { value } = rig.request(FORM, &opening) else {
+            panic!("the form opened for {}", folder.display());
+        };
+        assert!(value.contains("project's folder"), "{value}");
+        assert!(rig.facts::<NewSandboxOpened>(FORM).is_empty());
+        let form = serde_json::to_string(&rig.query(FORM, &NewSandboxForm {})).unwrap();
+        assert!(form.contains("Can't make a sandbox from"), "{form}");
+        assert!(!form.contains("Uploads everything"), "{form}");
+    }
+}
+
+#[test]
+#[ignore = "loads the built ds9 extension, which the real tier builds"]
+fn make_sandbox_and_run_in_sandbox_refuse_the_root_folder_before_anything_runs() {
+    let rig = started();
+    let spec = SandboxSpec {
+        folder: "/".into(),
+        name: None,
+        side: None,
+        network: None,
+    };
+    let MakeSandboxReply::Err { value } = rig.request(DS9, &MakeSandbox { spec: spec.clone() })
+    else {
+        panic!("make-sandbox took the root folder");
+    };
+    assert!(value.contains("project's folder"), "{value}");
+    let work = SandboxWork {
+        prompt: "hello".into(),
+        sandbox: None,
+        spec: Some(spec),
+        workspace: None,
+    };
+    let RunInSandboxReply::Err { value } = rig.request(DS9, &RunInSandbox { work }) else {
+        panic!("run-in-sandbox took the root folder");
+    };
+    assert!(value.contains("project's folder"), "{value}");
+    assert!(rig.facts::<JobStarted>(DS9).is_empty());
 }

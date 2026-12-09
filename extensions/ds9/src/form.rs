@@ -176,7 +176,11 @@ pub fn blocks(form: &Form) -> Vec<Block> {
     if let Some(refused) = &form.refused {
         return vec![row(
             Tone::Bad,
-            format!("Can't make a sandbox from {}", refused.folder),
+            if refused.folder.is_empty() {
+                "No folder to make a sandbox from".to_owned()
+            } else {
+                format!("Can't make a sandbox from {}", refused.folder)
+            },
             Some(refused.reason.clone()),
         )];
     }
