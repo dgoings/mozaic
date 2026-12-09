@@ -1,0 +1,1 @@
+Only workflows' prompt step runs the full flow (find or open terminal, choose-provider, agent-wanted, prompt, wait for turn-finished, read said). Todo's Rank asks agent-wanted and prompt, then relies on the agent calling todo's rank and digest tools. The guide describes both.
