@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p ds9-extension -- --include-ignored","load":"4.36","result":"passed","seconds":20.6,"title":"ds9-extension full including ignored","where":"laptop"}}
