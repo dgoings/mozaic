@@ -1,0 +1,1 @@
+A since-text recorded in a fact goes stale across midnight and must be zone-read in the reactor. A window-kept time (as progress's since is) would remove zone.rs and clock.rs.
