@@ -20,11 +20,13 @@ import {
   CALL_LIMIT,
   canResume,
   cutTurn,
+  movedTurn,
   RESTING,
   RESTING_POLL,
   remember,
   Session,
   START_GRACE,
+  timeLimit,
   waitsFrom,
 } from "./rehome.ts"
 import { RING_BYTES, RING_FRAMES, Ring } from "./ring.ts"
@@ -167,13 +169,18 @@ let callCount = 0
 let failures = 0
 let holderStarted: number | null = null
 let sideNext: Side | null = null
-let resting = false
+let resting: string | null = null
+let holderSide: Side | null = null
+const unsent = new Set<string>()
 let closing: (() => void) | null = null
 let lostAt: number | null = null
 let parked: string | null = null
 const waiting = new Set<string>()
 
 const lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`
+const atLimit = (): boolean => savedState(state, box) === "stopped" && savedSide(state, box) === "cloud"
+const cutFor = (side: Side | null): string =>
+  holderSide && side && side !== holderSide ? movedTurn(box, side) : cutTurn(box)
 const tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`
 
 function toMozaic(line: string): void {
@@ -248,6 +255,11 @@ function fromMozaic(line: string): void {
     return
   }
   if (m) session.fromMozaic(m)
+  if (m && isRequest(m) && m.method === "session/prompt" && !linked && !handshaking && atLimit()) {
+    log.write("refused a prompt: the box stopped at its time limit")
+    toMozaic(errorReply(m.id, timeLimit(box)))
+    return
+  }
   if (parked && m && isRequest(m) && m.method === "session/prompt") unpark()
   if (m && isRequest(m) && m.method === "session/prompt") {
     if (handshaking ? heldFull() : !linked && ring.full()) {
@@ -256,6 +268,7 @@ function fromMozaic(line: string): void {
       return
     }
     prompts.add(idKey(m.id))
+    if (!linked || handshaking) unsent.add(idKey(m.id))
   }
   if (m && isRequest(m)) remember(waiting, idKey(m.id), MAX_WAITING)
   if (!handshaking) {
@@ -301,6 +314,7 @@ function fromHolderAcp(line: string): void {
       return
     }
     prompts.delete(id)
+    unsent.delete(id)
   }
   if (loading && m?.method === "session/update") {
     dropped += 1
@@ -312,23 +326,27 @@ function fromHolderAcp(line: string): void {
   toMozaic(text)
 }
 
-function failPrompts(why = lost, after = "a gap"): void {
+function failPrompts(why = lost, after = "a gap", keepUnsent = false): void {
+  let count = 0
   for (const id of prompts) {
+    if (keepUnsent && unsent.has(id)) continue
     toMozaic(errorReply(JSON.parse(id), why))
     answeredHere.add(id)
     waiting.delete(id)
+    prompts.delete(id)
+    unsent.delete(id)
+    count += 1
   }
-  if (prompts.size > 0) log.write(`answered ${prompts.size} prompt(s) with an error after ${after}`)
-  prompts.clear()
+  if (count > 0) log.write(`answered ${count} prompt(s) with an error after ${after}`)
 }
 
-function noteHolderLost(): void {
+function noteHolderLost(why: string): void {
   if (holderId === null || lostHolder) return
   lostHolder = true
   lostAt = ring.next
   reach.stop()
   log.write(`the holder in ${box} is gone`)
-  failPrompts(cutTurn(box), "losing the holder")
+  failPrompts(why, "losing the holder", true)
 }
 
 function call(method: string, params: Record<string, unknown>): Promise<Message> {
@@ -380,7 +398,7 @@ function rehomed(token: string): void {
   log.write(`a new holder in ${box}; resuming the conversation`)
   received = 0
   acked = 0
-  if (!lostHolder) failPrompts(cutTurn(box), "losing the holder")
+  if (!lostHolder) failPrompts(cutFor(sideNow), "losing the holder", true)
   lostHolder = false
   session.retire()
   reach.stop()
@@ -407,6 +425,7 @@ async function handshake(token: string): Promise<void> {
     heldBytes = 0
     log.write(`resumed the conversation; sending ${lines.length} waiting message(s)`)
     for (const text of lines) send(text)
+    unsent.clear()
   } catch (error) {
     if (holderId !== token || ending) return
     loading = false
@@ -499,8 +518,11 @@ function fromHolder(frame: Frame): void {
     sideNext = null
     if (fresh) {
       rehomed(frame.holder)
+      holderSide = sideNow
       return
     }
+    holderSide = sideNow
+    unsent.clear()
     ring.ack(frame.got)
     const replay = ring.from(frame.got)
     if (replay.gap) log.write(`the holder never got frames ${frame.got} to ${replay.first - 1}`)
@@ -621,7 +643,12 @@ function failed(reason: string): void {
 }
 
 async function needHolder(side: Side, stopped: boolean): Promise<void> {
-  noteHolderLost()
+  const limited = stopped && side === "cloud"
+  noteHolderLost(limited ? timeLimit(box) : cutFor(side))
+  if (limited) {
+    holderStarted = null
+    return failed(`${box} stopped at its time limit`)
+  }
   if (holderStarted !== null) {
     if (!stopped && Date.now() - holderStarted < START_GRACE) return again()
     holderStarted = null
@@ -649,14 +676,19 @@ async function needHolder(side: Side, stopped: boolean): Promise<void> {
 
 async function connect(): Promise<void> {
   if (ending || closing || child || parked) return
-  if (RESTING.has(savedState(state, box) ?? "")) {
-    if (!resting) log.write(`${box} is moving or unclear; waiting`)
-    resting = true
+  const said = savedState(state, box) ?? ""
+  const limited = atLimit()
+  if (RESTING.has(said) || limited) {
+    if (resting !== said)
+      log.write(limited ? `${box} stopped at its time limit; waiting` : `${box} is moving or unclear; waiting`)
+    resting = said
+    sideNext = null
+    if (limited) failPrompts(timeLimit(box), "the time limit")
     clearTimeout(retry)
     retry = setTimeout(() => void connect(), RESTING_POLL)
     return
   }
-  resting = false
+  resting = null
   const side = await sideOf()
   if (ending) return
   if (!side) return failed(`can't tell where ${box} is`)

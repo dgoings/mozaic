@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process"
-import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { boxes, exists, homeOf, root, sideDir, sideOf, start, stop, stopped } from "./box.mjs"
+import { boxDir, boxes, exists, homeOf, kill, pids, root, sideDir, sideOf, start, stop, stopped } from "./box.mjs"
 
 const args = process.argv.slice(2)
 const split = args.indexOf("--")
@@ -41,6 +41,50 @@ if (command === "create") {
   say({ name, where: side, agent: flag("--agent"), network, warnings: [] })
   process.exit(0)
 }
+const place = (side) => (side === "cloud" ? "the cloud" : "the laptop")
+const LEFT_OUT = new Set(["pids", "detached", "stopped"])
+
+function moveOrder(box) {
+  const file = path.join(boxDir(box), "move")
+  try {
+    const order = readFileSync(file, "utf8").trim()
+    rmSync(file, { force: true })
+    return order
+  } catch {
+    return ""
+  }
+}
+
+function move(box) {
+  const to = flag("--to")
+  if (to !== "cloud" && to !== "local") refuse("move needs --to cloud or --to local")
+  const from = to === "cloud" ? "local" : "cloud"
+  if (!box || !exists(box, from)) refuse(`No sandbox ${box} on the ${from} side.`)
+  if (exists(box, to)) refuse(`${box} also exists in ${place(to)}. Remove the one you don't want first. Nothing was moved.`)
+  const order = moveOrder(box)
+  if (order === "refuse") refuse(`${box} can't move to ${place(to)}: the cloud isn't set up. Nothing was moved.`)
+  const interrupted = pids(box, from).map((pid) => ({ run: `fake-${pid}`, kind: "agent" }))
+  for (const pid of pids(box, from)) kill(pid)
+  rmSync(path.join(sideDir(box, from), "pids"), { force: true })
+  rmSync(path.join(homeOf(box, from), ".mozaic", "ds9", "sessions"), { recursive: true, force: true })
+  cpSync(sideDir(box, from), sideDir(box, to), {
+    recursive: true,
+    filter: (source) =>
+      !lstatSync(source).isSocket() && !(path.dirname(source) === sideDir(box, from) && LEFT_OUT.has(path.basename(source))),
+  })
+  if (order === "unclear") refuse("The move may have happened. Check: ds9 ls")
+  if (order === "fail-after") {
+    writeFileSync(path.join(sideDir(box, to), "stopped"), "")
+    refuse(
+      `ds9 move: ${box} is now in ${place(to)}, but putting its network rules back failed: the fake was told to fail. The new copy was stopped, and the copy on ${place(from)} was not removed.\nLeft behind: ${from} sandbox ${box}, ${to} sandbox ${box}`,
+    )
+  }
+  rmSync(sideDir(box, from), { recursive: true, force: true })
+  say({ name: box, from, to, backedUp: [], skipped: [], interrupted, warnings: [] })
+  process.exit(0)
+}
+
+if (command === "move") move(box)
 if (command === "rm") appendFileSync(path.join(root(), "rm.log"), `${own.join(" ")}\n`)
 if (!box || !exists(box, side)) refuse(`No sandbox ${box} on the ${side} side.`)
 
