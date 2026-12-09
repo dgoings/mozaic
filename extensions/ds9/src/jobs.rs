@@ -267,31 +267,47 @@ pub async fn run_job(shared: Rc<Shared>, launch: Launch<'_>) -> Ended {
     }
     match launched(&id, &launch).await {
         Ok(()) => wait(shared, id, launch.ok_said, launch.within_minutes).await,
-        Err(said) => {
+        Err(unlaunched) => {
             shared.jobs_pending.set(shared.jobs_pending.get() + 1);
-            let ended = Ended::not_run(said);
+            let ended = unlaunched.ended();
             record_end(&shared, &id, &ended);
             ended
         }
     }
 }
 
-async fn launched(id: &str, launch: &Launch<'_>) -> Result<(), String> {
-    let cache = folder("MOZAIC_EXTENSION_CACHE")?;
-    link::ensure(&cache, 0)?;
+enum Unlaunched {
+    Before(String),
+    Maybe(String),
+}
+
+impl Unlaunched {
+    fn ended(self) -> Ended {
+        match self {
+            Self::Before(said) => Ended::not_run(said),
+            Self::Maybe(said) => Ended::failed(said),
+        }
+    }
+}
+
+async fn launched(id: &str, launch: &Launch<'_>) -> Result<(), Unlaunched> {
+    let cache = folder("MOZAIC_EXTENSION_CACHE").map_err(Unlaunched::Before)?;
+    link::ensure(&cache, 0).map_err(Unlaunched::Before)?;
     let carrier = link::carrier(&cache);
-    let file = job_file(id)?;
+    let file = job_file(id).map_err(Unlaunched::Before)?;
     let within = (launch.within_minutes * 60).to_string();
     let mut args: Vec<&str> = vec![&carrier, "job", &file, "--within", &within, "--"];
     args.extend(launch.argv.iter().map(String::as_str));
-    let ran = run(launch.node, &args, LAUNCH_WITHIN_MS, MOST_LAUNCH_SAID).await?;
+    let ran = run(launch.node, &args, LAUNCH_WITHIN_MS, MOST_LAUNCH_SAID)
+        .await
+        .map_err(|said| Unlaunched::Maybe(short(&format!("it may have started: {said}"))))?;
     if ran.code == Some(0) {
         Ok(())
     } else {
-        Err(short(&format!(
-            "couldn't start it: {}",
+        Err(Unlaunched::Maybe(short(&format!(
+            "it may have started: {}",
             last_line(&ran.said).unwrap_or("node exited")
-        )))
+        ))))
     }
 }
 
@@ -317,6 +333,30 @@ mod tests {
             stdout: Some(stdout.to_owned()),
             stderr_tail: Some(stderr.to_owned()),
         }
+    }
+
+    #[test]
+    fn only_a_launch_that_failed_before_node_ran_counts_as_never_run() {
+        let before = Unlaunched::Before("no cache folder".to_owned()).ended();
+        assert!(!before.ran && !before.ok);
+        let timed_out =
+            Unlaunched::Maybe("`node` didn't finish within 30 seconds".to_owned()).ended();
+        assert!(timed_out.ran && !timed_out.ok);
+        let to = crate::mozaic_ds9::Side::Cloud;
+        assert!(matches!(
+            crate::moves::outcome(before.ran, before.ok, &before.out, &before.said, to),
+            crate::moves::Outcome::Failed(crate::mozaic_ds9::MoveTrouble::Refused, _)
+        ));
+        assert!(matches!(
+            crate::moves::outcome(
+                timed_out.ran,
+                timed_out.ok,
+                &timed_out.out,
+                &timed_out.said,
+                to
+            ),
+            crate::moves::Outcome::Failed(crate::mozaic_ds9::MoveTrouble::Unsure, _)
+        ));
     }
 
     #[test]

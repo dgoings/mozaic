@@ -224,14 +224,27 @@ pub fn changed(before: Option<&[Sandbox]>, now: &[Sandbox]) -> bool {
 }
 
 pub fn pick<'a>(sandboxes: &'a [Sandbox], name: &str) -> Option<&'a Sandbox> {
-    let mut named = sandboxes.iter().filter(|sandbox| sandbox.name == name);
-    let first = named.next()?;
-    Some(
-        std::iter::once(first)
-            .chain(named)
+    pick_chosen(sandboxes, name, None)
+}
+
+pub fn pick_chosen<'a>(
+    sandboxes: &'a [Sandbox],
+    name: &str,
+    chosen: Option<Side>,
+) -> Option<&'a Sandbox> {
+    let named: Vec<&Sandbox> = sandboxes
+        .iter()
+        .filter(|sandbox| sandbox.name == name)
+        .collect();
+    let first = *named.first()?;
+    let on = |side: Side| named.iter().copied().find(|sandbox| sandbox.side == side);
+    let running = || {
+        named
+            .iter()
+            .copied()
             .find(|sandbox| sandbox.state == "running")
-            .unwrap_or(first),
-    )
+    };
+    Some(chosen.and_then(on).or_else(running).unwrap_or(first))
 }
 
 pub fn state_file(sandbox: &Sandbox) -> String {
@@ -382,6 +395,26 @@ mod tests {
         let sandboxes = parse(listing, None).unwrap();
         assert_eq!(pick(&sandboxes, "ds9-a").unwrap().side, Side::Cloud);
         assert_eq!(pick(&sandboxes, "ds9-b"), None);
+    }
+
+    #[test]
+    fn the_copy_you_chose_wins_while_both_copies_are_listed_and_running() {
+        let listing = r#"{"boxes":[{"name":"ds9-a","where":"local","status":"running"},{"name":"ds9-a","where":"cloud","status":"running"}]}"#;
+        let sandboxes = parse(listing, None).unwrap();
+        let laptop = pick_chosen(&sandboxes, "ds9-a", Some(Side::Laptop)).unwrap();
+        assert_eq!(laptop.side, Side::Laptop);
+        let chosen = pick_chosen(&sandboxes, "ds9-a", Some(Side::Cloud)).unwrap();
+        assert_eq!(chosen.side, Side::Cloud);
+        assert!(state_file(chosen).contains(r#""side":"cloud""#));
+        let one = parse(
+            r#"{"boxes":[{"name":"ds9-a","where":"local","status":"running"}]}"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            pick_chosen(&one, "ds9-a", Some(Side::Cloud)).unwrap().side,
+            Side::Laptop
+        );
     }
 
     #[test]

@@ -155,16 +155,39 @@ fn from_row(to: Side) -> MoveFromRow {
     }
 }
 
+fn confirm(rig: &Rig) -> (String, MoveFromRow) {
+    let asked = rig.wait_for::<MoveAsked>(DS9, |asked| asked.sandbox == BOX);
+    no_spawn(rig);
+    (
+        DS9.to_owned(),
+        MoveFromRow {
+            asked: Some(asked.asked),
+            ..from_row(Side::Cloud)
+        },
+    )
+}
+
+fn moved_after_confirm(rig: &Rig) -> Launched {
+    let (reply, confirmed, job) = rig.request_then(
+        DS9,
+        &from_row(Side::Cloud),
+        || confirm(rig),
+        || {
+            node(rig);
+            launched(rig)
+        },
+    );
+    assert_eq!(reply, MoveFromRowReply::Ok { value: () });
+    assert_eq!(confirmed, MoveFromRowReply::Ok { value: () });
+    job
+}
+
 #[test]
 #[ignore = "loads the built ds9 extension, which the real tier builds"]
 fn an_idle_sandbox_moves_to_the_cloud_from_its_row_and_ends_running_there_after_one_sign_in_check()
 {
     let rig = started();
-    let (reply, job) = rig.request_during(DS9, &from_row(Side::Cloud), || {
-        node(&rig);
-        launched(&rig)
-    });
-    assert_eq!(reply, MoveFromRowReply::Ok { value: () });
+    let job = moved_after_confirm(&rig);
     assert_eq!(
         job.argv,
         [
@@ -247,10 +270,10 @@ fn a_move_waits_while_claude_works_then_a_refusal_leaves_the_sandbox_where_it_wa
         },
     );
     rig.wait_for::<TerminalWorking>(DS9, |working| working.working);
-    assert_eq!(
-        rig.request(DS9, &from_row(Side::Cloud)),
-        MoveFromRowReply::Ok { value: () }
-    );
+    let (reply, confirmed, ()) =
+        rig.request_then(DS9, &from_row(Side::Cloud), || confirm(&rig), || ());
+    assert_eq!(reply, MoveFromRowReply::Ok { value: () });
+    assert_eq!(confirmed, MoveFromRowReply::Ok { value: () });
     rig.wait_for::<MovePlanned>(DS9, |planned| planned.sandbox == BOX);
     no_spawn(&rig);
     assert!(rig.facts::<MoveStarted>(DS9).is_empty());
@@ -292,10 +315,7 @@ fn a_move_waits_while_claude_works_then_a_refusal_leaves_the_sandbox_where_it_wa
 fn a_reload_mid_move_picks_the_job_up_and_a_failure_after_copying_keeps_both_copies_until_you_pick_one()
  {
     let rig = started();
-    let (_, job) = rig.request_during(DS9, &from_row(Side::Cloud), || {
-        node(&rig);
-        launched(&rig)
-    });
+    let job = moved_after_confirm(&rig);
     rig.wait_for::<MoveStarted>(DS9, |started| started.sandbox == BOX);
 
     let rig = rig.restarted();
@@ -344,16 +364,21 @@ fn a_move_to_the_cloud_asked_for_by_request_starts_nothing_until_you_answer_it()
         to: Side::Cloud,
         now: false,
     };
-    let (reply, canceled) = rig.request_then(DS9, &asking, || {
-        let asked = rig.wait_for::<MoveAsked>(DS9, |asked| asked.sandbox == BOX);
-        assert!(!asked.asked.is_empty());
-        let signal = rig.wait_for::<SignalRaised>(ATTENTION, |signal| {
-            signal.key == format!("move-{BOX}") && signal.source == DS9
-        });
-        assert!(signal.title.contains("costs money"), "{}", signal.title);
-        no_spawn(&rig);
-        (DS9.to_owned(), CancelMove { name: BOX.into() })
-    });
+    let (reply, canceled, ()) = rig.request_then(
+        DS9,
+        &asking,
+        || {
+            let asked = rig.wait_for::<MoveAsked>(DS9, |asked| asked.sandbox == BOX);
+            assert!(!asked.asked.is_empty());
+            let signal = rig.wait_for::<SignalRaised>(ATTENTION, |signal| {
+                signal.key == format!("move-{BOX}") && signal.source == DS9
+            });
+            assert!(signal.title.contains("costs money"), "{}", signal.title);
+            no_spawn(&rig);
+            (DS9.to_owned(), CancelMove { name: BOX.into() })
+        },
+        || (),
+    );
     assert_eq!(canceled, CancelMoveReply::Ok { value: () });
     let MoveSandboxReply::Err { value } = reply else {
         panic!("a move to the cloud went ahead without a confirm");

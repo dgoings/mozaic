@@ -19,7 +19,7 @@ use mozaic_workspace::{AddPanel, Opened};
 use serde_json::json;
 
 use crate::boxes::{
-    self, CLAUDE, Clock, named, pick, provider_id, sandbox_of, side_label, side_word,
+    self, CLAUDE, Clock, named, pick_chosen, provider_id, sandbox_of, side_label, side_word,
 };
 use crate::bringing;
 use crate::limits;
@@ -28,13 +28,13 @@ use crate::make::{self, CONFIRM_WITHIN, MAKE_WITHIN};
 use crate::moves;
 use crate::moving;
 use crate::mozaic_ds9::{
-    BringBack, BringBackReply, CancelMove, CancelMoveReply, InUse, ListedState, Listing,
-    ListingFailed, MakeFromForm, MakeFromFormReply, MakeSandbox, MakeSandboxReply, MoveFromRow,
-    MoveFromRowReply, MoveSandbox, MoveSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox,
-    OpenInSandboxReply, PACKAGE, Reactor, Refresh, RefreshReply, RemoveSandbox, RemoveSandboxReply,
-    RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed, SandboxLeft, SandboxPicks,
-    SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes, SandboxesListed, Settings,
-    StartNewSandbox, StartNewSandboxReply, StartSandbox, StartSandboxReply, StopSandbox,
+    BringBack, BringBackReply, CancelMove, CancelMoveReply, ChosenCopy, InUse, ListedState,
+    Listing, ListingFailed, MakeFromForm, MakeFromFormReply, MakeSandbox, MakeSandboxReply,
+    MoveFromRow, MoveFromRowReply, MoveSandbox, MoveSandboxReply, NewSandbox, NewSandboxReply,
+    OpenInSandbox, OpenInSandboxReply, PACKAGE, Reactor, Refresh, RefreshReply, RemoveSandbox,
+    RemoveSandboxReply, RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed, SandboxLeft,
+    SandboxPicks, SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes, SandboxesListed,
+    Settings, StartNewSandbox, StartNewSandboxReply, StartSandbox, StartSandboxReply, StopSandbox,
     StopSandboxReply, TerminalWorking, UseCopy, UseCopyReply, UseSandbox, UseSandboxReply,
 };
 use crate::provider::{self, Folders};
@@ -260,6 +260,18 @@ fn refresh_at(path: &str, text: &str, attempt: u64) -> Result<bool, String> {
 
 pub fn refresh_state(shared: &Shared, name: &str, text: &str) -> Result<(), String> {
     refresh_at(&state_path(name)?, text, shared.attempt()).map(drop)
+}
+
+pub fn pick<'a>(sandboxes: &'a [Sandbox], name: &str) -> Option<&'a Sandbox> {
+    let chosen = mozaic_reactor::query(
+        PACKAGE,
+        &ChosenCopy {
+            name: name.to_owned(),
+        },
+    )
+    .ok()
+    .flatten();
+    pick_chosen(sandboxes, name, chosen)
 }
 
 fn update_state_files(shared: &Shared, sandboxes: &[Sandbox]) {
@@ -1016,10 +1028,11 @@ impl Reactor for Ds9 {
         event: Event<MoveFromRow>,
     ) -> Result<Answer<MoveFromRowReply>, String> {
         let shared = Rc::clone(&self.shared);
+        let id = event.id.clone();
         Ok(later::<MoveFromRow, _>(
             event.id,
             ANSWER_WITHIN,
-            moving::move_from_row(shared, event.payload),
+            moving::move_from_row(shared, id, event.payload),
         ))
     }
 

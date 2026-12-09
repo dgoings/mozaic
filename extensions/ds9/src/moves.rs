@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::boxes::{side_name, side_word};
 use crate::making::WORKSPACE;
-use crate::mozaic_ds9::{MoveStage, MoveTrouble, Sandbox, Side};
+use crate::mozaic_ds9::{MoveStage, MoveState, MoveTrouble, Sandbox, Side};
 
 pub const MOVE: &str = "move";
 pub const SIGN_IN: &str = "sign-in";
@@ -79,6 +79,12 @@ pub fn sign_in_args(name: &str, side: Side) -> Vec<String> {
     ]
     .map(str::to_owned)
     .to_vec()
+}
+
+pub fn needs_confirm(to: Side, last: Option<&MoveState>) -> bool {
+    let planned =
+        last.is_some_and(|state| state.stage == MoveStage::Planned && state.to == Side::Cloud);
+    to == Side::Cloud && !planned
 }
 
 pub fn safe(argv: &[String]) -> Result<(), String> {
@@ -525,5 +531,41 @@ mod tests {
         assert!(room_to_move(MOST_MOVING - 1).is_ok());
         assert!(room_to_move(MOST_MOVING).is_err());
         assert!(room_to_ask(MOST_ASKING).is_err());
+    }
+
+    fn last(to: Side, stage: MoveStage) -> MoveState {
+        MoveState {
+            sandbox: "ds9-api-k3x9q".into(),
+            from: other(to),
+            to,
+            stage,
+            backup: true,
+            asked: None,
+            job: None,
+            check_started: false,
+            trouble: None,
+            reason: None,
+            backed_up: Vec::new(),
+            warnings: Vec::new(),
+            signed_in: None,
+            said: None,
+        }
+    }
+
+    #[test]
+    fn any_move_to_the_cloud_waits_for_your_confirm_unless_you_already_planned_it() {
+        assert!(needs_confirm(Side::Cloud, None));
+        assert!(!needs_confirm(Side::Laptop, None));
+        assert!(!needs_confirm(
+            Side::Cloud,
+            Some(&last(Side::Cloud, MoveStage::Planned))
+        ));
+        for stage in [MoveStage::Asked, MoveStage::Failed, MoveStage::Done] {
+            assert!(needs_confirm(Side::Cloud, Some(&last(Side::Cloud, stage))));
+        }
+        assert!(needs_confirm(
+            Side::Cloud,
+            Some(&last(Side::Laptop, MoveStage::Planned))
+        ));
     }
 }

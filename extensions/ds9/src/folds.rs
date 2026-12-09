@@ -5,13 +5,13 @@ use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
 use crate::back::{BRING_BACK, REMOVE};
-use crate::boxes::{pick, sandbox_of};
+use crate::boxes::{pick_chosen, sandbox_of};
 use crate::form::{self, Form};
 use crate::making::form_key;
 use crate::moves::{MOVE, SIGN_IN, active, other};
 use crate::mozaic_ds9::{
-    BringBackFailed, BroughtBack, CopyChosen, Fold, InUseReply, Job, JobEnded, JobStarted,
-    JobsReply, ListedState, ListingFailed, ListingReply, MakeFailed, MakeFailure,
+    BringBackFailed, BroughtBack, ChosenCopyReply, CopyChosen, Fold, InUseReply, Job, JobEnded,
+    JobStarted, JobsReply, ListedState, ListingFailed, ListingReply, MakeFailed, MakeFailure,
     MakeFailuresReply, MakeStarted, MakesReply, Making, MoveAsked, MoveCanceled, MoveFailed,
     MoveFinished, MovePlanned, MoveStage, MoveStarted, MoveState, MovesReply, NewSandboxConfirmed,
     NewSandboxFormReply, NewSandboxKeyReply, NewSandboxOpened, NewSandboxRefused,
@@ -40,6 +40,7 @@ pub struct Sandboxes {
     brought: BTreeMap<String, BroughtBack>,
     refused: BTreeMap<String, Refused>,
     moves: BTreeMap<String, MoveState>,
+    chosen: BTreeMap<String, Side>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -72,6 +73,7 @@ impl Sandboxes {
         self.brought.remove(name);
         self.refused.remove(name);
         self.moves.remove(name);
+        self.chosen.remove(name);
     }
 
     fn begin_move(
@@ -121,6 +123,8 @@ impl Fold for Sandboxes {
         self.refused.retain(|name, _| listed(name));
         self.moves
             .retain(|name, state| active(state.stage) || listed(name));
+        let copies = |name: &String| sandboxes.iter().filter(|each| &each.name == name).count();
+        self.chosen.retain(|name, _| copies(name) > 1);
         self.listed = Some(sandboxes);
         self.failed = None;
         Ok(())
@@ -357,8 +361,14 @@ impl Fold for Sandboxes {
     }
 
     fn copy_chosen(&mut self, event: Event<CopyChosen>) -> Result<(), String> {
-        self.moves.remove(&event.payload.sandbox);
+        let CopyChosen { sandbox, side } = event.payload;
+        self.moves.remove(&sandbox);
+        self.chosen.insert(sandbox, side);
         Ok(())
+    }
+
+    fn chosen_copy(&self, name: String) -> ChosenCopyReply {
+        self.chosen.get(&name).copied()
     }
 
     fn moves(&self) -> MovesReply {
@@ -436,7 +446,12 @@ impl Fold for Sandboxes {
 
     fn provider_sandbox(&self, provider: String) -> ProviderSandboxReply {
         let name = sandbox_of(&provider)?;
-        pick(self.listed.as_deref()?, name).cloned()
+        pick_chosen(
+            self.listed.as_deref()?,
+            name,
+            self.chosen.get(name).copied(),
+        )
+        .cloned()
     }
 
     fn listing(&self) -> ListingReply {
@@ -620,12 +635,7 @@ mod tests {
             buttons(3),
             ["Start", "Move to the laptop", "Bring back", "Remove…"]
         );
-        assert!(
-            listing[0]["actions"][3]["confirm"]
-                .as_str()
-                .unwrap()
-                .contains("costs money")
-        );
+        assert_eq!(listing[0]["actions"][3]["confirm"], Value::Null);
         assert_eq!(listing[3]["actions"][1]["confirm"], Value::Null);
         assert_eq!(listing[3]["badges"][1]["text"], "stops at 18:40");
         assert_eq!(listing[3]["badges"][1]["tone"], "warn");
@@ -869,6 +879,30 @@ mod tests {
                 .unwrap()
                 .contains("ds9 login signs it in")
         );
+    }
+
+    #[test]
+    fn the_copy_you_chose_is_kept_while_both_copies_are_listed() {
+        let mut folded = folded();
+        let both = json!({"sandboxes": [
+            sandbox(BOX, "laptop", "running", "claude"),
+            sandbox(BOX, "cloud", "running", "claude"),
+        ]});
+        folded.fold("sandboxes-listed", both.clone());
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), Value::Null);
+        folded.fold("copy-chosen", json!({"sandbox": BOX, "side": "cloud"}));
+        folded.fold("sandboxes-listed", both);
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), "cloud");
+        let provider = format!("ds9/{BOX}");
+        assert_eq!(
+            folded.ask("provider-sandbox", json!({"provider": provider}))["side"],
+            "cloud"
+        );
+        folded.fold(
+            "sandboxes-listed",
+            json!({"sandboxes": [sandbox(BOX, "laptop", "running", "claude")]}),
+        );
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), Value::Null);
     }
 
     #[test]

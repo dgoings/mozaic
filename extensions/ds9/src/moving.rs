@@ -8,7 +8,7 @@ use mozaic_attention::{Action, Clear, Raise, Severity};
 use mozaic_wit_json::Fact;
 use serde_json::json;
 
-use crate::boxes::{named, pick, side_word};
+use crate::boxes::{named, side_word};
 use crate::jobs::{self, Ended, Launch};
 use crate::limits;
 use crate::make::CONFIRM_WITHIN;
@@ -21,6 +21,7 @@ use crate::mozaic_ds9::{
     MoveSandbox, MoveStage, MoveStarted, MoveState, MoveTrouble, Moves, PACKAGE, Sandbox,
     Sandboxes, Side, SignInChecked,
 };
+use crate::reactor::pick;
 use crate::reactor::{
     ACT_WITHIN_MS, NO_NODE, Shared, ensure_listed, list, node_path, refusal, reoffer, run,
     say_provider, settings, short, write_state,
@@ -196,7 +197,11 @@ pub async fn move_sandbox(
     go(&shared, &name, to, now, true).await
 }
 
-pub async fn move_from_row(shared: Rc<Shared>, request: MoveFromRow) -> Result<(), String> {
+pub async fn move_from_row(
+    shared: Rc<Shared>,
+    id: String,
+    request: MoveFromRow,
+) -> Result<(), String> {
     let MoveFromRow {
         name,
         to,
@@ -212,6 +217,19 @@ pub async fn move_from_row(shared: Rc<Shared>, request: MoveFromRow) -> Result<(
         }
     }
     ready_to_move(&shared, &name, to, true).await?;
+    if moves::needs_confirm(to, move_of(&name).as_ref()) {
+        moves::room_to_ask(shared.move_asks.borrow().len())?;
+        mozaic_reactor::spawn(async move {
+            let moved = match confirmed(&shared, &name, &id).await {
+                Ok(()) => go(&shared, &name, to, now, true).await,
+                Err(reason) => Err(reason),
+            };
+            if let Err(reason) = moved {
+                eprintln!("{reason}");
+            }
+        });
+        return Ok(());
+    }
     go(&shared, &name, to, now, backup || to == Side::Cloud).await
 }
 
