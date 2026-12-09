@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p ds9-extension --test make -- --include-ignored","load":"2.06 2.27 2.55","result":"passed","seconds":22.24,"title":"ds9 make-sandbox / run-in-sandbox Rig tests","where":"laptop"}}
