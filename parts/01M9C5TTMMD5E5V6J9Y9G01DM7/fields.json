@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p mozaicd --test daemon -- --include-ignored daemon:: sections::","load":"2.46","result":"passed","seconds":12.06,"title":"daemon tests that list every extension, sections, and themes","where":"laptop"}}
