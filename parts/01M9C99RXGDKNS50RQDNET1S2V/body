@@ -1,0 +1,1 @@
+Unlaunched::Before maps to Ended::not_run, and Unlaunched::Maybe maps to Ended::failed, which moves::outcome reads as unsure.
