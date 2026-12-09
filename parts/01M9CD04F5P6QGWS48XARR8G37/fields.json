@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cd /tmp/mozaic-wt-window \u0026\u0026 scripts/heavy scripts/window \u003cscratch\u003e/reports/Z1/provider.ts","load":"2.29 3.86 3.71","result":"passed","seconds":37.89,"title":"window: provider picker and theme","where":"laptop"}}
