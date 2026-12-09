@@ -1,0 +1,1 @@
+Session ran in a local sandbox, move to the cloud waited for its confirm, the next turn ran in the cloud copy, move back to the laptop, new sandbox from a folder and bring back all passed. make-sandbox and run-in-sandbox exist in ds9.wit and pass their Rig tests against the fake (3 passed).
