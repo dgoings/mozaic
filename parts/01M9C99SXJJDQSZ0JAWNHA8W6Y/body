@@ -1,0 +1,1 @@
+reactor::pick wraps boxes::pick_chosen with the query, so every reactor caller prefers the chosen side.
