@@ -1,0 +1,1 @@
+front meant visible, not focused. Narrowing within the focused kind keeps other kinds and no-focus behavior as before. ds9 additionally requires exactly one front terminal and never falls back.
