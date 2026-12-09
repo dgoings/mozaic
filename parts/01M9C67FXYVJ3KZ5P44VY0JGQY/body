@@ -1,0 +1,1 @@
+No race between the check and the decision, because any turn after the job starts makes it stale.
