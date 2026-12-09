@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p ds9-extension --test make -- --include-ignored","load":"5.37","result":"passed","seconds":5.1,"title":"ds9 make Rig tests with the added refusal test","where":"laptop"}}
