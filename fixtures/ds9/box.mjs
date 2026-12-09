@@ -71,7 +71,7 @@ export function boxes() {
           where: side,
           id: name,
           status: stopped(name, side) ? "stopped" : "running",
-          network: "open",
+          network: said(name, side, "network") ?? "open",
           agent: said(name, side, "agent") ?? "claude",
           ...(side === "cloud" && said(name, side, "expires") ? { expiresAt: said(name, side, "expires") } : {}),
         })

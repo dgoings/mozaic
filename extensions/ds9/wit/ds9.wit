@@ -36,10 +36,68 @@ interface types {
     sandbox: string,
     working: bool,
   }
+
+  /// A sandbox's network: open, or restricted to the hosts it lists.
+  enum network {
+    open,
+    restricted,
+  }
+
+  /// A sandbox to make from a folder on this Mac. What's left out comes from the folder and from ds9's settings.
+  record sandbox-spec {
+    /// The folder, by its full path.
+    folder: string,
+    /// Its name, such as ds9-api-k3x9q; left out, ds9-, the folder's name, and five letters or digits.
+    name: option<string>,
+    /// Where it runs; left out, Settings → DS9's Make sandboxes on.
+    side: option<side>,
+    /// Its network; left out, what the folder's .ds9/sandbox.json says, else open.
+    network: option<network>,
+  }
+
+  /// A prompt for Claude in a sandbox: in `sandbox` when named, else in one made from `spec`.
+  record sandbox-work {
+    prompt: string,
+    sandbox: option<string>,
+    spec: option<sandbox-spec>,
+    /// The workspace the terminal opens in; left out, the one in front.
+    workspace: option<string>,
+  }
+
+  /// A long ds9 call still running, such as making a sandbox.
+  record job {
+    id: string,
+    /// What it does: create, baseline, or runtime.
+    kind: string,
+    sandbox: string,
+  }
+
+  /// A sandbox being made, with the step it's on.
+  record making {
+    name: string,
+    side: side,
+    /// How its files got in: `upload`, or the GitHub repository and branch it cloned, as owner/name@branch.
+    source: string,
+    folder: string,
+    network: network,
+    /// The step it's on or last finished: create, baseline, or runtime; nothing before the first.
+    step: option<string>,
+    /// The job running that step, while it runs.
+    job: option<string>,
+    /// Whether that step's job ended well, once it ended, and its short line.
+    ok: option<bool>,
+    said: option<string>,
+  }
+
+  /// A sandbox that couldn't be made, and why.
+  record make-failure {
+    name: string,
+    reason: string,
+  }
 }
 
 interface facts {
-  use types.{sandbox};
+  use types.{sandbox, side, network, job, make-failure};
 
   /// `ds9 ls` listed these sandboxes, which differ from the ones it listed before.
   record sandboxes-listed {
@@ -74,10 +132,70 @@ interface facts {
     terminal: string,
     reason: string,
   }
+
+  /// A long ds9 call started running on its own, so a reload can't cut it.
+  record job-started {
+    job: job,
+  }
+
+  /// A long ds9 call ended, `ok` or not, with a short line saying how.
+  record job-ended {
+    id: string,
+    ok: bool,
+    said: string,
+  }
+
+  /// Mozaic started making sandbox `name` from `folder`, as `source` says: `upload`, or owner/name@branch for a GitHub clone.
+  record make-started {
+    name: string,
+    side: side,
+    source: string,
+    folder: string,
+    network: network,
+  }
+
+  /// Sandbox `name` was made from `folder` and is ready for Claude.
+  record sandbox-made {
+    name: string,
+    side: side,
+    source: string,
+    folder: string,
+    network: network,
+  }
+
+  /// A sandbox couldn't be made.
+  record make-failed {
+    make-failure: make-failure,
+  }
+
+  /// A New sandbox form opened for `folder`, with what it offers first. `repo` is the GitHub repository and branch it would clone, as owner/name@branch; nothing means it would upload the folder. `network-fixed` says the folder's .ds9/sandbox.json restricts its network, so open can't be picked. `env-files` are the `.env` files at the folder's top. `asked` is the request waiting for you to confirm it, and `cloud-ttl` how long a cloud one runs.
+  record new-sandbox-opened {
+    folder: string,
+    name: string,
+    side: side,
+    network: network,
+    network-fixed: bool,
+    repo: option<string>,
+    env-files: list<string>,
+    asked: option<string>,
+    cloud-ttl: string,
+  }
+
+  /// The New sandbox form couldn't look at `folder`, for `reason`.
+  record new-sandbox-refused {
+    folder: string,
+    reason: string,
+  }
+
+  /// You confirmed the New sandbox form, and Mozaic started making `name`.
+  record new-sandbox-confirmed {
+    name: string,
+  }
 }
 
 interface requests {
-  use mozaic:ui/section@0.1.0.{entry};
+  use types.{side, network, sandbox-spec, sandbox-work};
+  use mozaic:ui/section@0.1.0.{entry, here};
 
   /// Runs the terminal's Claude in sandbox `name`, asked on the terminal: its next prompt starts there, while its shell stays on this Mac.
   use-sandbox: func(name: string) -> result<_, string>;
@@ -91,14 +209,27 @@ interface requests {
   refresh: func() -> result<_, string>;
   /// Your Claude sandboxes, each a menu entry that runs the terminal's Claude in it: ⌘P's Ask Claude in a sandbox….
   sandbox-picks: func() -> result<list<entry>, string>;
+  /// Opens the New sandbox form for the folder of the terminal it's asked on.
+  new-sandbox: func() -> result<_, string>;
+  /// Fills a New sandbox form for `folder`, else the folder of the terminal in front of you in `here`; `asked` is the request waiting for you to confirm it.
+  start-new-sandbox: func(folder: option<string>, here: option<here>, name: option<string>, side: option<side>, network: option<network>, asked: option<string>) -> result<_, string>;
+  /// What the New sandbox form's button sends: makes sandbox `name` from `folder`, on `side` with `network`, if the folder still gets in as the form said (`repo`, or an upload when none). Answers with the name once it's started.
+  make-from-form: func(folder: string, name: string, side: side, network: network, repo: option<string>, asked: option<string>) -> result<string, string>;
+  /// Makes a sandbox from a folder, cloning it from GitHub when it's a clean checkout of a pushed branch, else uploading it once you confirm the New sandbox form, and answers with its name once it's ready for Claude. One you wait for past a reload, hear as `sandbox-made` or `make-failed`.
+  make-sandbox: func(spec: sandbox-spec) -> result<string, string>;
+  /// Opens a terminal whose Claude runs in a sandbox, `work.sandbox` or one made from `work.spec`, sends it `work.prompt`, and answers with the terminal's stream. A new sandbox gets the prompt once it's made; read what Claude did with mozaic:agent's `last-turns` or its turn facts.
+  run-in-sandbox: func(work: sandbox-work) -> result<string, string>;
 }
 
 interface folds {
-  use facts.{sandboxes-listed, listing-failed, sandbox-used, sandbox-left, terminal-working, sandbox-failed};
+  use facts.{
+    sandboxes-listed, listing-failed, sandbox-used, sandbox-left, terminal-working, sandbox-failed, job-started, job-ended,
+    make-started, sandbox-made, make-failed, new-sandbox-opened, new-sandbox-refused, new-sandbox-confirmed
+  };
 }
 
 interface queries {
-  use types.{sandbox, terminal-use, listed-state};
+  use types.{sandbox, terminal-use, listed-state, job, making, make-failure};
   use mozaic:ui/section@0.1.0.{block, here};
 
   /// Your sandboxes as `ds9 ls` last listed them.
@@ -111,9 +242,21 @@ interface queries {
   in-use: func() -> list<terminal-use>;
   /// The Sandboxes app: each sandbox with where it runs, its state and network, the terminals using it, and buttons to use, start, and stop it.
   section: func(here: here) -> list<block>;
+  /// The long ds9 calls still running, for ds9's reactor.
+  jobs: func() -> list<job>;
+  /// The sandboxes being made, for ds9's reactor.
+  makes: func() -> list<making>;
+  /// The sandboxes that couldn't be made lately, newest last.
+  make-failures: func() -> list<make-failure>;
+  /// The New sandbox form: the name, where it runs, its network, and how the folder's files get in.
+  new-sandbox-form: func() -> list<block>;
+  /// The folder a New sandbox form is for, so ⌘P brings the open one in front.
+  new-sandbox-key: func() -> option<string>;
 }
 
 interface settings {
+  use types.{side};
+
   /// DS9 sandboxes: where Claude runs when a terminal uses one.
   record settings {
     /// The ds9 command Mozaic runs to list, start, and stop your sandboxes.
@@ -128,6 +271,10 @@ interface settings {
     reads-without-asking: list<string>,
     /// Let Claude in a sandbox ask you to run Mozaic tools that act, such as running a command in a terminal.
     offer-acts: bool,
+    /// Where New sandbox from this folder… makes a sandbox at first: on this Mac or in the cloud.
+    create-on: side,
+    /// How long a sandbox made in the cloud runs before it stops, such as 8h.
+    cloud-ttl: string,
   }
 }
 
@@ -152,4 +299,5 @@ world optional {
   import mozaic:canvas/queries@0.7.0;
   import mozaic:workspace/requests@0.9.0;
   import mozaic:workspace/queries@0.9.0;
+  import mozaic:terminal/queries@0.6.0;
 }

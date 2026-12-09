@@ -19,7 +19,7 @@ export const cloudFlag = (side: Side): string[] => (side === "cloud" ? ["--cloud
 
 export const sideFlag = (side: Side): string => `--${side}`
 
-const isSide = (value: unknown): value is Side => value === "local" || value === "cloud"
+export const isSide = (value: unknown): value is Side => value === "local" || value === "cloud"
 
 export function run(command: string, args: string[], input?: string): Promise<Ran> {
   return new Promise((done) => {

@@ -40,6 +40,7 @@ pub struct Rig {
     live: Heard,
     notified: Notified,
     shown: Shown,
+    settings: String,
     _dir: TempDir,
 }
 
@@ -58,7 +59,6 @@ impl Rig {
     }
 
     fn try_new(extensions: &[&str], settings: &str) -> anyhow::Result<Self> {
-        let settings = Settings::parse(settings, Path::new("settings.toml"))?;
         let dir = tempfile::tempdir()?;
         let builtins = dir.path().join("builtins");
         std::fs::create_dir_all(&builtins)?;
@@ -75,6 +75,27 @@ impl Rig {
                 .context("an extension needs a folder name")?;
             std::os::unix::fs::symlink(&from, builtins.join(name))?;
         }
+        Self::open(dir, settings)
+    }
+
+    pub fn restarted(self) -> Self {
+        let Rig {
+            runtime,
+            core,
+            reader,
+            settings,
+            _dir: dir,
+            ..
+        } = self;
+        drop(reader);
+        drop(core);
+        drop(runtime);
+        Self::open(dir, &settings).unwrap_or_else(|error| panic!("restarting the rig: {error:#}"))
+    }
+
+    fn open(dir: TempDir, text: &str) -> anyhow::Result<Self> {
+        let settings = Settings::parse(text, Path::new("settings.toml"))?;
+        let builtins = dir.path().join("builtins");
         let mut paths = Paths::under(dir.path(), &repo());
         paths.builtins = builtins;
         paths.compiled = built_root().join("compiled");
@@ -116,6 +137,7 @@ impl Rig {
             live,
             notified,
             shown,
+            settings: text.to_owned(),
             _dir: dir,
         })
     }

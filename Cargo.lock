@@ -1025,6 +1025,7 @@ dependencies = [
  "mozaic-ds9",
  "mozaic-fold",
  "mozaic-reactor",
+ "mozaic-terminal",
  "mozaic-test",
  "mozaic-ui",
  "mozaic-wit-json",
