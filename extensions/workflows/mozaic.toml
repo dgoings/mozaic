@@ -1,4 +1,25 @@
-not-tools = ["remove", "restore", "import", "panel", "version", "open-runs"]
+not-tools = [
+  "remove",
+  "restore",
+  "import",
+  "panel",
+  "app",
+  "version",
+  "open-runs",
+  "held",
+  "terminal",
+  "run-terminal",
+  "open",
+  "draft-when",
+  "add-step",
+  "remove-step",
+  "request-choices",
+  "edit",
+  "opened",
+  "drafted",
+  "clock",
+  "noted-triggers",
+]
 
 [[tool]]
 function = "workflows"
@@ -24,5 +45,14 @@ stream = "mozaic:workflows"
 id = "workflows"
 title = "Workflows"
 icon = "bolt"
-query = "panel"
+query = "app"
 rail = "left"
+here = true
+
+[[tool]]
+function = "triggers"
+stream = "mozaic:workflows"
+reads = true
+
+[settings]
+prompt-timeout-minutes = 30

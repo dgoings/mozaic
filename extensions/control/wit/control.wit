@@ -1,0 +1,111 @@
+/// One place for what needs you and every agent session: each signal with its answers, and each session with where it runs and Stop, Resume, End, and Move to the cloud.
+package mozaic:control@0.1.0;
+
+interface types {
+  enum severity {
+    bad,
+    warn,
+    info,
+    ok,
+  }
+
+  /// How an agent session stands: running, stopped with its conversation waiting, ended, or failed.
+  enum thread-state {
+    live,
+    stopped,
+    ended,
+    failed,
+  }
+
+  /// One of a signal's own buttons, as attention kept it.
+  record need-action {
+    label: string,
+    strm: string,
+    request: string,
+    payload: string,
+  }
+
+  /// A signal that needs you, as attention kept it.
+  record need-row {
+    source: string,
+    key: string,
+    severity: severity,
+    title: string,
+    panel: option<string>,
+    workspace: option<string>,
+    actions: list<need-action>,
+  }
+
+  /// One terminal's agent session, as agent lists it. `panel` and `workspace` are the names of its panel and workspace, none when agent couldn't find them; the panel to open is the one named `strm`.
+  record thread-row {
+    strm: string,
+    panel: option<string>,
+    workspace: option<string>,
+    provider: string,
+    provider-name: string,
+    /// Where it runs when its provider said, such as `sandbox ds9-x · cloud`; none for this Mac.
+    place: option<string>,
+    state: thread-state,
+    /// When its state last changed, in milliseconds since 1970.
+    since: u64,
+    /// When its state last changed on this Mac's clock, such as `09:02`, or with the day when it wasn't today.
+    since-text: string,
+    reason: option<string>,
+    /// Whether a signal from agent waits on you in its panel.
+    waiting: bool,
+  }
+}
+
+interface facts {
+  use types.{need-row, thread-row};
+
+  /// What needs you and which agent sessions there are, as attention and agent last listed them: at most 200 of each. Recorded only when it differs from the last, so an idle machine records nothing. It holds a signal's title, which attention keeps too, and never what an agent was asked or said.
+  record control-seen {
+    needs: list<need-row>,
+    threads: list<thread-row>,
+  }
+
+  /// Which buttons Control may show, as the installed extensions offer the request behind each: agent's `stop-session`, `resume-wanted`, and `end-session`, and ds9's `move-sandbox`. Recorded only when one changed.
+  record actions-known {
+    stop: bool,
+    resume: bool,
+    end: bool,
+    move: bool,
+  }
+}
+
+interface folds {
+  use facts.{control-seen, actions-known};
+}
+
+interface reacts {
+  use mozaic:agent/facts@0.14.0.{
+    session-live, session-down, session-stopped, turn-started, turn-finished, turn-interrupted,
+    permission-asked, permission-answered, question-asked, question-answered, session-failed
+  };
+  use mozaic:attention/facts@0.1.0.{signal-raised, signal-cleared};
+  use mozaic:catalog/facts@0.7.0.{extensions-loaded};
+}
+
+interface queries {
+  use facts.{control-seen, actions-known};
+  use mozaic:ui/section@0.1.0.{block, count};
+
+  /// The latest `control-seen`, none before the first.
+  seen: func() -> option<control-seen>;
+  /// The latest `actions-known`, none before the first.
+  known: func() -> option<actions-known>;
+  /// How many signals need you, shown on Control's rail button.
+  needs: func() -> count;
+  /// The Control app: what needs you with each signal's answers, Go to and Dismiss, and every agent session grouped by workspace with its provider, where it runs, how it stands, and Stop, Resume, End, and Move to the cloud when the request behind each is installed.
+  section: func() -> list<block>;
+}
+
+world optional {
+  import mozaic:agent/facts@0.14.0;
+  import mozaic:agent/queries@0.14.0;
+  import mozaic:attention/facts@0.1.0;
+  import mozaic:attention/queries@0.1.0;
+  import mozaic:catalog/facts@0.7.0;
+  import mozaic:catalog/queries@0.7.0;
+}

@@ -1,0 +1,9 @@
+not-tools = ["seen", "known", "needs", "section"]
+
+[[section]]
+id = "control"
+title = "Control"
+icon = "list"
+query = "section"
+badge = "needs"
+rail = "left"

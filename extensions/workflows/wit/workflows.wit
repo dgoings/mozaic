@@ -44,7 +44,7 @@ interface types {
     conditions: list<condition>,
   }
 
-  /// What starts a workflow. Only `manual`, started with Run now, can be saved for now.
+  /// What starts a workflow: `manual`, only by Run now; `schedule`, a time of day or an interval Schedules keeps; or `fact`, a fact from the list `triggers` answers. Only a workflow whose request steps are all ones that add or note things (`mozaic:todo/add`, `mozaic:attention/raise`, `mozaic:file/append`, `mozaic:memory/remember`, `mozaic:workflows/run-now`) can be saved with a schedule or fact trigger, since nobody watches when it starts.
   variant trigger {
     manual,
     schedule(schedule-trigger),
@@ -58,7 +58,7 @@ interface types {
     ok,
   }
 
-  /// Prompts an agent in a terminal kept for the workflow. Not available yet.
+  /// Prompts an agent in a terminal kept for the workflow and waits for the turn to finish, up to the `prompt-timeout-minutes` setting. `text` may hold placeholders and is the whole prompt. `folder` is where the terminal is, and the one the workflow used before is reused. `provider` is the id of the agent provider to choose first, such as `claude`; leave it out to keep the terminal's own. The step answers the turn's last reply.
   record prompt-step {
     text: string,
     folder: string,
@@ -72,7 +72,7 @@ interface types {
     args: string,
   }
 
-  /// Raises a signal in your Inbox with `title`, which may hold placeholders.
+  /// Raises a signal in your Inbox with `title`, which may hold placeholders other than `{{steps.<n>.reply}}`, since a title is kept in a fact.
   record signal-step {
     severity: severity,
     title: string,
@@ -120,6 +120,42 @@ interface types {
     outcome: option<outcome>,
   }
 
+  /// A fact Workflows can start a workflow from: its `type`, written `mozaic:<extension>/<fact>`, its doc comment, the `fields` a condition or `{{fact.<path>}}` can name besides `stream`, which every fact has, and the `text` fields that can carry words someone else typed or wrote, such as a todo or a branch name, which a prompt would pass to the agent. `offered` says whether its extension is installed.
+  record trigger-doc {
+    %type: string,
+    doc: option<string>,
+    fields: list<string>,
+    text: list<string>,
+    offered: bool,
+  }
+
+  /// What starts a workflow in the editor: `manual`, `schedule` or `event`, a fact.
+  enum when-kind {
+    manual,
+    schedule,
+    event,
+  }
+
+  /// What one step of a workflow does in the editor: `prompt` an agent, send a `request`, or raise a `signal`.
+  enum step-kind {
+    prompt,
+    request,
+    signal,
+  }
+
+  /// One step as the editor draws it: its `kind`, for a `request` step the request it sends, such as `mozaic:todo/add`, and the arguments written out for a request step that is new, as JSON with each parameter's name.
+  record draft-step {
+    kind: step-kind,
+    request: option<string>,
+    args: option<string>,
+  }
+
+  /// What the editor shows of a workflow before it is saved: what starts it and the kind of each step, up to 5. The words in them are typed into the form, and only kept there.
+  record draft {
+    when: when-kind,
+    steps: list<draft-step>,
+  }
+
   /// A workflow as it's read back: its latest version, whether it was removed, the versions kept, why it's paused, and its latest run.
   record listed {
     workflow: workflow,
@@ -131,7 +167,33 @@ interface types {
 }
 
 interface facts {
-  use types.{workflow, outcome};
+  use types.{workflow, outcome, draft, trigger-doc};
+
+  /// The workflow the Workflows app shows beside its list: an empty `id` is a new one, and none shows only the list.
+  record workflow-opened {
+    id: option<string>,
+  }
+
+  /// What the editor shows of the workflow `id`, an empty `id` being the new one, changed before it is saved. Saving the workflow ends it.
+  record draft-changed {
+    id: string,
+    draft: draft,
+  }
+
+  /// What the editor showed of the workflow `id` was dropped, as when a new workflow is saved and gets an id of its own.
+  record draft-dropped {
+    id: string,
+  }
+
+  /// The facts a workflow can start from, as `triggers` lists them with the doc comments the catalog read, noted when they change so the app can offer them.
+  record triggers-noted {
+    triggers: list<trigger-doc>,
+  }
+
+  /// This computer's offset from UTC in minutes, so the app can write times without a clock. Noted when it changes.
+  record clock-noted {
+    offset-minutes: s32,
+  }
 
   /// A workflow was saved. `workflow` is the whole record, with its version one more than the one before. Saving a removed workflow's version again, as Restore does, brings it back.
   record workflow-saved {
@@ -171,6 +233,18 @@ interface facts {
     outcome: outcome,
   }
 
+  /// A prompt step of the workflow `id` used the terminal `panel`, now the one it reuses for every run.
+  record workflow-terminal {
+    id: string,
+    panel: string,
+  }
+
+  /// The run `run` prompted the agent in the terminal `panel`, kept so the run can open it.
+  record run-prompted {
+    run: string,
+    panel: string,
+  }
+
   /// A workflow started more than 6 times in a minute, as when it triggers itself, so it is paused until you switch it on.
   record workflow-paused {
     id: string,
@@ -179,13 +253,25 @@ interface facts {
 }
 
 interface folds {
-  use facts.{workflow-saved, workflow-switched, workflow-removed, run-started, step-finished, run-finished, workflow-paused};
+  use facts.{workflow-saved, workflow-switched, workflow-removed, run-started, step-finished, run-finished, workflow-paused, workflow-terminal, run-prompted, workflow-opened, draft-changed, draft-dropped, triggers-noted, clock-noted};
+}
+
+interface reacts {
+  use mozaic:schedules/facts@0.1.0.{schedule-fired};
+  use mozaic:agent/facts@0.14.0.{turn-finished};
+  use mozaic:terminal/facts@0.6.0.{block-finished};
+  use mozaic:git/facts@0.1.0.{branch-changed};
+  use mozaic:attention/facts@0.1.0.{signal-raised};
+  use mozaic:todo/facts@0.1.0.{todo-added, todo-done};
+  use mozaic:workbook-board/facts@0.1.0.{task-moved};
+  use mozaic:catalog/facts@0.7.0.{extensions-loaded};
 }
 
 interface requests {
-  use types.{workflow};
+  use types.{workflow, trigger-doc, when-kind, step-kind};
+  use mozaic:ui/section@0.1.0.{entry};
 
-  /// Saves a workflow as its next version and answers its id. Leave `id` empty to add a new one. At most 5 steps, and for now only a manual trigger and `request` and `signal` steps; a `request` step must name a request an installed extension offers. `name` is a few words, at most 80 characters, and an id has only letters, digits, `-` and `_`. Saving what is already saved changes nothing. Also writes the workflow as JSON to `workflows/<id>.json` in Mozaic's config folder. What you write here is kept in Mozaic's event log, in the request itself too.
+  /// Saves a workflow as its next version and answers its id. Leave `id` empty to add a new one. At most 5 steps; a `request` step must name a request an installed extension offers, and a workflow with a schedule or fact trigger may send only requests that add or note things: `mozaic:todo/add`, `mozaic:attention/raise`, `mozaic:file/append`, `mozaic:memory/remember` and `mozaic:workflows/run-now`. A `signal` title can't hold `{{steps.<n>.reply}}`. In a workflow with a schedule or fact trigger, a `mozaic:file/append` step's `path` must be written out in full, with `{{now}}` the only placeholder in it and no part of it starting with a dot, so it can't reach a hidden file such as `~/.zshrc` or `.git`, and a `mozaic:memory/remember` step's args can't hold `{{fact.<path>}}`, so words someone else wrote aren't kept for your agents to read later. A schedule trigger sets the schedule `workflow-<id>` in Schedules, which turning the workflow off or removing it removes. `name` is a few words, at most 80 characters, and an id has only letters, digits, `-` and `_`. Saving what is already saved changes nothing. Also writes the workflow as JSON to `workflows/<id>.json` in Mozaic's config folder. What you write here is kept in Mozaic's event log, in the request itself too.
   save: func(workflow: workflow) -> result<string, string>;
   /// Switches a workflow on or off. Switching it on ends a pause.
   switch: func(id: string, on: bool) -> result<_, string>;
@@ -197,25 +283,121 @@ interface requests {
   run-now: func(id: string) -> result<string, string>;
   /// Reads a workflow backup, a JSON file such as `workflows/<id>.json`, and saves it as the next version of its id. The file must be under 256 KB.
   %import: func(file: string) -> result<string, string>;
+  /// The facts a workflow can start from, each with what it says, its fields, and which fields carry text someone else wrote: a todo's text, a signal's title, a branch name. Their text goes into a prompt as it is, so a prompt that uses it should say what to do with it. `block-finished` carries the exit code and size of a command, not the command. Facts whose extension isn't installed are listed as not offered. Only looks; changes nothing.
+  triggers: func() -> result<list<trigger-doc>, string>;
+  /// Shows a workflow beside the list in the Workflows app, an empty `id` for a new one, or none to show only the list.
+  open: func(id: option<string>) -> result<_, string>;
+  /// Changes what starts the workflow shown in the app, before it is saved.
+  draft-when: func(when: when-kind) -> result<_, string>;
+  /// Adds a step to the end of the workflow shown in the app, up to 5. A `request` step names the request it sends and starts with the parameters that request has, read from its extension's WIT.
+  add-step: func(kind: step-kind, request: option<string>) -> result<_, string>;
+  /// Takes the last step off the workflow shown in the app, while it has more than one.
+  remove-step: func() -> result<_, string>;
+  /// The menu of an Add a step button: each installed extension's requests, to send as a step, as the catalog's installed query lists them.
+  request-choices: func() -> result<list<entry>, string>;
+  /// The Save button's request: builds the workflow from what the form holds and saves it as `save` does, answering its id. Each field is what the form had for it, and the ones a step's kind or the workflow's trigger doesn't use are left out. Days and time are for a schedule, `every` is minutes, `fact` and the conditions, each written `field test value` such as `exitCode not-equals 0`, are for a fact. Step `n` has `promptN`, `folderN`, `providerN`, `argsN`, `streamN`, `severityN` and `titleN`.
+  edit: func(
+    id: string,
+    name: option<string>,
+    time: option<string>,
+    days: option<list<string>>,
+    every: option<string>,
+    fact: option<string>,
+    condition1: option<string>,
+    condition2: option<string>,
+    condition3: option<string>,
+    prompt1: option<string>,
+    folder1: option<string>,
+    provider1: option<string>,
+    args1: option<string>,
+    stream1: option<string>,
+    severity1: option<string>,
+    title1: option<string>,
+    prompt2: option<string>,
+    folder2: option<string>,
+    provider2: option<string>,
+    args2: option<string>,
+    stream2: option<string>,
+    severity2: option<string>,
+    title2: option<string>,
+    prompt3: option<string>,
+    folder3: option<string>,
+    provider3: option<string>,
+    args3: option<string>,
+    stream3: option<string>,
+    severity3: option<string>,
+    title3: option<string>,
+    prompt4: option<string>,
+    folder4: option<string>,
+    provider4: option<string>,
+    args4: option<string>,
+    stream4: option<string>,
+    severity4: option<string>,
+    title4: option<string>,
+    prompt5: option<string>,
+    folder5: option<string>,
+    provider5: option<string>,
+    args5: option<string>,
+    stream5: option<string>,
+    severity5: option<string>,
+    title5: option<string>,
+  ) -> result<string, string>;
 }
 
 interface queries {
-  use types.{workflow, listed, run};
-  use mozaic:ui/section@0.1.0.{block};
+  use types.{workflow, listed, run, draft, trigger-doc};
+  use mozaic:ui/section@0.1.0.{block, here};
 
   /// Every workflow with its latest version, the versions kept, whether it was removed or is paused, and its latest run.
   workflows: func() -> list<listed>;
+  /// One workflow as `workflows` lists it, none when no workflow has the id.
+  held: func(id: string) -> option<listed>;
+  /// The terminal panel the workflow's prompt steps reuse, none before one was used.
+  terminal: func(id: string) -> option<string>;
+  /// The terminal panel a run's prompt step used, none when it used none or the run isn't kept.
+  run-terminal: func(run: string) -> option<string>;
   /// One kept version of a workflow, none when it isn't kept.
   version: func(id: string, version: u32) -> option<workflow>;
   /// The latest 20 runs of a workflow, oldest first, with each step's result.
   runs: func(id: string) -> list<run>;
   /// The runs that have started and not ended, across every workflow, so a restart can end them.
   open-runs: func() -> list<run>;
+  /// The workflow the app shows beside its list: an empty id is a new one, none shows only the list.
+  opened: func() -> option<string>;
+  /// What the editor shows of the workflow `id`, an empty id being a new one: the draft picked since it was last saved, or the one its latest version has.
+  drafted: func(id: string) -> draft;
+  /// The facts a workflow can start from as last noted, none before the catalog was read.
+  noted-triggers: func() -> list<trigger-doc>;
+  /// The offset of this computer's time from UTC in minutes, none before it was read.
+  clock: func() -> option<s32>;
   /// The Workflows app: each workflow with whether it's on, how its last run went, Run now, and a Removed list with Restore.
   panel: func() -> list<block>;
+  /// The Workflows app asked where you are: each workflow with whether it's on and how its last run went, a Removed list with Restore, and beside them the one picked, as a form to change with its last runs and its versions.
+  app: func(here: here) -> list<block>;
+}
+
+interface settings {
+  /// Workflows.
+  record settings {
+    /// How long a prompt step waits for the agent's turn to finish before it fails the run, in minutes.
+    prompt-timeout-minutes: u32,
+  }
 }
 
 world optional {
   import mozaic:attention/requests@0.1.0;
+  import mozaic:attention/facts@0.1.0;
   import mozaic:catalog/queries@0.7.0;
+  import mozaic:catalog/requests@0.7.0;
+  import mozaic:catalog/facts@0.7.0;
+  import mozaic:schedules/requests@0.1.0;
+  import mozaic:schedules/facts@0.1.0;
+  import mozaic:workspace/requests@0.9.0;
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:agent/queries@0.14.0;
+  import mozaic:agent/facts@0.14.0;
+  import mozaic:terminal/facts@0.6.0;
+  import mozaic:git/facts@0.1.0;
+  import mozaic:todo/facts@0.1.0;
+  import mozaic:workbook-board/facts@0.1.0;
 }
