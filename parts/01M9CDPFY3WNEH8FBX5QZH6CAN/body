@@ -1,0 +1,1 @@
+The session rechecks stoppable() (A7 idle and resumable) before stopping, raises the existing Info notice, sends session/close and returns into the A7 self-stop path, so the next prompt resumes it.
