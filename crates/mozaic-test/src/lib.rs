@@ -172,6 +172,23 @@ impl Rig {
         (reply, during)
     }
 
+    pub fn request_then<R: Request, S: Request, T>(
+        &self,
+        stream: &str,
+        request: &R,
+        then: impl FnOnce() -> (String, S),
+        after: impl FnOnce() -> T,
+    ) -> (R::Reply, S::Reply, T) {
+        let (reply, (then, after)) = self.runtime.block_on(async {
+            tokio::join!(self.core.request(asked::<R>(stream, request)), async {
+                let (stream, second) = then();
+                let then = self.core.request(asked::<S>(&stream, &second)).await;
+                (then, after())
+            })
+        });
+        (answered::<R>(reply), answered::<S>(then), after)
+    }
+
     pub fn log<F: Fact>(&self, stream: &str, fact: &F) {
         let payload = serde_json::to_value(fact).expect("a fact encodes");
         self.runtime
@@ -250,6 +267,20 @@ impl Rig {
     pub fn spawned_within(&self, wait: Duration) -> Option<Spawned> {
         self.scripted.next_within(wait)
     }
+}
+
+fn asked<R: Request>(stream: &str, request: &R) -> Asked {
+    Asked {
+        stream: stream.to_owned(),
+        type_name: R::TYPE.to_owned(),
+        payload: serde_json::to_value(request).expect("a request encodes"),
+        source: SOURCE.to_owned(),
+    }
+}
+
+fn answered<R: Request>(reply: anyhow::Result<String>) -> R::Reply {
+    let reply = reply.unwrap_or_else(|error| panic!("`{}` wasn't answered: {error:#}", R::TYPE));
+    serde_json::from_str(&reply).unwrap_or_else(|_| panic!("`{}` was answered {reply}", R::TYPE))
 }
 
 pub fn until<T>(what: &str, found: impl FnMut() -> Option<T>) -> T {

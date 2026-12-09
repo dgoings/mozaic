@@ -171,7 +171,7 @@ fn thread_actions(thread: &ThreadRow, known: &ActionsKnown, sandbox: Option<&str
             "Move to the cloud",
             format!("{DS9}/move-sandbox"),
             DS9,
-            &serde_json::json!({ "name": name }).to_string(),
+            &serde_json::json!({ "name": name, "to": "cloud", "now": false }).to_string(),
         ));
     }
     if (live || down) && known.end {

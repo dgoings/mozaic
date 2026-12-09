@@ -218,7 +218,10 @@ mod tests {
         let moving = &with_move["entries"][0]["actions"][1];
         assert_eq!(moving["request"], "mozaic:ds9/move-sandbox");
         assert_eq!(moving["strm"], "mozaic:ds9");
-        assert_eq!(moving["payload"], "{\"name\":\"box\"}");
+        assert_eq!(
+            moving["payload"],
+            "{\"name\":\"box\",\"now\":false,\"to\":\"cloud\"}"
+        );
         assert_eq!(with_move["entries"][0]["badges"][1]["text"], "box");
         assert_eq!(with_move["entries"][1]["badges"][1]["text"], "Cloud");
         assert_eq!(labels(&with_move["entries"][1]), ["Resume", "End"]);

@@ -5,17 +5,20 @@ use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
 use crate::back::{BRING_BACK, REMOVE};
-use crate::boxes::{pick, sandbox_of};
+use crate::boxes::{pick_chosen, sandbox_of};
 use crate::form::{self, Form};
 use crate::making::form_key;
+use crate::moves::{MOVE, SIGN_IN, active, other};
 use crate::mozaic_ds9::{
-    BringBackFailed, BroughtBack, Fold, InUseReply, Job, JobEnded, JobStarted, JobsReply,
-    ListedState, ListingFailed, ListingReply, MakeFailed, MakeFailure, MakeFailuresReply,
-    MakeStarted, MakesReply, Making, NewSandboxConfirmed, NewSandboxFormReply, NewSandboxKeyReply,
-    NewSandboxOpened, NewSandboxRefused, ProviderSandboxReply, RemoveRefused, Sandbox,
-    SandboxFailed, SandboxLeft, SandboxMade, SandboxRemoved, SandboxUsed, SandboxesListed,
-    SandboxesReply, SectionReply, TerminalUse, TerminalWorking, Upcasters, WorkBroughtBack,
-    WorkOfReply, WorkState,
+    BringBackFailed, BroughtBack, ChosenCopyReply, CopyChosen, Fold, InUseReply, Job, JobEnded,
+    JobStarted, JobsReply, ListedState, ListingFailed, ListingReply, MakeFailed, MakeFailure,
+    MakeFailuresReply, MakeStarted, MakesReply, Making, MoveAsked, MoveCanceled, MoveFailed,
+    MoveFinished, MovePlanned, MoveStage, MoveStarted, MoveState, MovesReply, NewSandboxConfirmed,
+    NewSandboxFormReply, NewSandboxKeyReply, NewSandboxOpened, NewSandboxRefused,
+    ProviderSandboxReply, RemoveRefused, Sandbox, SandboxFailed, SandboxLeft, SandboxMade,
+    SandboxRemoved, SandboxUsed, SandboxesListed, SandboxesReply, SectionReply, Side,
+    SignInChecked, TerminalUse, TerminalWorking, Upcasters, WorkBroughtBack, WorkOfReply,
+    WorkState,
 };
 use crate::view::{self, Shown, Work};
 
@@ -36,6 +39,8 @@ pub struct Sandboxes {
     turns: BTreeMap<String, u32>,
     brought: BTreeMap<String, BroughtBack>,
     refused: BTreeMap<String, Refused>,
+    moves: BTreeMap<String, MoveState>,
+    chosen: BTreeMap<String, Side>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -67,6 +72,44 @@ impl Sandboxes {
         self.turns.remove(name);
         self.brought.remove(name);
         self.refused.remove(name);
+        self.moves.remove(name);
+        self.chosen.remove(name);
+    }
+
+    fn begin_move(
+        &mut self,
+        sandbox: String,
+        to: Side,
+        stage: MoveStage,
+        backup: bool,
+    ) -> &mut MoveState {
+        self.moves.insert(
+            sandbox.clone(),
+            MoveState {
+                sandbox: sandbox.clone(),
+                from: other(to),
+                to,
+                stage,
+                backup,
+                asked: None,
+                job: None,
+                check_started: false,
+                trouble: None,
+                reason: None,
+                backed_up: Vec::new(),
+                warnings: Vec::new(),
+                signed_in: None,
+                said: None,
+            },
+        );
+        self.moves.get_mut(&sandbox).expect("just inserted")
+    }
+
+    fn move_for(&mut self, sandbox: String, to: Side) -> &mut MoveState {
+        if self.moves.get(&sandbox).is_none_or(|state| state.to != to) {
+            return self.begin_move(sandbox, to, MoveStage::Moving, true);
+        }
+        self.moves.get_mut(&sandbox).expect("just checked")
     }
 }
 
@@ -78,6 +121,10 @@ impl Fold for Sandboxes {
         self.turns.retain(|name, _| listed(name));
         self.brought.retain(|name, _| listed(name));
         self.refused.retain(|name, _| listed(name));
+        self.moves
+            .retain(|name, state| active(state.stage) || listed(name));
+        let copies = |name: &String| sandboxes.iter().filter(|each| &each.name == name).count();
+        self.chosen.retain(|name, _| copies(name) > 1);
         self.listed = Some(sandboxes);
         self.failed = None;
         Ok(())
@@ -132,6 +179,13 @@ impl Fold for Sandboxes {
             making.job = Some(job.id.clone());
             making.ok = None;
             making.said = None;
+        }
+        if let Some(state) = self.moves.get_mut(&job.sandbox) {
+            match (job.kind.as_str(), state.stage) {
+                (MOVE, MoveStage::Moving) => state.job = Some(job.id.clone()),
+                (SIGN_IN, MoveStage::Checking) => state.check_started = true,
+                _ => {}
+            }
         }
         self.jobs.insert(job.id.clone(), job);
         Ok(())
@@ -225,6 +279,102 @@ impl Fold for Sandboxes {
         Ok(())
     }
 
+    fn move_asked(&mut self, event: Event<MoveAsked>) -> Result<(), String> {
+        let MoveAsked { sandbox, to, asked } = event.payload;
+        self.begin_move(sandbox, to, MoveStage::Asked, true).asked = Some(asked);
+        Ok(())
+    }
+
+    fn move_planned(&mut self, event: Event<MovePlanned>) -> Result<(), String> {
+        let MovePlanned {
+            sandbox,
+            to,
+            backup,
+        } = event.payload;
+        self.begin_move(sandbox, to, MoveStage::Planned, backup);
+        Ok(())
+    }
+
+    fn move_canceled(&mut self, event: Event<MoveCanceled>) -> Result<(), String> {
+        let name = event.payload.sandbox;
+        if self
+            .moves
+            .get(&name)
+            .is_some_and(|state| matches!(state.stage, MoveStage::Asked | MoveStage::Planned))
+        {
+            self.moves.remove(&name);
+        }
+        Ok(())
+    }
+
+    fn move_started(&mut self, event: Event<MoveStarted>) -> Result<(), String> {
+        let MoveStarted {
+            sandbox,
+            from,
+            to,
+            backup,
+        } = event.payload;
+        self.begin_move(sandbox, to, MoveStage::Moving, backup).from = from;
+        Ok(())
+    }
+
+    fn move_finished(&mut self, event: Event<MoveFinished>) -> Result<(), String> {
+        let MoveFinished {
+            sandbox,
+            to,
+            backed_up,
+            warnings,
+            ..
+        } = event.payload;
+        let state = self.move_for(sandbox, to);
+        state.stage = MoveStage::Checking;
+        state.job = None;
+        state.backed_up = backed_up;
+        state.warnings = warnings;
+        Ok(())
+    }
+
+    fn move_failed(&mut self, event: Event<MoveFailed>) -> Result<(), String> {
+        let MoveFailed {
+            sandbox,
+            to,
+            reason,
+            state: trouble,
+        } = event.payload;
+        let state = self.move_for(sandbox, to);
+        state.stage = MoveStage::Failed;
+        state.job = None;
+        state.asked = None;
+        state.trouble = Some(trouble);
+        state.reason = Some(reason);
+        Ok(())
+    }
+
+    fn sign_in_checked(&mut self, event: Event<SignInChecked>) -> Result<(), String> {
+        let SignInChecked { sandbox, ok, said } = event.payload;
+        if let Some(state) = self.moves.get_mut(&sandbox) {
+            state.stage = MoveStage::Done;
+            state.signed_in = Some(ok);
+            state.said = Some(said);
+        }
+        Ok(())
+    }
+
+    fn copy_chosen(&mut self, event: Event<CopyChosen>) -> Result<(), String> {
+        let CopyChosen { sandbox, side } = event.payload;
+        self.moves.remove(&sandbox);
+        self.chosen.insert(sandbox, side);
+        Ok(())
+    }
+
+    fn chosen_copy(&self, name: String) -> ChosenCopyReply {
+        self.chosen.get(&name).copied()
+    }
+
+    fn moves(&self) -> MovesReply {
+        self.moves.values().cloned().collect()
+    }
+
     fn make_failed(&mut self, event: Event<MakeFailed>) -> Result<(), String> {
         let MakeFailed { make_failure } = event.payload;
         self.makes.remove(&make_failure.name);
@@ -296,7 +446,12 @@ impl Fold for Sandboxes {
 
     fn provider_sandbox(&self, provider: String) -> ProviderSandboxReply {
         let name = sandbox_of(&provider)?;
-        pick(self.listed.as_deref()?, name).cloned()
+        pick_chosen(
+            self.listed.as_deref()?,
+            name,
+            self.chosen.get(name).copied(),
+        )
+        .cloned()
     }
 
     fn listing(&self) -> ListingReply {
@@ -319,6 +474,7 @@ impl Fold for Sandboxes {
             bringing: self.running(BRING_BACK, name),
             removing: self.running(REMOVE, name),
             folder: self.origins.get(name).map(|origin| origin.folder.as_str()),
+            moved: self.moves.get(name),
         };
         let shown = Shown {
             work: &work,
@@ -328,6 +484,7 @@ impl Fold for Sandboxes {
             failures: &self.failures,
             makes: &makes,
             make_failures: &self.make_failures,
+            moves: &self.moves,
         };
         view::section(&shown, &here)
     }
@@ -456,6 +613,7 @@ mod tests {
                 "Use in this terminal",
                 "Open a terminal for it",
                 "Stop",
+                "Move to the cloud",
                 "Bring back",
                 "Remove…"
             ]
@@ -473,7 +631,12 @@ mod tests {
             listing[0]["actions"][0]["payload"],
             r#"{"name":"ds9-api-k3x9q"}"#
         );
-        assert_eq!(buttons(3), ["Start", "Bring back", "Remove…"]);
+        assert_eq!(
+            buttons(3),
+            ["Start", "Move to the laptop", "Bring back", "Remove…"]
+        );
+        assert_eq!(listing[0]["actions"][3]["confirm"], Value::Null);
+        assert_eq!(listing[3]["actions"][1]["confirm"], Value::Null);
         assert_eq!(listing[3]["badges"][1]["text"], "stops at 18:40");
         assert_eq!(listing[3]["badges"][1]["tone"], "warn");
         let without_terminal = folded.ask("section", here(None));
@@ -609,5 +772,257 @@ mod tests {
             labels(&folded.ask("section", here(None))[1]["entries"], "label"),
             ["ds9-web-p2m7a"]
         );
+    }
+
+    fn entries(folded: &Folded) -> Value {
+        let blocks = folded.ask("section", here(None));
+        blocks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|block| block["entries"].is_array())
+            .unwrap()["entries"]
+            .clone()
+    }
+
+    fn action_labels(entry: &Value) -> Vec<String> {
+        entry["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|action| action["label"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    const BOX: &str = "ds9-api-k3x9q";
+
+    #[test]
+    fn a_move_asked_for_by_request_waits_on_its_row_then_shows_its_steps_and_what_the_check_said() {
+        let mut folded = folded();
+        listed(&mut folded);
+        folded.fold(
+            "move-asked",
+            json!({"sandbox": BOX, "to": "cloud", "asked": "req-1"}),
+        );
+        let rows = entries(&folded);
+        assert!(!action_labels(&rows[0]).contains(&"Move to the cloud".to_owned()));
+        assert_eq!(rows[1]["row"]["label"], "Asked to move to the cloud");
+        assert_eq!(action_labels(&rows[1]), ["Move to the cloud", "Don't move"]);
+        let confirm: Value =
+            serde_json::from_str(rows[1]["actions"][0]["payload"].as_str().unwrap()).unwrap();
+        assert_eq!(confirm["asked"], "req-1");
+        assert_eq!(confirm["to"], "cloud");
+
+        folded.fold(
+            "move-started",
+            json!({"sandbox": BOX, "from": "laptop", "to": "cloud", "backup": true}),
+        );
+        folded.fold(
+            "job-started",
+            json!({"job": {"id": "move-1", "kind": "move", "sandbox": BOX}}),
+        );
+        assert_eq!(folded.ask("moves", json!({}))[0]["job"], "move-1");
+        let blocks = folded.ask("section", here(None));
+        assert_eq!(blocks[0]["label"], format!("Moving {BOX} to the cloud"));
+        let checks = &blocks[1]["checks"];
+        let steps: Vec<&str> = checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| check["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(steps, ["Backing up", "Moving", "Arriving", "Reattaching"]);
+        assert_eq!(checks[0]["tone"], "info");
+        assert_eq!(checks[2]["tone"], "idle");
+        assert_eq!(entries(&folded)[1]["row"]["label"], "Moving to the cloud…");
+
+        folded.fold(
+            "move-finished",
+            json!({"sandbox": BOX, "to": "cloud", "backedUp": ["/home/agent/workspace"], "interrupted": 1, "warnings": ["No GitHub secret in the cloud"]}),
+        );
+        folded.fold(
+            "job-started",
+            json!({"job": {"id": "sign-in-1", "kind": "sign-in", "sandbox": BOX}}),
+        );
+        let moved = &folded.ask("moves", json!({}))[0];
+        assert_eq!(moved["stage"], "checking");
+        assert_eq!(moved["checkStarted"], true);
+        let blocks = folded.ask("section", here(None));
+        assert_eq!(blocks[1]["checks"][0]["detail"], "/home/agent/workspace");
+        assert_eq!(blocks[1]["checks"][3]["tone"], "info");
+
+        folded.fold(
+            "sign-in-checked",
+            json!({"sandbox": BOX, "ok": false, "said": "Invalid API key"}),
+        );
+        let blocks = folded.ask("section", here(None));
+        assert!(
+            blocks
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|block| block["checks"].is_null())
+        );
+        let rows = entries(&folded);
+        assert_eq!(
+            rows[1]["row"]["label"],
+            "DS9 warned when it moved to the cloud"
+        );
+        assert_eq!(rows[1]["row"]["detail"], "No GitHub secret in the cloud");
+        assert_eq!(
+            rows[2]["row"]["label"],
+            "Claude isn't signed in for DS9 in the cloud"
+        );
+        assert!(
+            rows[2]["row"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("ds9 login signs it in")
+        );
+    }
+
+    #[test]
+    fn the_copy_you_chose_is_kept_while_both_copies_are_listed() {
+        let mut folded = folded();
+        let both = json!({"sandboxes": [
+            sandbox(BOX, "laptop", "running", "claude"),
+            sandbox(BOX, "cloud", "running", "claude"),
+        ]});
+        folded.fold("sandboxes-listed", both.clone());
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), Value::Null);
+        folded.fold("copy-chosen", json!({"sandbox": BOX, "side": "cloud"}));
+        folded.fold("sandboxes-listed", both);
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), "cloud");
+        let provider = format!("ds9/{BOX}");
+        assert_eq!(
+            folded.ask("provider-sandbox", json!({"provider": provider}))["side"],
+            "cloud"
+        );
+        folded.fold(
+            "sandboxes-listed",
+            json!({"sandboxes": [sandbox(BOX, "laptop", "running", "claude")]}),
+        );
+        assert_eq!(folded.ask("chosen-copy", json!({"name": BOX})), Value::Null);
+    }
+
+    #[test]
+    fn a_failed_move_leaves_a_state_on_the_row_with_what_you_can_do_and_never_offers_a_removal() {
+        let mut folded = folded();
+        let both = json!({"sandboxes": [
+            sandbox(BOX, "cloud", "stopped", "claude"),
+            sandbox(BOX, "laptop", "running", "claude"),
+        ]});
+        folded.fold("sandboxes-listed", both);
+        folded.fold(
+            "move-started",
+            json!({"sandbox": BOX, "from": "laptop", "to": "cloud", "backup": true}),
+        );
+        folded.fold(
+            "move-failed",
+            json!({"sandbox": BOX, "to": "cloud", "reason": "The move may have happened. Check: ds9 ls", "state": "unsure"}),
+        );
+        let rows = entries(&folded);
+        let copies: Vec<&Value> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["row"]["label"] == BOX)
+            .collect();
+        assert_eq!(copies.len(), 2);
+        for copy in &copies {
+            assert_eq!(copy["actions"][0]["label"], "Use this copy");
+            assert!(
+                !action_labels(copy)
+                    .iter()
+                    .any(|label| label.starts_with("Move"))
+            );
+        }
+        assert!(
+            copies[0]["actions"][0]["confirm"]
+                .as_str()
+                .unwrap()
+                .contains("costs money")
+        );
+        let unsure = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["row"]["label"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("The move may have happened")
+            })
+            .unwrap();
+        assert_eq!(
+            unsure["row"]["detail"],
+            "The move may have happened. Check: ds9 ls"
+        );
+
+        folded.fold(
+            "move-failed",
+            json!({"sandbox": BOX, "to": "cloud", "reason": "Left behind: local sandbox, cloud sandbox", "state": "bothKept"}),
+        );
+        let rows = entries(&folded);
+        let kept = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["row"]["label"]
+                    .as_str()
+                    .unwrap()
+                    .contains("both copies are kept")
+            })
+            .unwrap();
+        assert_eq!(action_labels(kept), ["Use the laptop copy"]);
+        assert_eq!(kept["actions"][0]["request"], "mozaic:ds9/use-copy");
+
+        folded.fold("copy-chosen", json!({"sandbox": BOX, "side": "laptop"}));
+        assert_eq!(folded.ask("moves", json!({})), json!([]));
+
+        folded.fold(
+            "sandboxes-listed",
+            json!({"sandboxes": [sandbox(BOX, "cloud", "running", "claude")]}),
+        );
+        folded.fold(
+            "move-failed",
+            json!({"sandbox": BOX, "to": "laptop", "reason": "Backing up /home/agent/workspace failed: push rejected. Nothing was moved.", "state": "noBackup"}),
+        );
+        let rows = entries(&folded);
+        assert_eq!(
+            rows[1]["row"]["label"],
+            "Couldn't back it up, so it didn't move"
+        );
+        assert_eq!(
+            action_labels(&rows[1]),
+            ["Move without backup (its files travel with it)", "Retry"]
+        );
+        let without: Value =
+            serde_json::from_str(rows[1]["actions"][0]["payload"].as_str().unwrap()).unwrap();
+        assert_eq!(without["backup"], false);
+        assert!(
+            rows[1]["actions"][0]["confirm"]
+                .as_str()
+                .unwrap()
+                .contains("without a backup")
+        );
+        assert!(
+            rows[1]["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|action| action["request"] == "mozaic:ds9/move-from-row")
+        );
+
+        folded.fold(
+            "move-planned",
+            json!({"sandbox": BOX, "to": "laptop", "backup": true}),
+        );
+        let rows = entries(&folded);
+        assert_eq!(rows[1]["row"]["label"], "Moves when Claude finishes");
+        assert_eq!(action_labels(&rows[1]), ["Move now", "Cancel"]);
+        folded.fold("move-canceled", json!({"sandbox": BOX}));
+        assert_eq!(folded.ask("moves", json!({})), json!([]));
     }
 }

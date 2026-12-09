@@ -17,6 +17,7 @@ reactor = ["dep:mozaic-reactor", "dep:futures"]
 [dependencies]
 futures = { workspace = true, optional = true, features = ["async-await"] }
 mozaic-agent.workspace = true
+mozaic-attention.workspace = true
 mozaic-canvas.workspace = true
 mozaic-fold = { workspace = true, optional = true }
 mozaic-reactor = { workspace = true, optional = true }

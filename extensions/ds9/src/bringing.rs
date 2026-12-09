@@ -5,7 +5,7 @@ use mozaic_wit_json::WitResult;
 use serde::Deserialize;
 
 use crate::back::{self, BRING_BACK, REMOVE, Removal};
-use crate::boxes::{pick, provider_id, side_word};
+use crate::boxes::{provider_id, side_word};
 use crate::jobs::{self, Ended, Launch};
 use crate::link;
 use crate::making::within_minutes;
@@ -13,6 +13,7 @@ use crate::mozaic_ds9::{
     BringBackFailed, BroughtBack, Job, PACKAGE, RemoveRefused, Sandbox, SandboxRemoved,
     WorkBroughtBack, WorkState,
 };
+use crate::reactor::pick;
 use crate::reactor::{NO_NODE, Shared, ensure_listed, folder, list, node_path, settings, short};
 
 const AGENT: &str = mozaic_agent::PACKAGE;
@@ -170,6 +171,11 @@ pub fn finish_bring_back(name: &str, ended: &Ended) -> Result<String, String> {
 
 pub async fn bring_back(shared: Rc<Shared>, name: String) -> Result<String, String> {
     let sandbox = listed_sandbox(&shared, &name).await?;
+    if crate::moving::busy(&shared, &name) {
+        return Err(format!(
+            "{name} is moving, or waiting for you to pick a copy: bring its work back after"
+        ));
+    }
     if shared.bringing.borrow().contains(&name) {
         return Err(format!("{name}'s work is already being brought back"));
     }
@@ -263,6 +269,12 @@ pub async fn remove(shared: Rc<Shared>, name: String) -> Result<(), String> {
         return Err(refused(
             &name,
             &format!("{name}'s work is being brought back: wait for it, then remove it"),
+        ));
+    }
+    if crate::moving::busy(&shared, &name) {
+        return Err(refused(
+            &name,
+            &format!("{name} is moving, or waiting for you to pick a copy: remove it after"),
         ));
     }
     match back::removal(&name, sandbox.side, &state) {
