@@ -1,0 +1,1 @@
+build-wasm 104.9 s exit 0; native binaries up to date; seven windows opened and closed cleanly; cites the pre-push suite on this tree (1,623 Rust, 787 window tests, all passed).
