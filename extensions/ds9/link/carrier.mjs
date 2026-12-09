@@ -1828,6 +1828,8 @@ var RESTING = new Set(["moving", "unclear"]);
 var MAX_OPTIONS = 64;
 var MAX_ASKS = 1024;
 var cutTurn = (box) => `${box} stopped while Claude was working. Its files and conversation are kept.`;
+var movedTurn = (box, side) => `${box} moved to ${side === "cloud" ? "the cloud" : "the laptop"} while this turn ran. Ask Claude to carry on.`;
+var timeLimit = (box) => `${box} stopped at its time limit. Start it in Sandboxes.`;
 var fields4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
 var child = (parent, name) => {
   const found = fields4(parent[name]);
@@ -2136,12 +2138,17 @@ var callCount = 0;
 var failures = 0;
 var holderStarted = null;
 var sideNext = null;
-var resting = false;
+var resting = null;
+var holderSide = null;
+var unsent = new Set;
 var closing = null;
 var lostAt = null;
 var parked = null;
 var waiting = new Set;
 var lost = `Some of Claude's output was lost while the link to ${box} was down. Its work in the sandbox is kept.`;
+var atLimit = () => savedState(state, box) === "stopped" && savedSide(state, box) === "cloud";
+var toWait = () => RESTING.has(savedState(state, box) ?? "") || atLimit();
+var cutFor = (side) => holderSide && side && side !== holderSide ? movedTurn(box, side) : cutTurn(box);
 var tooFull = `${box} can't take a new prompt while its link is down and Mozaic's messages to it fill the buffer. Try again once it's back.`;
 function toMozaic(line) {
   process.stdout.write(`${line}
@@ -2217,6 +2224,11 @@ function fromMozaic(line) {
   }
   if (m)
     session.fromMozaic(m);
+  if (m && isRequest(m) && m.method === "session/prompt" && !linked && !handshaking && atLimit()) {
+    log.write("refused a prompt: the box stopped at its time limit");
+    toMozaic(errorReply(m.id, timeLimit(box)));
+    return;
+  }
   if (parked && m && isRequest(m) && m.method === "session/prompt")
     unpark();
   if (m && isRequest(m) && m.method === "session/prompt") {
@@ -2226,6 +2238,8 @@ function fromMozaic(line) {
       return;
     }
     prompts.add(idKey(m.id));
+    if (!linked || handshaking)
+      unsent.add(idKey(m.id));
   }
   if (m && isRequest(m))
     remember(waiting, idKey(m.id), MAX_WAITING);
@@ -2272,6 +2286,7 @@ function fromHolderAcp(line) {
       return;
     }
     prompts.delete(id);
+    unsent.delete(id);
   }
   if (loading && m?.method === "session/update") {
     dropped += 1;
@@ -2284,24 +2299,29 @@ function fromHolderAcp(line) {
     log.write(`to Mozaic: ${summary(m, text.length)}`);
   toMozaic(text);
 }
-function failPrompts(why = lost, after = "a gap") {
+function failPrompts(why = lost, after = "a gap", keepUnsent = false) {
+  let count = 0;
   for (const id of prompts) {
+    if (keepUnsent && unsent.has(id))
+      continue;
     toMozaic(errorReply(JSON.parse(id), why));
     answeredHere.add(id);
     waiting.delete(id);
+    prompts.delete(id);
+    unsent.delete(id);
+    count += 1;
   }
-  if (prompts.size > 0)
-    log.write(`answered ${prompts.size} prompt(s) with an error after ${after}`);
-  prompts.clear();
+  if (count > 0)
+    log.write(`answered ${count} prompt(s) with an error after ${after}`);
 }
-function noteHolderLost() {
+function noteHolderLost(why) {
   if (holderId === null || lostHolder)
     return;
   lostHolder = true;
   lostAt = ring.next;
   reach.stop();
   log.write(`the holder in ${box} is gone`);
-  failPrompts(cutTurn(box), "losing the holder");
+  failPrompts(why, "losing the holder", true);
 }
 function call(method, params) {
   callCount += 1;
@@ -2354,7 +2374,7 @@ function rehomed(token) {
   received = 0;
   acked = 0;
   if (!lostHolder)
-    failPrompts(cutTurn(box), "losing the holder");
+    failPrompts(cutFor(sideNow), "losing the holder", true);
   lostHolder = false;
   session.retire();
   reach.stop();
@@ -2384,6 +2404,7 @@ async function handshake(token) {
     log.write(`resumed the conversation; sending ${lines.length} waiting message(s)`);
     for (const text of lines)
       send(text);
+    unsent.clear();
   } catch (error) {
     if (holderId !== token || ending)
       return;
@@ -2480,8 +2501,11 @@ function fromHolder(frame) {
     sideNext = null;
     if (fresh) {
       rehomed(frame.holder);
+      holderSide = sideNow;
       return;
     }
+    holderSide = sideNow;
+    unsent.clear();
     ring.ack(frame.got);
     const replay = ring.from(frame.got);
     if (replay.gap)
@@ -2578,6 +2602,7 @@ async function adapterFor(side) {
     throw new Blocked(ready.blocked);
   return adapterArgv(ready.dir, adapterWords.slice(1));
 }
+var WAIT = "waiting on the state file";
 async function startHolder(side) {
   const script = uploadScript(linkIn("$HOME", hash), linkFiles, hash);
   const prepared = await run(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "sh", "-s"], script);
@@ -2588,6 +2613,8 @@ async function startHolder(side) {
     return "ending";
   if (typeof adapter === "string")
     return adapter;
+  if (toWait())
+    return WAIT;
   const holder = ["node", `${link}/holder.mjs`, key, "--idle", values.idle ?? "30", "--", ...adapter];
   const started = await run(ds9, ["exec", box, sideFlag(side), "--detach", "--json", "--", ...holder]);
   if (started.code !== 0)
@@ -2615,7 +2642,14 @@ function failed(reason) {
   retry = setTimeout(() => void connect(), waits[failures - 1]);
 }
 async function needHolder(side, stopped) {
-  noteHolderLost();
+  const limited = stopped && side === "cloud";
+  noteHolderLost(limited ? timeLimit(box) : cutFor(side));
+  if (limited) {
+    holderStarted = null;
+    return failed(`${box} stopped at its time limit`);
+  }
+  if (toWait())
+    return again();
   if (holderStarted !== null) {
     if (!stopped && Date.now() - holderStarted < START_GRACE)
       return again();
@@ -2642,6 +2676,8 @@ async function needHolder(side, stopped) {
   }
   if (ending)
     return;
+  if (why === WAIT)
+    return again();
   if (why)
     return failed(why);
   holderStarted = Date.now();
@@ -2650,15 +2686,20 @@ async function needHolder(side, stopped) {
 async function connect() {
   if (ending || closing || child2 || parked)
     return;
-  if (RESTING.has(savedState(state, box) ?? "")) {
-    if (!resting)
-      log.write(`${box} is moving or unclear; waiting`);
-    resting = true;
+  const said = savedState(state, box) ?? "";
+  const limited = atLimit();
+  if (RESTING.has(said) || limited) {
+    if (resting !== said)
+      log.write(limited ? `${box} stopped at its time limit; waiting` : `${box} is moving or unclear; waiting`);
+    resting = said;
+    sideNext = null;
+    if (limited)
+      failPrompts(timeLimit(box), "the time limit");
     clearTimeout(retry);
     retry = setTimeout(() => void connect(), RESTING_POLL);
     return;
   }
-  resting = false;
+  resting = null;
   const side = await sideOf();
   if (ending)
     return;

@@ -11,6 +11,11 @@ const MAX_ASKS = 1024
 export const cutTurn = (box: string): string =>
   `${box} stopped while Claude was working. Its files and conversation are kept.`
 
+export const movedTurn = (box: string, side: "local" | "cloud"): string =>
+  `${box} moved to ${side === "cloud" ? "the cloud" : "the laptop"} while this turn ran. Ask Claude to carry on.`
+
+export const timeLimit = (box: string): string => `${box} stopped at its time limit. Start it in Sandboxes.`
+
 export type Call = { method: string; params: Record<string, unknown> }
 
 type Fields = Record<string, unknown>

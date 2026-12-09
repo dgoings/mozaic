@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process"
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +10,8 @@ const repo = fileURLToPath(new URL("../../../", import.meta.url))
 export const fakes = join(repo, "fixtures", "ds9")
 const carrierBundle = join(repo, "extensions", "ds9", "link", "carrier.mjs")
 export const BOX = "box1"
+
+export type Moved = { code: number; said: Record<string, unknown> }
 
 export type Reply = {
   result?: Record<string, unknown> & { _meta?: Record<string, unknown> }
@@ -81,6 +83,38 @@ export class World {
     writeFileSync(join(this.state, "boxes", `${BOX}.json`), JSON.stringify({ side, state: "running", network }))
   }
 
+  saveState(side: string, state: string): void {
+    writeFileSync(join(this.state, "boxes", `${BOX}.json`), JSON.stringify({ side, state }))
+  }
+
+  homeOn(side: string): string {
+    return join(this.sandboxes, BOX, side, "home")
+  }
+
+  holdersOn(side: string): number[] {
+    const file = join(this.sandboxes, BOX, side, "detached")
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
+  }
+
+  ds9(args: string[]): Promise<Moved> {
+    return new Promise((done) => {
+      execFile(
+        "node",
+        [join(fakes, "ds9.mjs"), ...args],
+        { env: { PATH: process.env.PATH, MOZAIC_DS9_FAKE_ROOT: this.sandboxes } },
+        (error, stdout) => {
+          const code = error ? Number((error as { code?: unknown }).code ?? 1) : 0
+          done({ code, said: JSON.parse(stdout.trim().split("\n").pop() || "{}") })
+        },
+      )
+    })
+  }
+
+  move(to: "cloud" | "local", order?: "refuse" | "unclear" | "fail-after"): Promise<Moved> {
+    if (order) writeFileSync(join(this.sandboxes, BOX, "move"), order)
+    return this.ds9(["move", BOX, "--to", to, "--json"])
+  }
+
   order(what: "drop" | "hang" | "stop"): void {
     writeFileSync(join(this.sandboxes, BOX, "control"), what)
   }
@@ -139,8 +173,10 @@ export class World {
   }
 
   pids(): number[] {
-    const file = join(this.sandboxes, BOX, "local", "pids")
-    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
+    return ["local", "cloud"].flatMap((side) => {
+      const file = join(this.sandboxes, BOX, side, "pids")
+      return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
+    })
   }
 
   killNow(): void {
