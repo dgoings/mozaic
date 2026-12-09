@@ -22,6 +22,7 @@ mozaic-fold = { workspace = true, optional = true }
 mozaic-reactor = { workspace = true, optional = true }
 mozaic-ui.workspace = true
 mozaic-wit-json.workspace = true
+mozaic-terminal.workspace = true
 mozaic-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true

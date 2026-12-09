@@ -5,19 +5,31 @@ use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
 use crate::boxes::{pick, sandbox_of};
+use crate::form::{self, Form};
+use crate::making::form_key;
 use crate::mozaic_ds9::{
-    Fold, InUseReply, ListedState, ListingFailed, ListingReply, ProviderSandboxReply, Sandbox,
-    SandboxFailed, SandboxLeft, SandboxUsed, SandboxesListed, SandboxesReply, SectionReply,
-    TerminalUse, TerminalWorking, Upcasters,
+    Fold, InUseReply, Job, JobEnded, JobStarted, JobsReply, ListedState, ListingFailed,
+    ListingReply, MakeFailed, MakeFailure, MakeFailuresReply, MakeStarted, MakesReply, Making,
+    NewSandboxConfirmed, NewSandboxFormReply, NewSandboxKeyReply, NewSandboxOpened,
+    NewSandboxRefused, ProviderSandboxReply, Sandbox, SandboxFailed, SandboxLeft, SandboxMade,
+    SandboxUsed, SandboxesListed, SandboxesReply, SectionReply, TerminalUse, TerminalWorking,
+    Upcasters,
 };
 use crate::view::{self, Shown};
 
+const KEPT_FAILURES: usize = 5;
+
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Sandboxes {
     listed: Option<Vec<Sandbox>>,
     failed: Option<String>,
     in_use: BTreeMap<String, TerminalUse>,
     failures: BTreeMap<String, String>,
+    jobs: BTreeMap<String, Job>,
+    makes: BTreeMap<String, Making>,
+    make_failures: Vec<MakeFailure>,
+    form: Form,
 }
 
 impl Fold for Sandboxes {
@@ -70,6 +82,117 @@ impl Fold for Sandboxes {
         Ok(())
     }
 
+    fn job_started(&mut self, event: Event<JobStarted>) -> Result<(), String> {
+        let JobStarted { job } = event.payload;
+        if let Some(making) = self.makes.get_mut(&job.sandbox) {
+            making.step = Some(job.kind.clone());
+            making.job = Some(job.id.clone());
+            making.ok = None;
+            making.said = None;
+        }
+        self.jobs.insert(job.id.clone(), job);
+        Ok(())
+    }
+
+    fn job_ended(&mut self, event: Event<JobEnded>) -> Result<(), String> {
+        let JobEnded { id, ok, said } = event.payload;
+        let Some(job) = self.jobs.remove(&id) else {
+            return Ok(());
+        };
+        if let Some(making) = self.makes.get_mut(&job.sandbox)
+            && making.job.as_deref() == Some(id.as_str())
+        {
+            making.job = None;
+            making.ok = Some(ok);
+            making.said = Some(said);
+        }
+        Ok(())
+    }
+
+    fn make_started(&mut self, event: Event<MakeStarted>) -> Result<(), String> {
+        let MakeStarted {
+            name,
+            side,
+            source,
+            folder,
+            network,
+        } = event.payload;
+        self.make_failures.retain(|failure| failure.name != name);
+        self.makes.insert(
+            name.clone(),
+            Making {
+                name,
+                side,
+                source,
+                folder,
+                network,
+                step: None,
+                job: None,
+                ok: None,
+                said: None,
+            },
+        );
+        Ok(())
+    }
+
+    fn sandbox_made(&mut self, event: Event<SandboxMade>) -> Result<(), String> {
+        self.makes.remove(&event.payload.name);
+        Ok(())
+    }
+
+    fn make_failed(&mut self, event: Event<MakeFailed>) -> Result<(), String> {
+        let MakeFailed { make_failure } = event.payload;
+        self.makes.remove(&make_failure.name);
+        self.make_failures
+            .retain(|failure| failure.name != make_failure.name);
+        self.make_failures.push(make_failure);
+        let over = self.make_failures.len().saturating_sub(KEPT_FAILURES);
+        self.make_failures.drain(..over);
+        Ok(())
+    }
+
+    fn new_sandbox_opened(&mut self, event: Event<NewSandboxOpened>) -> Result<(), String> {
+        self.form = Form {
+            opened: Some(event.payload),
+            ..Form::default()
+        };
+        Ok(())
+    }
+
+    fn new_sandbox_refused(&mut self, event: Event<NewSandboxRefused>) -> Result<(), String> {
+        self.form = Form {
+            refused: Some(event.payload),
+            ..Form::default()
+        };
+        Ok(())
+    }
+
+    fn new_sandbox_confirmed(&mut self, event: Event<NewSandboxConfirmed>) -> Result<(), String> {
+        self.form.confirmed = Some(event.payload.name);
+        Ok(())
+    }
+
+    fn jobs(&self) -> JobsReply {
+        self.jobs.values().cloned().collect()
+    }
+
+    fn makes(&self) -> MakesReply {
+        self.makes.values().cloned().collect()
+    }
+
+    fn make_failures(&self) -> MakeFailuresReply {
+        self.make_failures.clone()
+    }
+
+    fn new_sandbox_form(&self) -> NewSandboxFormReply {
+        form::blocks(&self.form)
+    }
+
+    fn new_sandbox_key(&self) -> NewSandboxKeyReply {
+        let opened = self.form.opened.as_ref()?;
+        Some(form_key(&opened.folder, opened.asked.as_deref()))
+    }
+
     fn sandboxes(&self) -> SandboxesReply {
         self.listed.clone().unwrap_or_default()
     }
@@ -92,11 +215,14 @@ impl Fold for Sandboxes {
 
     fn section(&self, here: Here) -> SectionReply {
         let in_use: Vec<TerminalUse> = self.in_use.values().cloned().collect();
+        let makes: Vec<Making> = self.makes.values().cloned().collect();
         let shown = Shown {
             sandboxes: self.listed.as_deref(),
             failed: self.failed.as_deref(),
             in_use: &in_use,
             failures: &self.failures,
+            makes: &makes,
+            make_failures: &self.make_failures,
         };
         view::section(&shown, &here)
     }
@@ -276,5 +402,44 @@ mod tests {
         folded.fold("sandboxes-listed", json!({"sandboxes": []}));
         let blocks = folded.ask("section", here(None));
         assert_eq!(blocks[0]["title"], "No sandboxes");
+    }
+
+    #[test]
+    fn a_make_shows_its_step_until_it_is_made_and_a_failure_stays_until_the_next_try() {
+        let mut folded = folded();
+        listed(&mut folded);
+        let made = json!({"name": "ds9-new-a1b2c", "side": "laptop", "source": "upload", "folder": "/w/new", "network": "open"});
+        folded.fold("make-started", made.clone());
+        folded.fold(
+            "job-started",
+            json!({"job": {"id": "create-1", "kind": "create", "sandbox": "ds9-new-a1b2c"}}),
+        );
+        let blocks = folded.ask("section", here(Some("panel:t9")));
+        assert_eq!(blocks[0]["label"], "Making ds9-new-a1b2c");
+        assert_eq!(blocks[0]["detail"], "Laptop · uploading /w/new");
+        assert_eq!(
+            blocks[1]["actions"][0]["label"],
+            "New sandbox from this folder…"
+        );
+        assert_eq!(blocks[1]["actions"][0]["strm"], "panel:t9");
+        assert_eq!(folded.ask("jobs", json!({}))[0]["id"], "create-1");
+        folded.fold(
+            "job-ended",
+            json!({"id": "create-1", "ok": true, "said": "ds9-new-a1b2c"}),
+        );
+        let makes = folded.ask("makes", json!({}));
+        assert_eq!(makes[0]["step"], "create");
+        assert_eq!(makes[0]["ok"], true);
+        assert_eq!(makes[0]["job"], Value::Null);
+        assert_eq!(folded.ask("jobs", json!({})), json!([]));
+        folded.fold(
+            "make-failed",
+            json!({"makeFailure": {"name": "ds9-new-a1b2c", "reason": "Couldn't make it: no"}}),
+        );
+        let blocks = folded.ask("section", here(None));
+        assert_eq!(blocks[0]["label"], "Couldn't make ds9-new-a1b2c");
+        assert_eq!(folded.ask("makes", json!({})), json!([]));
+        folded.fold("make-started", made);
+        assert_eq!(folded.ask("make-failures", json!({})), json!([]));
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, rmSync } from "node:fs"
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { boxes, exists, sideDir, sideOf, start, stop, stopped } from "./box.mjs"
+import { boxes, exists, homeOf, sideDir, sideOf, start, stop, stopped } from "./box.mjs"
 
 const args = process.argv.slice(2)
 const split = args.indexOf("--")
@@ -19,6 +19,27 @@ if (command === "ls") {
   say({ boxes: boxes(), warnings: [] })
   process.exit(0)
 }
+
+const flag = (name) => {
+  const at = own.indexOf(name)
+  return at === -1 ? undefined : own[at + 1]
+}
+
+if (command === "create") {
+  const name = flag("--name")
+  if (!name) refuse("the fake ds9 creates only with --name")
+  if (exists(name, side)) refuse(`${name} already exists`)
+  const workspace = path.join(homeOf(name, side), "workspace")
+  mkdirSync(workspace, { recursive: true })
+  const upload = flag("--upload")
+  if (upload) cpSync(upload, workspace, { recursive: true })
+  else writeFileSync(path.join(workspace, "README.md"), `cloned ${flag("--repo")} at ${flag("--ref")}\n`)
+  writeFileSync(path.join(sideDir(name, side), "agent"), flag("--agent") ?? "claude")
+  const network = own.includes("--restricted") ? "restricted" : "open"
+  writeFileSync(path.join(sideDir(name, side), "network"), network)
+  say({ name, where: side, agent: flag("--agent"), network, warnings: [] })
+  process.exit(0)
+}
 if (!box || !exists(box, side)) refuse(`No sandbox ${box} on the ${side} side.`)
 
 if (command === "start") {
@@ -34,10 +55,23 @@ if (command === "stop") {
   process.exit(0)
 }
 
-if (command === "exec") {
-  if (stopped(box, side)) refuse(`${box} is stopped.`)
-  if (argv.length === 0) refuse("exec needs a command after --")
-  if (!own.includes("--detach")) refuse("the fake ds9 runs only exec --detach")
+function execHere() {
+  const child = start(box, side, argv, { stdio: ["ignore", "pipe", "pipe"] })
+  let stdout = ""
+  let stderr = ""
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk
+  })
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk
+  })
+  child.on("close", (code) => {
+    say({ exitCode: code, stdout, stderr, blocked: [] })
+    process.exit(code ?? 1)
+  })
+}
+
+function execDetached() {
   const child = start(box, side, argv, { stdio: "ignore", detached: true })
   if (child.pid) appendFileSync(path.join(sideDir(box, side), "detached"), `${child.pid}\n`)
   child.unref()
@@ -45,4 +79,9 @@ if (command === "exec") {
   process.exit(0)
 }
 
-refuse(`the fake ds9 doesn't know ${command}`)
+if (command === "exec") {
+  if (stopped(box, side)) refuse(`${box} is stopped.`)
+  if (argv.length === 0) refuse("exec needs a command after --")
+  if (own.includes("--detach")) execDetached()
+  else execHere()
+} else refuse(`the fake ds9 doesn't know ${command}`)

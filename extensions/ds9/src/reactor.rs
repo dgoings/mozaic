@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
+use futures::channel::oneshot;
 use futures::future::{self, Either};
 use futures::pin_mut;
 use mozaic_agent::{
@@ -21,48 +22,57 @@ use crate::boxes::{
     self, CLAUDE, Clock, named, pick, provider_id, sandbox_of, side_label, side_word,
 };
 use crate::link;
+use crate::make::{self, CONFIRM_WITHIN, MAKE_WITHIN};
 use crate::mozaic_ds9::{
-    InUse, ListedState, Listing, ListingFailed, OpenInSandbox, OpenInSandboxReply, PACKAGE,
-    Reactor, Refresh, RefreshReply, Sandbox, SandboxFailed, SandboxLeft, SandboxPicks,
-    SandboxPicksReply, SandboxUsed, Sandboxes, SandboxesListed, Settings, StartSandbox,
+    InUse, ListedState, Listing, ListingFailed, MakeFromForm, MakeFromFormReply, MakeSandbox,
+    MakeSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox, OpenInSandboxReply, PACKAGE,
+    Reactor, Refresh, RefreshReply, RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed,
+    SandboxLeft, SandboxPicks, SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes,
+    SandboxesListed, Settings, StartNewSandbox, StartNewSandboxReply, StartSandbox,
     StartSandboxReply, StopSandbox, StopSandboxReply, TerminalWorking, UseSandbox, UseSandboxReply,
 };
 use crate::provider::{self, Folders};
 
 const AGENT: &str = mozaic_agent::PACKAGE;
-const POOL: &str = mozaic_workspace::PACKAGE;
-const TERMINAL: &str = "mozaic:terminal";
+pub const POOL: &str = mozaic_workspace::PACKAGE;
+pub const TERMINAL: &str = mozaic_terminal::PACKAGE;
 const LIST_WITHIN_MS: u32 = 30_000;
 const ACT_WITHIN_MS: u32 = 120_000;
-const PROBE_WITHIN_MS: u32 = 10_000;
+pub const PROBE_WITHIN_MS: u32 = 10_000;
 const ANSWER_WITHIN: Duration = Duration::from_secs(150);
 const MOST_LISTING: usize = 1024 * 1024;
 const MOST_SAID: usize = 64 * 1024;
 const MOST_REASON: usize = 400;
 const WAIT_STEP_MS: u32 = 100;
 const MOST_MINUTES: u32 = 24 * 60;
-const NO_NODE: &str = "DS9 sandboxes need node on your PATH";
+pub const NO_NODE: &str = "DS9 sandboxes need node on your PATH";
 const NODE_PROBE: &str = "command -v node";
 
-type Done = WitResult<(), String>;
+type Waiters<T> = RefCell<HashMap<String, T>>;
 
 #[derive(Default)]
-struct Shared {
+pub struct Shared {
     listing: Cell<bool>,
     again: Cell<bool>,
     timer: Cell<bool>,
     open: Cell<bool>,
-    node: Cell<bool>,
+    node: RefCell<Option<String>>,
     watching: Cell<bool>,
     offset: Cell<Option<i32>>,
     attempt: Cell<u64>,
     using: RefCell<HashMap<String, (String, bool)>>,
     offering: RefCell<HashSet<String>>,
     preparing: RefCell<HashSet<String>>,
+    pub job_watch: Cell<Option<FolderWatch>>,
+    pub job_waiters: RefCell<Vec<oneshot::Sender<()>>>,
+    pub jobs_pending: Cell<usize>,
+    pub driving: RefCell<HashSet<String>>,
+    pub made_waiters: Waiters<Vec<oneshot::Sender<Result<(), String>>>>,
+    pub confirming: Waiters<oneshot::Sender<String>>,
 }
 
 impl Shared {
-    fn attempt(&self) -> u64 {
+    pub fn attempt(&self) -> u64 {
         let next = self.attempt.get() + 1;
         self.attempt.set(next);
         next
@@ -82,15 +92,15 @@ fn app_key() -> String {
     format!("{PACKAGE}/sandboxes")
 }
 
-fn settings() -> Settings {
+pub fn settings() -> Settings {
     mozaic_reactor::settings_or(Settings::defaults)
 }
 
-fn folder(variable: &str) -> Result<String, String> {
+pub fn folder(variable: &str) -> Result<String, String> {
     std::env::var(variable).map_err(|_| format!("the daemon gave ds9 no {variable}"))
 }
 
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     let line = text.trim();
     if line.chars().count() <= MOST_REASON {
         return line.to_owned();
@@ -99,7 +109,7 @@ fn short(text: &str) -> String {
     format!("{cut}…")
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
@@ -107,9 +117,9 @@ fn now_ms() -> i64 {
         })
 }
 
-struct Ran {
-    code: Option<i32>,
-    said: String,
+pub struct Ran {
+    pub code: Option<i32>,
+    pub said: String,
 }
 
 async fn collected(process: Process, most: usize) -> Option<Vec<u8>> {
@@ -127,7 +137,7 @@ async fn drained(process: Process) {
     while process.read().await.is_some() {}
 }
 
-async fn run(program: &str, args: &[&str], within_ms: u32, most: usize) -> Result<Ran, String> {
+pub async fn run(program: &str, args: &[&str], within_ms: u32, most: usize) -> Result<Ran, String> {
     let process = Process::start(&Command::new(program, args, "/"));
     let collecting = collected(process, most);
     let limit = mozaic_reactor::sleep(within_ms);
@@ -365,7 +375,7 @@ async fn list_once(shared: &Shared) {
     }
 }
 
-async fn list(shared: Rc<Shared>) {
+pub async fn list(shared: Rc<Shared>) {
     if shared.listing.replace(true) {
         shared.again.set(true);
         let mut waited = 0;
@@ -404,14 +414,17 @@ fn schedule(shared: &Rc<Shared>) {
     });
 }
 
-async fn node_found(shared: &Shared) -> bool {
-    if shared.node.get() {
-        return true;
+pub async fn node_path(shared: &Shared) -> Option<String> {
+    if let Some(path) = shared.node.borrow().clone() {
+        return Some(path);
     }
     let found = run("/bin/sh", &["-c", NODE_PROBE], PROBE_WITHIN_MS, 4096)
         .await
-        .is_ok_and(|ran| ran.code == Some(0) && !ran.said.trim().is_empty());
-    shared.node.set(found);
+        .ok()
+        .filter(|ran| ran.code == Some(0))
+        .and_then(|ran| ran.said.lines().next().map(|line| line.trim().to_owned()))
+        .filter(|path| path.starts_with('/'));
+    shared.node.replace(found.clone());
     found
 }
 
@@ -426,7 +439,7 @@ fn offered_as(ready: &mozaic_agent::ProviderReady) -> bool {
         .is_some_and(|provider| provider == ready.provider)
 }
 
-async fn ensure_listed(shared: &Rc<Shared>) -> Option<Vec<Sandbox>> {
+pub async fn ensure_listed(shared: &Rc<Shared>) -> Option<Vec<Sandbox>> {
     if let Some(sandboxes) = listed() {
         return Some(sandboxes);
     }
@@ -446,7 +459,7 @@ async fn offer(shared: &Rc<Shared>, name: &str, cause: &str) -> Result<(), Strin
     if sandbox.agent != CLAUDE {
         return Err(format!("{name} was made for {}, not Claude", sandbox.agent));
     }
-    if !node_found(shared).await {
+    if node_path(shared).await.is_none() {
         return Err(NO_NODE.to_owned());
     }
     let (cache, data) = (
@@ -471,17 +484,18 @@ async fn offer(shared: &Rc<Shared>, name: &str, cause: &str) -> Result<(), Strin
     Ok(())
 }
 
-fn later<R: Request<Reply = Done>>(
+fn later<R: Request<Reply = WitResult<T, String>>, T: serde::Serialize + 'static>(
     id: String,
-    work: impl Future<Output = Result<(), String>> + 'static,
-) -> Answer<Done> {
+    within: Duration,
+    work: impl Future<Output = Result<T, String>> + 'static,
+) -> Answer<WitResult<T, String>> {
     mozaic_reactor::spawn(async move {
         let done = WitResult::from(work.await);
         if let Err(reason) = mozaic_reactor::reply::<R>(&id, &done) {
             eprintln!("couldn't answer {id}: {reason}");
         }
     });
-    Answer::Later(ANSWER_WITHIN)
+    Answer::Later(within)
 }
 
 fn checked(name: &str) -> Result<(), String> {
@@ -492,7 +506,7 @@ fn checked(name: &str) -> Result<(), String> {
     }
 }
 
-async fn claude_sandbox(shared: &Rc<Shared>, name: &str) -> Result<Sandbox, String> {
+pub async fn claude_sandbox(shared: &Rc<Shared>, name: &str) -> Result<Sandbox, String> {
     checked(name)?;
     let sandboxes = ensure_listed(shared)
         .await
@@ -509,7 +523,7 @@ async fn claude_sandbox(shared: &Rc<Shared>, name: &str) -> Result<Sandbox, Stri
     Ok(sandbox)
 }
 
-async fn choose(terminal: &str, name: &str) -> Result<(), String> {
+pub async fn choose(terminal: &str, name: &str) -> Result<(), String> {
     let chosen = ChooseProvider {
         provider: provider_id(name),
     };
@@ -524,7 +538,7 @@ async fn use_sandbox(shared: Rc<Shared>, terminal: String, name: String) -> Resu
     choose(&terminal, &name).await
 }
 
-fn new_panel(shared: &Shared) -> String {
+pub fn new_panel(shared: &Shared) -> String {
     format!("panel:ds9-{:x}-{}", now_ms(), shared.attempt())
 }
 
@@ -633,6 +647,7 @@ impl Restarted for Ds9 {
     fn restarted(&mut self, _reason: &str) -> Result<(), String> {
         self.seed();
         watch_statuses(&self.shared);
+        make::resume(&self.shared);
         let sections = mozaic_reactor::query(POOL, &Layout {})
             .ok()
             .and_then(|layout| layout.sections);
@@ -756,8 +771,9 @@ impl Reactor for Ds9 {
 
     fn use_sandbox(&mut self, event: Event<UseSandbox>) -> Result<Answer<UseSandboxReply>, String> {
         let shared = Rc::clone(&self.shared);
-        Ok(later::<UseSandbox>(
+        Ok(later::<UseSandbox, _>(
             event.id,
+            ANSWER_WITHIN,
             use_sandbox(shared, event.stream, event.payload.name),
         ))
     }
@@ -767,8 +783,9 @@ impl Reactor for Ds9 {
         event: Event<OpenInSandbox>,
     ) -> Result<Answer<OpenInSandboxReply>, String> {
         let shared = Rc::clone(&self.shared);
-        Ok(later::<OpenInSandbox>(
+        Ok(later::<OpenInSandbox, _>(
             event.id,
+            ANSWER_WITHIN,
             open_in(shared, event.payload.name),
         ))
     }
@@ -778,8 +795,9 @@ impl Reactor for Ds9 {
         event: Event<StartSandbox>,
     ) -> Result<Answer<StartSandboxReply>, String> {
         let shared = Rc::clone(&self.shared);
-        Ok(later::<StartSandbox>(
+        Ok(later::<StartSandbox, _>(
             event.id,
+            ANSWER_WITHIN,
             act(shared, "start", event.payload.name),
         ))
     }
@@ -789,15 +807,16 @@ impl Reactor for Ds9 {
         event: Event<StopSandbox>,
     ) -> Result<Answer<StopSandboxReply>, String> {
         let shared = Rc::clone(&self.shared);
-        Ok(later::<StopSandbox>(
+        Ok(later::<StopSandbox, _>(
             event.id,
+            ANSWER_WITHIN,
             act(shared, "stop", event.payload.name),
         ))
     }
 
     fn refresh(&mut self, event: Event<Refresh>) -> Result<Answer<RefreshReply>, String> {
         let shared = Rc::clone(&self.shared);
-        Ok(later::<Refresh>(event.id, async move {
+        Ok(later::<Refresh, _>(event.id, ANSWER_WITHIN, async move {
             list(shared).await;
             Ok(())
         }))
@@ -811,4 +830,78 @@ impl Reactor for Ds9 {
             value: picks(&event.stream),
         }))
     }
+
+    fn new_sandbox(&mut self, event: Event<NewSandbox>) -> Result<Answer<NewSandboxReply>, String> {
+        Ok(Answer::Now(new_sandbox_here(&event.stream).into()))
+    }
+
+    fn start_new_sandbox(
+        &mut self,
+        event: Event<StartNewSandbox>,
+    ) -> Result<Answer<StartNewSandboxReply>, String> {
+        let StartNewSandbox {
+            folder,
+            here,
+            name,
+            side,
+            network,
+            asked,
+        } = event.payload;
+        let spec = folder.map(|folder| SandboxSpec {
+            folder,
+            name,
+            side,
+            network,
+        });
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<StartNewSandbox, _>(
+            event.id,
+            ANSWER_WITHIN,
+            make::fill_form(shared, event.stream, spec, here, asked),
+        ))
+    }
+
+    fn make_from_form(
+        &mut self,
+        event: Event<MakeFromForm>,
+    ) -> Result<Answer<MakeFromFormReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<MakeFromForm, _>(
+            event.id,
+            ANSWER_WITHIN,
+            make::from_form(shared, event.stream, event.payload),
+        ))
+    }
+
+    fn make_sandbox(
+        &mut self,
+        event: Event<MakeSandbox>,
+    ) -> Result<Answer<MakeSandboxReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        let id = event.id.clone();
+        Ok(later::<MakeSandbox, _>(
+            event.id,
+            CONFIRM_WITHIN + MAKE_WITHIN,
+            make::make(shared, id, event.payload.spec),
+        ))
+    }
+
+    fn run_in_sandbox(
+        &mut self,
+        event: Event<RunInSandbox>,
+    ) -> Result<Answer<RunInSandboxReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        let id = event.id.clone();
+        Ok(later::<RunInSandbox, _>(
+            event.id,
+            CONFIRM_WITHIN + ANSWER_WITHIN,
+            make::run_in(shared, id, event.payload.work),
+        ))
+    }
+}
+
+fn new_sandbox_here(terminal: &str) -> Result<(), String> {
+    let folder = mozaic_reactor::query(terminal, &mozaic_terminal::Cwd {})?
+        .ok_or("This terminal hasn't said which folder it's in yet")?;
+    make::show_form(&make::spec_of(folder), None, Some(terminal.to_owned()))
 }

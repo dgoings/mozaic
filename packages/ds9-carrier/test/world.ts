@@ -36,6 +36,19 @@ export const alive = (pid: number): boolean => {
   }
 }
 
+const live = new Set<World>()
+
+const killed = (pid: number): void => {
+  for (const target of [-pid, pid])
+    try {
+      process.kill(target, "SIGKILL")
+    } catch {}
+}
+
+process.once("exit", () => {
+  for (const world of live) world.killNow()
+})
+
 export class World {
   readonly root = mkdtempSync(join(tmpdir(), "mozaic-ds9-"))
   readonly sandboxes = join(this.root, "sandboxes")
@@ -45,6 +58,7 @@ export class World {
   readonly carriers: Carrier[] = []
 
   constructor() {
+    live.add(this)
     mkdirSync(join(this.home, "workspace"), { recursive: true })
     mkdirSync(join(this.state, "boxes"), { recursive: true })
     mkdirSync(join(this.root, "bin"))
@@ -93,7 +107,9 @@ export class World {
       "--",
       ...command,
     ]
-    const carrier = new Carrier(spawn("node", args, { env: { ...process.env, MOZAIC_TERMINAL: terminal } }))
+    const carrier = new Carrier(
+      spawn("node", args, { env: { ...process.env, MOZAIC_TERMINAL: terminal }, detached: true }),
+    )
     this.carriers.push(carrier)
     return carrier
   }
@@ -127,18 +143,19 @@ export class World {
     return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(Number) : []
   }
 
+  killNow(): void {
+    for (const carrier of this.carriers) if (carrier.child.pid) killed(carrier.child.pid)
+    for (const pid of this.pids()) killed(pid)
+  }
+
   async end(): Promise<void> {
-    for (const carrier of this.carriers) carrier.child.kill("SIGKILL")
     const pids = this.pids()
-    for (const pid of pids)
-      for (const target of [-pid, pid])
-        try {
-          process.kill(target, "SIGKILL")
-        } catch {}
+    this.killNow()
     await until("every fake process to end", () => pids.every((pid) => !alive(pid)))
     await until("every carrier to end", () =>
       this.carriers.every((carrier) => carrier.child.exitCode !== null || carrier.child.signalCode !== null),
     )
+    live.delete(this)
     rmSync(this.root, { recursive: true, force: true })
   }
 }
