@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cargo test -p control-extension --lib","load":"1.98","result":"passed","seconds":0.01,"title":"control-extension unit tests","where":"laptop"}}
