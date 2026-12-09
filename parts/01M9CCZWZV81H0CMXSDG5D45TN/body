@@ -1,0 +1,1 @@
+From the palette with two terminals, the form uses the first terminal's folder, not the focused one, because extensions/ds9/src/making.rs:28-33 falls back to the first terminal when no panel in `here` is marked front (none is while the palette is open). It can upload the wrong folder, even the home folder.
