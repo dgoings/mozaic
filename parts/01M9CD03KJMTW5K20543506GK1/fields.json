@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cd /tmp/mozaic-wt-window \u0026\u0026 scripts/heavy scripts/window \u003cscratch\u003e/reports/Z1/tour.ts","load":"4.51 4.95 3.99","result":"passed","seconds":48.98,"title":"window: extension tour","where":"laptop"}}
