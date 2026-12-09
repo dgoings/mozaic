@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/heavy cargo test -p control-extension","load":"1.34","result":"passed","seconds":0.2,"title":"control tests","where":"laptop"}}
