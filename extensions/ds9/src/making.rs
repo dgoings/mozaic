@@ -341,6 +341,7 @@ pub fn room_to_ask(asking: usize) -> Result<(), String> {
 pub fn within_minutes(step: &str) -> u32 {
     match step {
         CREATE => 45,
+        crate::back::BRING_BACK => 30,
         _ => 15,
     }
 }

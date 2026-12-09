@@ -6,11 +6,22 @@ use mozaic_ui::{
 };
 use serde_json::json;
 
+use crate::back::{BRANCH, NOTHING, PATCH};
 use crate::boxes::{CLAUDE, side_label};
+use crate::folds::Refused;
 use crate::making;
-use crate::mozaic_ds9::{MakeFailure, Making, PACKAGE, Sandbox, Side, TerminalUse};
+use crate::mozaic_ds9::{BroughtBack, MakeFailure, Making, PACKAGE, Sandbox, Side, TerminalUse};
+
+pub struct Work<'a> {
+    pub brought: Option<&'a BroughtBack>,
+    pub refused: Option<&'a Refused>,
+    pub bringing: bool,
+    pub removing: bool,
+    pub folder: Option<&'a str>,
+}
 
 pub struct Shown<'a> {
+    pub work: &'a dyn Fn(&str) -> Work<'a>,
     pub sandboxes: Option<&'a [Sandbox]>,
     pub failed: Option<&'a str>,
     pub in_use: &'a [TerminalUse],
@@ -159,7 +170,79 @@ fn actions(sandbox: &Sandbox, front: Option<&str>, used: bool) -> Vec<Action> {
     } else {
         actions.push(action("Start", "start-sandbox", name));
     }
+    actions.push(action("Bring back", "bring-back", name));
+    actions.push(Action {
+        confirm: Some(format!(
+            "Remove {}? Claude's sessions in it end first. DS9 backs up its work by pushing it, and keeps the sandbox if it can't.",
+            sandbox.name
+        )),
+        ..action("Remove…", "remove-sandbox", name)
+    });
     actions
+}
+
+fn open_patch(path: &str) -> Action {
+    Action {
+        label: "Open".to_owned(),
+        request: "mozaic:file/open".to_owned(),
+        payload: json!({ "path": path, "beside": null }).to_string(),
+        strm: None,
+        confirm: None,
+    }
+}
+
+fn brought_row(brought: &BroughtBack, folder: Option<&str>) -> ListEntry {
+    let (detail, actions) = match brought.kind.as_str() {
+        BRANCH => (
+            match folder {
+                Some(folder) => format!("on {} in {folder}", brought.r#where),
+                None => format!("on {}", brought.r#where),
+            },
+            Vec::new(),
+        ),
+        PATCH => (brought.r#where.clone(), vec![open_patch(&brought.r#where)]),
+        NOTHING => ("nothing new to bring back".to_owned(), Vec::new()),
+        _ => (brought.r#where.clone(), Vec::new()),
+    };
+    ListEntry {
+        actions,
+        ..entry(Row {
+            tone: Some(Tone::Ok),
+            label: "Work brought back".to_owned(),
+            detail: Some(detail),
+            panel: None,
+        })
+    }
+}
+
+fn work_rows(work: &Work) -> Vec<ListEntry> {
+    let mut rows = Vec::new();
+    let busy = [
+        (work.bringing, "Bringing its work back…"),
+        (work.removing, "Removing…"),
+    ];
+    for (running, label) in busy {
+        if running {
+            rows.push(entry(Row {
+                tone: Some(Tone::Info),
+                label: label.to_owned(),
+                detail: None,
+                panel: None,
+            }));
+        }
+    }
+    if let Some(brought) = work.brought {
+        rows.push(brought_row(brought, work.folder));
+    }
+    if let Some(refused) = work.refused {
+        rows.push(entry(Row {
+            tone: Some(Tone::Bad),
+            label: refused.label.clone(),
+            detail: Some(refused.reason.clone()),
+            panel: None,
+        }));
+    }
+    rows
 }
 
 fn entry(row: Row) -> ListEntry {
@@ -226,6 +309,7 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
             panel: Some(used.terminal.clone()),
         })
     }));
+    rows.extend(work_rows(&(shown.work)(&sandbox.name)));
     if let Some(reason) = shown.failures.get(&sandbox.name) {
         rows.push(entry(Row {
             tone: Some(Tone::Bad),

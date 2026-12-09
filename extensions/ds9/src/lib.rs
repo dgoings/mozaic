@@ -3,7 +3,10 @@ mod mozaic_ds9 {
     include!(concat!(env!("OUT_DIR"), "/package.rs"));
 }
 
+mod back;
 mod boxes;
+#[cfg(feature = "reactor")]
+mod bringing;
 #[cfg(feature = "folds")]
 mod folds;
 #[cfg(feature = "folds")]

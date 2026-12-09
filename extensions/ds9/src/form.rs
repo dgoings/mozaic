@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::making::ADAPTER_HOSTS;
-use crate::mozaic_ds9::{Network, NewSandboxOpened, NewSandboxRefused, PACKAGE, Side};
+use crate::mozaic_ds9::{MakeFailure, Network, NewSandboxOpened, NewSandboxRefused, PACKAGE, Side};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -11,6 +11,22 @@ pub struct Form {
     pub opened: Option<NewSandboxOpened>,
     pub refused: Option<NewSandboxRefused>,
     pub confirmed: Option<String>,
+    pub made: bool,
+    pub failed: Option<String>,
+}
+
+impl Form {
+    pub fn made(&mut self, name: &str) {
+        if self.confirmed.as_deref() == Some(name) {
+            self.made = true;
+        }
+    }
+
+    pub fn failed(&mut self, failure: &MakeFailure) {
+        if self.confirmed.as_deref() == Some(failure.name.as_str()) {
+            self.failed = Some(failure.reason.clone());
+        }
+    }
 }
 
 fn row(tone: Tone, label: String, detail: Option<String>) -> Block {
@@ -142,11 +158,20 @@ fn make_button(opened: &NewSandboxOpened) -> Action {
 
 pub fn blocks(form: &Form) -> Vec<Block> {
     if let Some(name) = &form.confirmed {
-        return vec![row(
-            Tone::Ok,
-            format!("Making {name}"),
-            Some("Sandboxes shows how it goes, and you can close this.".to_owned()),
-        )];
+        let (tone, label, detail) = match (&form.failed, form.made) {
+            (Some(reason), _) => (Tone::Bad, format!("Couldn't make {name}"), reason.clone()),
+            (None, true) => (
+                Tone::Ok,
+                format!("Made {name}"),
+                "It's in Sandboxes, ready for Claude. You can close this.".to_owned(),
+            ),
+            (None, false) => (
+                Tone::Info,
+                format!("Making {name}"),
+                "Sandboxes shows how it goes, and you can close this.".to_owned(),
+            ),
+        };
+        return vec![row(tone, label, Some(detail))];
     }
     if let Some(refused) = &form.refused {
         return vec![row(
@@ -225,6 +250,30 @@ mod tests {
             .collect();
         assert_eq!(names, ["name", "side", "network"]);
         assert!(text(&blocks[1]).contains("In the cloud, stops after 8h"));
+    }
+
+    #[test]
+    fn the_form_says_making_then_made_or_why_it_could_not_with_the_sandboxs_name() {
+        let mut form = Form {
+            opened: Some(opened(None, &[])),
+            confirmed: Some("ds9-api-k3x9q".into()),
+            ..Form::default()
+        };
+        let label = |form: &Form| match &blocks(form)[0] {
+            Block::Row(row) => row.label.clone(),
+            other => panic!("{}", text(other)),
+        };
+        assert_eq!(label(&form), "Making ds9-api-k3x9q");
+        form.made("ds9-other-a1b2c");
+        assert_eq!(label(&form), "Making ds9-api-k3x9q");
+        form.made("ds9-api-k3x9q");
+        assert_eq!(label(&form), "Made ds9-api-k3x9q");
+        form.made = false;
+        form.failed(&MakeFailure {
+            name: "ds9-api-k3x9q".into(),
+            reason: "no room".into(),
+        });
+        assert_eq!(label(&form), "Couldn't make ds9-api-k3x9q");
     }
 
     #[test]

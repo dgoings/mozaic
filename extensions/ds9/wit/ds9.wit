@@ -94,6 +94,22 @@ interface types {
     name: string,
     reason: string,
   }
+
+  /// Where a sandbox's work went when it was last brought back to this Mac. `kind` is `branch`, `patch`, or `nothing` when there was nothing new; `where` is the branch in the folder it was made from, or the patch file's full path. `turns` counts the turns Claude had started and finished in it when the bring-back began.
+  record brought-back {
+    kind: string,
+    where: string,
+    turns: u32,
+  }
+
+  /// What Mozaic knows about a sandbox's work: how it was made (`upload`, or owner/name@branch) and from which folder, when Mozaic made it; the turns Claude has started and finished in it; whether Claude is working there now; and where its work went when it was last brought back.
+  record work-state {
+    source: option<string>,
+    folder: option<string>,
+    turns: u32,
+    working: bool,
+    brought: option<brought-back>,
+  }
 }
 
 interface facts {
@@ -191,6 +207,32 @@ interface facts {
   record new-sandbox-confirmed {
     name: string,
   }
+
+  /// Sandbox `sandbox`'s work was brought back to this Mac: on the branch `where` in the folder it was made from, in the patch file `where`, or, with kind `nothing`, there was nothing new. `turns` counts Claude's turns in it when the bring-back began.
+  record work-brought-back {
+    sandbox: string,
+    kind: string,
+    where: string,
+    turns: u32,
+  }
+
+  /// Sandbox `sandbox`'s work couldn't be brought back, for `reason`.
+  record bring-back-failed {
+    sandbox: string,
+    reason: string,
+  }
+
+  /// Mozaic didn't remove sandbox `sandbox`, or DS9 refused to, for `reason`.
+  record remove-refused {
+    sandbox: string,
+    reason: string,
+  }
+
+  /// DS9 removed sandbox `name` from `side`, after backing up its work.
+  record sandbox-removed {
+    name: string,
+    side: side,
+  }
 }
 
 interface requests {
@@ -219,17 +261,22 @@ interface requests {
   make-sandbox: func(spec: sandbox-spec) -> result<string, string>;
   /// Opens a terminal whose Claude runs in a sandbox, `work.sandbox` or one made from `work.spec`, sends it `work.prompt`, and answers with the terminal's stream. A new sandbox gets the prompt once it's made; read what Claude did with mozaic:agent's `last-turns` or its turn facts.
   run-in-sandbox: func(work: sandbox-work) -> result<string, string>;
+  /// Brings sandbox `name`'s work back to this Mac without changing anything already there: a sandbox cloned from GitHub onto a new branch ds9/<name> in the folder it was made from (ds9/<name>-2 and on when that branch has other work), an uploaded one as a new patch file. Answers with the branch or the patch's path.
+  bring-back: func(name: string) -> result<string, string>;
+  /// Removes sandbox `name` once its work is safe, ending the Claude sessions in it first. One cloned from GitHub goes through ds9 rm, which pushes its work first and refuses if it can't. An uploaded one is never removed by Mozaic, since DS9 removes it only with --force: it says where the work is and the command to run yourself.
+  remove-sandbox: func(name: string) -> result<_, string>;
 }
 
 interface folds {
   use facts.{
     sandboxes-listed, listing-failed, sandbox-used, sandbox-left, terminal-working, sandbox-failed, job-started, job-ended,
-    make-started, sandbox-made, make-failed, new-sandbox-opened, new-sandbox-refused, new-sandbox-confirmed
+    make-started, sandbox-made, make-failed, new-sandbox-opened, new-sandbox-refused, new-sandbox-confirmed,
+    work-brought-back, bring-back-failed, remove-refused, sandbox-removed
   };
 }
 
 interface queries {
-  use types.{sandbox, terminal-use, listed-state, job, making, make-failure};
+  use types.{sandbox, terminal-use, listed-state, job, making, make-failure, work-state};
   use mozaic:ui/section@0.1.0.{block, here};
 
   /// Your sandboxes as `ds9 ls` last listed them.
@@ -252,6 +299,8 @@ interface queries {
   new-sandbox-form: func() -> list<block>;
   /// The folder a New sandbox form is for, so ⌘P brings the open one in front.
   new-sandbox-key: func() -> option<string>;
+  /// What Mozaic knows about sandbox `name`'s work, for ds9's reactor: how it was made, Claude's turns in it, and where its work was last brought back.
+  work-of: func(name: string) -> work-state;
 }
 
 interface settings {
