@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use mozaic_agent::TurnFinished;
 use mozaic_attention::{Clear, Raise, Severity, SignalRaised};
-use mozaic_catalog::{Extension, Installed};
+use mozaic_catalog::{Extension, ExtensionsLoaded, Installed, ReadWit, ReadWitReply};
 use mozaic_git::BranchChanged;
 use mozaic_reactor::Restarted;
 use mozaic_schedules::ScheduleFired;
@@ -17,10 +17,13 @@ use crate::cap::Verdict;
 use crate::guard::Admit;
 use crate::limits::{MOST_ALL_STARTS, MOST_STARTS, MOST_WORKFLOWS};
 use crate::mozaic_workflows::{
-    Held, Import, ImportReply, Listed, OpenRuns, Outcome, PACKAGE, Reactor, Remove, RemoveReply,
-    Restore, RestoreReply, RunNow, RunNowReply, RunStarted, Save, SaveReply, Switch, SwitchReply,
-    Triggers, TriggersReply, Version, Workflow, WorkflowRemoved, WorkflowSaved, WorkflowSwitched,
-    Workflows,
+    AddStep, AddStepReply, Clock, ClockNoted, Draft, DraftChanged, DraftDropped, DraftWhen,
+    DraftWhenReply, Drafted, Edit, EditReply, Held, Import, ImportReply, Listed, NotedTriggers,
+    Open, OpenReply, OpenRuns, Opened, Outcome, PACKAGE, Reactor, Remove, RemoveReply, RemoveStep,
+    RemoveStepReply, RequestChoices, RequestChoicesReply, Restore, RestoreReply, RunNow,
+    RunNowReply, RunStarted, Save, SaveReply, StepKind, Switch, SwitchReply, Triggers,
+    TriggersNoted, TriggersReply, Version, WhenKind, Workflow, WorkflowOpened, WorkflowRemoved,
+    WorkflowSaved, WorkflowSwitched, Workflows,
 };
 use crate::routes::Routes;
 use crate::run::{self, Queued};
@@ -28,7 +31,7 @@ use crate::time::now_ms;
 use crate::triggers::{
     BLOCK_FINISHED, BRANCH_CHANGED, SIGNAL_RAISED, TASK_MOVED, TODO_ADDED, TODO_DONE, TURN_FINISHED,
 };
-use crate::{backup, clean, prompting, scheduling, triggers};
+use crate::{backup, choices, clean, clock, draft, drafting, prompting, scheduling, triggers};
 
 const ATTENTION: &str = mozaic_attention::PACKAGE;
 const SCHEDULE: &str = "schedule";
@@ -77,6 +80,13 @@ impl Restarted for Keeper {
                 eprintln!("couldn't read the workflows to hear their triggers: {reason}")
             }
         }
+        match mozaic_reactor::query(mozaic_catalog::PACKAGE, &Installed {}) {
+            Ok(installed) => note_triggers(&installed, None),
+            Err(reason) => {
+                eprintln!("couldn't read which facts a workflow can start from: {reason}")
+            }
+        }
+        refresh_clock();
         Ok(())
     }
 }
@@ -205,6 +215,22 @@ fn store(given: Workflow, caused_by: &str) -> Result<Stored, String> {
         before,
         after: Some(workflow),
     })
+}
+
+fn editing(edit: &Edit, caused_by: &str) -> Result<Stored, String> {
+    let drafted = mozaic_reactor::query(
+        PACKAGE,
+        &Drafted {
+            id: edit.id.clone(),
+        },
+    )?;
+    let saved = if edit.id.is_empty() {
+        None
+    } else {
+        Some(held(&edit.id)?.workflow)
+    };
+    let workflow = drafting::build(edit, &drafted, saved.as_ref())?;
+    store(workflow, caused_by)
 }
 
 fn switching(id: &str, on: bool, caused_by: &str) -> Result<Option<(Workflow, Workflow)>, String> {
@@ -385,6 +411,125 @@ fn answer<T: Send>(result: Result<T, String>) -> Answer<mozaic_wit_json::WitResu
     Answer::Now(result.into())
 }
 
+fn note_triggers(installed: &[Extension], caused_by: Option<&str>) {
+    let docs = triggers::docs(installed);
+    let noted = mozaic_reactor::query(PACKAGE, &NotedTriggers {}).unwrap_or_default();
+    if noted == docs {
+        return;
+    }
+    if let Err(reason) = mozaic_reactor::emit(
+        PACKAGE,
+        &TriggersNoted { triggers: docs },
+        caused_by.map(run::cause),
+    ) {
+        eprintln!("couldn't note the facts a workflow can start from: {reason}");
+    }
+}
+
+fn refresh_clock() {
+    mozaic_reactor::spawn(async {
+        let Some(offset) = clock::read().await else {
+            return;
+        };
+        let noted = mozaic_reactor::query(PACKAGE, &Clock {}).ok().flatten();
+        if noted != Some(offset) {
+            let fact = ClockNoted {
+                offset_minutes: offset,
+            };
+            if let Err(reason) = mozaic_reactor::emit(PACKAGE, &fact, None) {
+                eprintln!("couldn't note the time zone: {reason}");
+            }
+        }
+    });
+}
+
+fn opened_draft() -> Result<(String, Draft), String> {
+    let id = mozaic_reactor::query(PACKAGE, &Opened {})?.ok_or_else(|| {
+        "pick a workflow from the list, or New workflow, before changing its steps".to_owned()
+    })?;
+    let drafted = mozaic_reactor::query(PACKAGE, &Drafted { id: id.clone() })?;
+    Ok((id, drafted))
+}
+
+fn drafted(id: &str, before: &Draft, after: Draft, caused_by: &str) {
+    if after != *before {
+        run::record(
+            &DraftChanged {
+                id: id.to_owned(),
+                draft: after,
+            },
+            caused_by,
+        );
+    }
+}
+
+fn refused_when(draft: &Draft, when: WhenKind) -> Result<(), String> {
+    if when == WhenKind::Manual {
+        return Ok(());
+    }
+    let sent = draft
+        .steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| step.kind == StepKind::Request);
+    for (at, step) in sent {
+        let request = step.request.as_deref().unwrap_or_default();
+        if !clean::allowed_unattended(request) {
+            return Err(clean::unattended_refusal(at + 1, request));
+        }
+    }
+    Ok(())
+}
+
+fn offered_step(request: &str, draft: &Draft) -> Result<(), String> {
+    clean::sendable(request)?;
+    if draft.when != WhenKind::Manual && !clean::allowed_unattended(request) {
+        return Err(clean::unattended_refusal(draft.steps.len() + 1, request));
+    }
+    let installed = mozaic_reactor::query(mozaic_catalog::PACKAGE, &Installed {})
+        .map_err(|reason| format!("couldn't tell which extensions are installed: {reason}"))?;
+    if clean::offers(&installed, request) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{request} isn't a request an installed extension offers"
+        ))
+    }
+}
+
+async fn sample_for(request: &str) -> Option<String> {
+    let (package, name) = request.split_once('/')?;
+    let installed = mozaic_reactor::query(mozaic_catalog::PACKAGE, &Installed {}).ok()?;
+    let folder = installed
+        .iter()
+        .find(|extension| extension.pkg == package)?
+        .folder
+        .clone();
+    let reply = mozaic_reactor::request(mozaic_catalog::PACKAGE, &ReadWit { folder })
+        .await
+        .ok()?;
+    let ReadWitReply::Ok { value } = reply else {
+        return None;
+    };
+    let bytes = mozaic_reactor::content::read(&value.content).ok()?;
+    draft::sample_args(&String::from_utf8_lossy(&bytes), name)
+}
+
+async fn add_request_step(id: String, request: String, caused_by: String) {
+    let args = sample_for(&request).await;
+    let Ok(current) = mozaic_reactor::query(PACKAGE, &Drafted { id: id.clone() }) else {
+        return;
+    };
+    let step = crate::mozaic_workflows::DraftStep {
+        kind: StepKind::Request,
+        request: Some(request),
+        args: Some(args.unwrap_or_else(|| "{}".to_owned())),
+    };
+    if let Ok(next) = draft::with_step(&current, step) {
+        drafted(&id, &current, next, &caused_by);
+    }
+}
+
 fn trigger_docs() -> Result<Vec<crate::mozaic_workflows::TriggerDoc>, String> {
     let installed =
         mozaic_reactor::query(mozaic_catalog::PACKAGE, &Installed {}).unwrap_or_default();
@@ -444,6 +589,105 @@ impl Reactor for Keeper {
                 }
                 stored.id
             });
+        Ok(answer(done))
+    }
+
+    fn extensions_loaded(&mut self, event: Event<ExtensionsLoaded>) -> Result<(), String> {
+        note_triggers(&event.payload.extensions, Some(&event.id));
+        Ok(())
+    }
+
+    fn open(&mut self, event: Event<Open>) -> Result<Answer<OpenReply>, String> {
+        let id = event.payload.id;
+        let done = (|| {
+            if let Some(id) = id.as_deref().filter(|id| !id.is_empty()) {
+                held(id)?;
+            }
+            let current = mozaic_reactor::query(PACKAGE, &Opened {})?;
+            if current != id {
+                run::record(&WorkflowOpened { id }, &event.id);
+            }
+            Ok(())
+        })();
+        refresh_clock();
+        Ok(answer(done))
+    }
+
+    fn draft_when(&mut self, event: Event<DraftWhen>) -> Result<Answer<DraftWhenReply>, String> {
+        let when = event.payload.when;
+        let done = opened_draft().and_then(|(id, current)| {
+            refused_when(&current, when)?;
+            drafted(&id, &current, draft::with_when(&current, when), &event.id);
+            Ok(())
+        });
+        Ok(answer(done))
+    }
+
+    fn add_step(&mut self, event: Event<AddStep>) -> Result<Answer<AddStepReply>, String> {
+        let AddStep { kind, request } = event.payload;
+        let done = opened_draft().and_then(|(id, current)| {
+            draft::with_step(&current, draft::bare(kind))?;
+            match kind {
+                StepKind::Request => {
+                    let request = request
+                        .ok_or_else(|| "name the request the step sends".to_owned())?
+                        .trim()
+                        .to_owned();
+                    offered_step(&request, &current)?;
+                    mozaic_reactor::spawn(add_request_step(id, request, event.id.clone()));
+                }
+                other => {
+                    let step = draft::bare(other);
+                    drafted(&id, &current, draft::with_step(&current, step)?, &event.id);
+                }
+            }
+            Ok(())
+        });
+        Ok(answer(done))
+    }
+
+    fn remove_step(&mut self, event: Event<RemoveStep>) -> Result<Answer<RemoveStepReply>, String> {
+        let done = opened_draft().and_then(|(id, current)| {
+            drafted(&id, &current, draft::without_last(&current)?, &event.id);
+            Ok(())
+        });
+        Ok(answer(done))
+    }
+
+    fn request_choices(
+        &mut self,
+        _event: Event<RequestChoices>,
+    ) -> Result<Answer<RequestChoicesReply>, String> {
+        let done = mozaic_reactor::query(mozaic_catalog::PACKAGE, &Installed {})
+            .map_err(|reason| format!("couldn't tell which extensions are installed: {reason}"))
+            .map(|installed| {
+                let when = opened_draft().map_or(WhenKind::Manual, |(_, draft)| draft.when);
+                let only = |kind: &str| {
+                    clean::sendable(kind).is_ok()
+                        && (when == WhenKind::Manual || clean::allowed_unattended(kind))
+                };
+                choices::request_entries(&installed, &only)
+            });
+        Ok(answer(done))
+    }
+
+    fn edit(&mut self, event: Event<Edit>) -> Result<Answer<EditReply>, String> {
+        let edit = event.payload;
+        let done = editing(&edit, &event.id).map(|stored| {
+            if let Some(after) = &stored.after {
+                self.applied(stored.before.as_ref(), Some(after));
+            }
+            if edit.id.is_empty() {
+                run::record(
+                    &WorkflowOpened {
+                        id: Some(stored.id.clone()),
+                    },
+                    &event.id,
+                );
+                run::record(&DraftDropped { id: String::new() }, &event.id);
+            }
+            stored.id
+        });
         Ok(answer(done))
     }
 
