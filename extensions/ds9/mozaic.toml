@@ -19,6 +19,9 @@ not-tools = [
   "make-failures",
   "new-sandbox-form",
   "new-sandbox-key",
+  "bring-back",
+  "remove-sandbox",
+  "work-of",
 ]
 
 [[tool]]

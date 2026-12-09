@@ -21,15 +21,17 @@ use serde_json::json;
 use crate::boxes::{
     self, CLAUDE, Clock, named, pick, provider_id, sandbox_of, side_label, side_word,
 };
+use crate::bringing;
 use crate::link;
 use crate::make::{self, CONFIRM_WITHIN, MAKE_WITHIN};
 use crate::mozaic_ds9::{
-    InUse, ListedState, Listing, ListingFailed, MakeFromForm, MakeFromFormReply, MakeSandbox,
-    MakeSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox, OpenInSandboxReply, PACKAGE,
-    Reactor, Refresh, RefreshReply, RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed,
-    SandboxLeft, SandboxPicks, SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes,
-    SandboxesListed, Settings, StartNewSandbox, StartNewSandboxReply, StartSandbox,
-    StartSandboxReply, StopSandbox, StopSandboxReply, TerminalWorking, UseSandbox, UseSandboxReply,
+    BringBack, BringBackReply, InUse, ListedState, Listing, ListingFailed, MakeFromForm,
+    MakeFromFormReply, MakeSandbox, MakeSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox,
+    OpenInSandboxReply, PACKAGE, Reactor, Refresh, RefreshReply, RemoveSandbox, RemoveSandboxReply,
+    RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed, SandboxLeft, SandboxPicks,
+    SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes, SandboxesListed, Settings,
+    StartNewSandbox, StartNewSandboxReply, StartSandbox, StartSandboxReply, StopSandbox,
+    StopSandboxReply, TerminalWorking, UseSandbox, UseSandboxReply,
 };
 use crate::provider::{self, Folders};
 
@@ -40,6 +42,8 @@ const LIST_WITHIN_MS: u32 = 30_000;
 const ACT_WITHIN_MS: u32 = 120_000;
 pub const PROBE_WITHIN_MS: u32 = 10_000;
 const ANSWER_WITHIN: Duration = Duration::from_secs(150);
+const BRING_BACK_WITHIN: Duration = Duration::from_secs(32 * 60);
+const REMOVE_WITHIN: Duration = Duration::from_secs(17 * 60);
 const MOST_LISTING: usize = 1024 * 1024;
 const MOST_SAID: usize = 64 * 1024;
 const MOST_REASON: usize = 400;
@@ -69,6 +73,9 @@ pub struct Shared {
     pub driving: RefCell<HashSet<String>>,
     pub made_waiters: Waiters<Vec<oneshot::Sender<Result<(), String>>>>,
     pub confirming: Waiters<oneshot::Sender<String>>,
+    pub bringing: RefCell<HashSet<String>>,
+    pub form_streams: RefCell<HashMap<String, String>>,
+    pub removing: RefCell<HashSet<String>>,
 }
 
 impl Shared {
@@ -896,6 +903,27 @@ impl Reactor for Ds9 {
             event.id,
             CONFIRM_WITHIN + ANSWER_WITHIN,
             make::run_in(shared, id, event.payload.work),
+        ))
+    }
+
+    fn bring_back(&mut self, event: Event<BringBack>) -> Result<Answer<BringBackReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<BringBack, _>(
+            event.id,
+            BRING_BACK_WITHIN,
+            bringing::bring_back(shared, event.payload.name),
+        ))
+    }
+
+    fn remove_sandbox(
+        &mut self,
+        event: Event<RemoveSandbox>,
+    ) -> Result<Answer<RemoveSandboxReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<RemoveSandbox, _>(
+            event.id,
+            REMOVE_WITHIN,
+            bringing::remove(shared, event.payload.name),
         ))
     }
 }

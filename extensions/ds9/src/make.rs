@@ -11,7 +11,9 @@ use mozaic_wit_json::WitResult;
 use mozaic_workspace::{AddPanel, Opened};
 use serde_json::json;
 
+use crate::back::{self, Pick};
 use crate::boxes::pick;
+use crate::bringing;
 use crate::jobs::{self, Ended, Launch};
 use crate::link;
 use crate::making::{
@@ -19,7 +21,7 @@ use crate::making::{
     front_folder,
 };
 use crate::mozaic_ds9::{
-    Jobs, MakeFailed, MakeFailure, MakeFromForm, MakeStarted, Makes, Making, Network,
+    InUse, Jobs, MakeFailed, MakeFailure, MakeFromForm, MakeStarted, Makes, Making, Network,
     NewSandboxConfirmed, NewSandboxOpened, NewSandboxRefused, PACKAGE, SandboxMade, SandboxSpec,
     SandboxWork,
 };
@@ -249,14 +251,11 @@ fn launch_for<'a>(
 
 async fn run_step(shared: &Rc<Shared>, step: &'static str, made: &MakeStarted) -> Ended {
     let Some(node) = node_path(shared).await else {
-        return Ended {
-            ok: false,
-            said: NO_NODE.to_owned(),
-        };
+        return Ended::failed(NO_NODE);
     };
     match launch_for(step, made, &node) {
         Ok(launch) => jobs::run_job(Rc::clone(shared), launch).await,
-        Err(said) => Ended { ok: false, said },
+        Err(said) => Ended::failed(said),
     }
 }
 
@@ -277,7 +276,8 @@ async fn drive(
     let upload = making::repo_from_source(&made.source).is_none();
     let result = loop {
         if let Some((id, step)) = running.take() {
-            let ended = jobs::adopt(Rc::clone(&shared), id).await;
+            let within = making::within_minutes(&step);
+            let ended = jobs::adopt(Rc::clone(&shared), id, within).await;
             last = Some(Step {
                 step,
                 ok: ended.ok,
@@ -303,9 +303,11 @@ async fn drive(
             Next::Failed(reason) => break Err(reason),
         }
     };
-    let recorded = match &result {
+    let form = shared.form_streams.borrow_mut().remove(&made.name);
+    let mut streams = std::iter::once(PACKAGE.to_owned()).chain(form);
+    let recorded = streams.try_for_each(|stream| match &result {
         Ok(()) => mozaic_reactor::emit(
-            PACKAGE,
+            &stream,
             &SandboxMade {
                 name: made.name.clone(),
                 side: made.side,
@@ -316,7 +318,7 @@ async fn drive(
             None,
         ),
         Err(reason) => mozaic_reactor::emit(
-            PACKAGE,
+            &stream,
             &MakeFailed {
                 make_failure: MakeFailure {
                     name: made.name.clone(),
@@ -325,7 +327,7 @@ async fn drive(
             },
             None,
         ),
-    };
+    });
     if let Err(reason) = recorded {
         eprintln!("couldn't record how making {} went: {reason}", made.name);
     }
@@ -347,13 +349,7 @@ pub fn resume(shared: &Rc<Shared>) {
         {
             continue;
         }
-        mozaic_reactor::spawn({
-            let shared = Rc::clone(shared);
-            let id = job.id.clone();
-            async move {
-                jobs::adopt(shared, id).await;
-            }
-        });
+        mozaic_reactor::spawn(bringing::adopted(Rc::clone(shared), job.clone()));
     }
     for making in makes {
         if !shared.driving.borrow_mut().insert(making.name.clone()) {
@@ -483,6 +479,12 @@ pub async fn from_form(
     };
     let name = begin(&shared, plan).await?;
     mozaic_reactor::emit(&stream, &NewSandboxConfirmed { name: name.clone() }, None)?;
+    if stream != PACKAGE {
+        shared
+            .form_streams
+            .borrow_mut()
+            .insert(name.clone(), stream.clone());
+    }
     if let Some(asked) = form.asked
         && let Some(waiting) = shared.confirming.borrow_mut().remove(&asked)
     {
@@ -493,8 +495,8 @@ pub async fn from_form(
 
 async fn confirmed(shared: &Rc<Shared>, spec: SandboxSpec, asked: &str) -> Result<String, String> {
     let look = look(&spec.folder).await?;
-    if look.repo.is_some() {
-        let plan = plan_for(shared, &spec, &look);
+    let plan = plan_for(shared, &spec, &look);
+    if !back::asks_first(look.repo.is_some(), plan.side) {
         return begin(shared, plan).await;
     }
     making::room_to_ask(shared.confirming.borrow().len())?;
@@ -512,7 +514,7 @@ async fn confirmed(shared: &Rc<Shared>, spec: SandboxSpec, asked: &str) -> Resul
         _ => {
             shared.confirming.borrow_mut().remove(asked);
             Err(format!(
-                "Nobody confirmed making a sandbox from {}, which would upload it",
+                "Nobody confirmed making a sandbox from {}",
                 spec.folder
             ))
         }
@@ -523,6 +525,15 @@ pub async fn make(shared: Rc<Shared>, asked: String, spec: SandboxSpec) -> Resul
     let name = confirmed(&shared, spec, &asked).await?;
     wait_made(&shared, &name).await?;
     Ok(name)
+}
+
+fn users_of(name: &str) -> Vec<(String, bool)> {
+    mozaic_reactor::query(PACKAGE, &InUse {})
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|used| used.sandbox == name)
+        .map(|used| (used.terminal, used.working))
+        .collect()
 }
 
 async fn prompt(terminal: &str, text: &str) -> Result<(), String> {
@@ -550,7 +561,17 @@ pub async fn run_in(
         return Err(format!("The prompt is over {} KB", MOST_PROMPT / 1024));
     }
     let (name, fresh) = match (work.sandbox, work.spec) {
-        (Some(name), _) => (claude_sandbox(&shared, &name).await?.name, false),
+        (Some(name), _) => {
+            let name = claude_sandbox(&shared, &name).await?.name;
+            match back::terminal_for(&users_of(&name)) {
+                Pick::Reuse(terminal) => {
+                    prompt(&terminal, &work.prompt).await?;
+                    return Ok(terminal);
+                }
+                Pick::Full => return Err(back::full_said(&name)),
+                Pick::New => (name, false),
+            }
+        }
         (None, Some(spec)) => (confirmed(&shared, spec, &asked).await?, true),
         (None, None) => return Err("Name a sandbox, or say how to make one".to_owned()),
     };

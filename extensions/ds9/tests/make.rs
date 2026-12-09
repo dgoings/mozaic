@@ -181,7 +181,9 @@ fn finished(rig: &Rig, job: &Launched, stdout: &str) {
     mozaic_test::until("the job to end", || {
         (rig.facts::<JobEnded>(DS9).len() > count).then_some(())
     });
-    assert!(!job.file.exists());
+    mozaic_test::until("the job file to be removed", || {
+        (!job.file.exists()).then_some(())
+    });
 }
 
 fn runtime(rig: &Rig, name: &str) {

@@ -52,7 +52,7 @@ import { answered, entriesAnswered, failure, requested, settingsSaved } from "./
 import { useCatalog, useStoredApps } from "./Sidebar.tsx"
 import { ASK_AND_RUN } from "./scratch.ts"
 import { tabTitle } from "./settingsPage.ts"
-import { openSheet } from "./sheets.ts"
+import { openPanelSheet, openSheet } from "./sheets.ts"
 import { useHere } from "./useHere.ts"
 
 const DIALOGS: ReadonlyArray<readonly [string, SettingsPlace, string]> = [
@@ -214,6 +214,18 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
               },
               failure,
             )
+          if (offered.panel.sheet === true)
+            return {
+              ...base,
+              run: () =>
+                void openPanelSheet(
+                  connection,
+                  registry,
+                  offered,
+                  openPayload(offered, null, hereFor(offered, where)),
+                  null,
+                ),
+            }
           const { ask } = offered.panel
           if (ask === null) return { ...base, run: () => make(null) }
           const { pick } = ask

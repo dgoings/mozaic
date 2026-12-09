@@ -4,18 +4,20 @@ use mozaic_ui::Here;
 use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
+use crate::back::{BRING_BACK, REMOVE};
 use crate::boxes::{pick, sandbox_of};
 use crate::form::{self, Form};
 use crate::making::form_key;
 use crate::mozaic_ds9::{
-    Fold, InUseReply, Job, JobEnded, JobStarted, JobsReply, ListedState, ListingFailed,
-    ListingReply, MakeFailed, MakeFailure, MakeFailuresReply, MakeStarted, MakesReply, Making,
-    NewSandboxConfirmed, NewSandboxFormReply, NewSandboxKeyReply, NewSandboxOpened,
-    NewSandboxRefused, ProviderSandboxReply, Sandbox, SandboxFailed, SandboxLeft, SandboxMade,
-    SandboxUsed, SandboxesListed, SandboxesReply, SectionReply, TerminalUse, TerminalWorking,
-    Upcasters,
+    BringBackFailed, BroughtBack, Fold, InUseReply, Job, JobEnded, JobStarted, JobsReply,
+    ListedState, ListingFailed, ListingReply, MakeFailed, MakeFailure, MakeFailuresReply,
+    MakeStarted, MakesReply, Making, NewSandboxConfirmed, NewSandboxFormReply, NewSandboxKeyReply,
+    NewSandboxOpened, NewSandboxRefused, ProviderSandboxReply, RemoveRefused, Sandbox,
+    SandboxFailed, SandboxLeft, SandboxMade, SandboxRemoved, SandboxUsed, SandboxesListed,
+    SandboxesReply, SectionReply, TerminalUse, TerminalWorking, Upcasters, WorkBroughtBack,
+    WorkOfReply, WorkState,
 };
-use crate::view::{self, Shown};
+use crate::view::{self, Shown, Work};
 
 const KEPT_FAILURES: usize = 5;
 
@@ -30,13 +32,52 @@ pub struct Sandboxes {
     makes: BTreeMap<String, Making>,
     make_failures: Vec<MakeFailure>,
     form: Form,
+    origins: BTreeMap<String, Origin>,
+    turns: BTreeMap<String, u32>,
+    brought: BTreeMap<String, BroughtBack>,
+    refused: BTreeMap<String, Refused>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Origin {
+    source: String,
+    folder: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Refused {
+    pub label: String,
+    pub reason: String,
+}
+
+impl Sandboxes {
+    fn working_in(&self, name: &str) -> bool {
+        self.in_use
+            .values()
+            .any(|used| used.sandbox == name && used.working)
+    }
+
+    fn running(&self, kind: &str, name: &str) -> bool {
+        self.jobs
+            .values()
+            .any(|job| job.kind == kind && job.sandbox == name)
+    }
+
+    fn forget(&mut self, name: &str) {
+        self.turns.remove(name);
+        self.brought.remove(name);
+        self.refused.remove(name);
+    }
 }
 
 impl Fold for Sandboxes {
     fn sandboxes_listed(&mut self, event: Event<SandboxesListed>) -> Result<(), String> {
         let sandboxes = event.payload.sandboxes;
-        self.failures
-            .retain(|name, _| sandboxes.iter().any(|sandbox| &sandbox.name == name));
+        let listed = |name: &String| sandboxes.iter().any(|sandbox| &sandbox.name == name);
+        self.failures.retain(|name, _| listed(name));
+        self.turns.retain(|name, _| listed(name));
+        self.brought.retain(|name, _| listed(name));
+        self.refused.retain(|name, _| listed(name));
         self.listed = Some(sandboxes);
         self.failed = None;
         Ok(())
@@ -70,6 +111,8 @@ impl Fold for Sandboxes {
         let TerminalWorking { terminal, working } = event.payload;
         if let Some(used) = self.in_use.get_mut(&terminal) {
             used.working = working;
+            let turns = self.turns.entry(used.sandbox.clone()).or_default();
+            *turns = turns.saturating_add(1);
         }
         Ok(())
     }
@@ -136,13 +179,56 @@ impl Fold for Sandboxes {
     }
 
     fn sandbox_made(&mut self, event: Event<SandboxMade>) -> Result<(), String> {
-        self.makes.remove(&event.payload.name);
+        let SandboxMade {
+            name,
+            source,
+            folder,
+            ..
+        } = event.payload;
+        self.makes.remove(&name);
+        self.form.made(&name);
+        self.origins.insert(name, Origin { source, folder });
+        Ok(())
+    }
+
+    fn work_brought_back(&mut self, event: Event<WorkBroughtBack>) -> Result<(), String> {
+        let WorkBroughtBack {
+            sandbox,
+            brought_back,
+        } = event.payload;
+        self.refused.remove(&sandbox);
+        self.brought.insert(sandbox, brought_back);
+        Ok(())
+    }
+
+    fn bring_back_failed(&mut self, event: Event<BringBackFailed>) -> Result<(), String> {
+        let BringBackFailed { sandbox, reason } = event.payload;
+        let label = "Couldn't bring its work back".to_owned();
+        self.refused.insert(sandbox, Refused { label, reason });
+        Ok(())
+    }
+
+    fn remove_refused(&mut self, event: Event<RemoveRefused>) -> Result<(), String> {
+        let RemoveRefused { sandbox, reason } = event.payload;
+        let label = "Not removed".to_owned();
+        self.refused.insert(sandbox, Refused { label, reason });
+        Ok(())
+    }
+
+    fn sandbox_removed(&mut self, event: Event<SandboxRemoved>) -> Result<(), String> {
+        let name = event.payload.name;
+        self.forget(&name);
+        self.origins.remove(&name);
+        if let Some(listed) = &mut self.listed {
+            listed.retain(|sandbox| sandbox.name != name);
+        }
         Ok(())
     }
 
     fn make_failed(&mut self, event: Event<MakeFailed>) -> Result<(), String> {
         let MakeFailed { make_failure } = event.payload;
         self.makes.remove(&make_failure.name);
+        self.form.failed(&make_failure);
         self.make_failures
             .retain(|failure| failure.name != make_failure.name);
         self.make_failures.push(make_failure);
@@ -193,6 +279,17 @@ impl Fold for Sandboxes {
         Some(form_key(&opened.folder, opened.asked.as_deref()))
     }
 
+    fn work_of(&self, name: String) -> WorkOfReply {
+        let origin = self.origins.get(&name);
+        WorkState {
+            source: origin.map(|origin| origin.source.clone()),
+            folder: origin.map(|origin| origin.folder.clone()),
+            turns: self.turns.get(&name).copied().unwrap_or_default(),
+            working: self.working_in(&name),
+            brought: self.brought.get(&name).cloned(),
+        }
+    }
+
     fn sandboxes(&self) -> SandboxesReply {
         self.listed.clone().unwrap_or_default()
     }
@@ -216,7 +313,15 @@ impl Fold for Sandboxes {
     fn section(&self, here: Here) -> SectionReply {
         let in_use: Vec<TerminalUse> = self.in_use.values().cloned().collect();
         let makes: Vec<Making> = self.makes.values().cloned().collect();
+        let work = |name: &str| Work {
+            brought: self.brought.get(name),
+            refused: self.refused.get(name),
+            bringing: self.running(BRING_BACK, name),
+            removing: self.running(REMOVE, name),
+            folder: self.origins.get(name).map(|origin| origin.folder.as_str()),
+        };
         let shown = Shown {
+            work: &work,
             sandboxes: self.listed.as_deref(),
             failed: self.failed.as_deref(),
             in_use: &in_use,
@@ -347,7 +452,13 @@ mod tests {
         };
         assert_eq!(
             buttons(0),
-            ["Use in this terminal", "Open a terminal for it", "Stop"]
+            [
+                "Use in this terminal",
+                "Open a terminal for it",
+                "Stop",
+                "Bring back",
+                "Remove…"
+            ]
         );
         assert_eq!(listing[0]["actions"][0]["strm"], "panel:t9");
         assert_eq!(
@@ -362,7 +473,7 @@ mod tests {
             listing[0]["actions"][0]["payload"],
             r#"{"name":"ds9-api-k3x9q"}"#
         );
-        assert_eq!(buttons(3), ["Start"]);
+        assert_eq!(buttons(3), ["Start", "Bring back", "Remove…"]);
         assert_eq!(listing[3]["badges"][1]["text"], "stops at 18:40");
         assert_eq!(listing[3]["badges"][1]["tone"], "warn");
         let without_terminal = folded.ask("section", here(None));
@@ -441,5 +552,62 @@ mod tests {
         assert_eq!(folded.ask("makes", json!({})), json!([]));
         folded.fold("make-started", made);
         assert_eq!(folded.ask("make-failures", json!({})), json!([]));
+    }
+
+    #[test]
+    fn the_work_state_counts_turns_and_where_the_work_went_and_the_row_shows_it() {
+        let mut folded = folded();
+        listed(&mut folded);
+        folded.fold(
+            "sandbox-made",
+            json!({"name": "ds9-api-k3x9q", "side": "laptop", "source": "upload", "folder": "/w/api", "network": "open"}),
+        );
+        folded.fold(
+            "sandbox-used",
+            json!({"terminal": "panel:t1", "sandbox": "ds9-api-k3x9q"}),
+        );
+        folded.fold(
+            "terminal-working",
+            json!({"terminal": "panel:t1", "working": true}),
+        );
+        let state = folded.ask("work-of", json!({"name": "ds9-api-k3x9q"}));
+        assert_eq!(state["source"], "upload");
+        assert_eq!(state["folder"], "/w/api");
+        assert_eq!(state["turns"], 1);
+        assert_eq!(state["working"], true);
+        assert_eq!(state["brought"], Value::Null);
+        folded.fold(
+            "terminal-working",
+            json!({"terminal": "panel:t1", "working": false}),
+        );
+        folded.fold(
+            "work-brought-back",
+            json!({"sandbox": "ds9-api-k3x9q", "broughtBack": {"kind": "patch", "where": "/d/ds9-api-k3x9q-1.patch", "turns": 2}}),
+        );
+        let state = folded.ask("work-of", json!({"name": "ds9-api-k3x9q"}));
+        assert_eq!(state["turns"], 2);
+        assert_eq!(state["working"], false);
+        assert_eq!(state["brought"]["where"], "/d/ds9-api-k3x9q-1.patch");
+        let blocks = folded.ask("section", here(None));
+        let rows = &blocks[1]["entries"];
+        assert_eq!(rows[2]["row"]["label"], "Work brought back");
+        assert_eq!(rows[2]["actions"][0]["request"], "mozaic:file/open");
+        folded.fold(
+            "remove-refused",
+            json!({"sandbox": "ds9-api-k3x9q", "reason": "DS9 removes an uploaded sandbox only with --force."}),
+        );
+        let blocks = folded.ask("section", here(None));
+        assert_eq!(blocks[1]["entries"][3]["row"]["label"], "Not removed");
+        folded.fold(
+            "sandbox-removed",
+            json!({"name": "ds9-api-k3x9q", "side": "laptop"}),
+        );
+        let state = folded.ask("work-of", json!({"name": "ds9-api-k3x9q"}));
+        assert_eq!(state["source"], Value::Null);
+        assert_eq!(state["brought"], Value::Null);
+        assert_eq!(
+            labels(&folded.ask("section", here(None))[1]["entries"], "label"),
+            ["ds9-web-p2m7a"]
+        );
     }
 }

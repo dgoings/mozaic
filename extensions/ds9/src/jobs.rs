@@ -16,10 +16,23 @@ const MOST_WAIT_MS: i64 = 10 * 60_000;
 const MOST_LAUNCH_SAID: usize = 64 * 1024;
 const NEVER_STARTED: &str = "Mozaic restarted before it started";
 const NO_FILE: &str = "its job file is gone, so Mozaic can't tell how it went";
+const UNREADABLE: &str =
+    "its job file couldn't be read for longer than the job may run, so Mozaic counts it as failed";
 
 pub struct Ended {
     pub ok: bool,
     pub said: String,
+    pub out: String,
+}
+
+impl Ended {
+    pub fn failed(said: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            said: said.into(),
+            out: String::new(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -63,13 +76,14 @@ fn last_line(text: &str) -> Option<&str> {
 
 fn ended_from(written: &Written, ok_said: &str) -> Ended {
     let ok = written.state == "ended" && written.exit_code == Some(0);
+    let stdout = written.stdout.as_deref().unwrap_or_default();
     if ok {
         return Ended {
             ok,
             said: ok_said.to_owned(),
+            out: stdout.to_owned(),
         };
     }
-    let stdout = written.stdout.as_deref().unwrap_or_default();
     let stderr = written.stderr_tail.as_deref().unwrap_or_default();
     let said = error_in(stdout)
         .or_else(|| last_line(stderr).map(str::to_owned))
@@ -81,6 +95,7 @@ fn ended_from(written: &Written, ok_said: &str) -> Ended {
     Ended {
         ok,
         said: short(&said),
+        out: stdout.to_owned(),
     }
 }
 
@@ -88,6 +103,19 @@ enum Found {
     Running(Option<i64>),
     Done(Written),
     Missing,
+    Unreadable,
+}
+
+fn read_as(text: &str) -> Found {
+    match serde_json::from_str::<Written>(text) {
+        Ok(written) if written.state == "running" => Found::Running(written.until),
+        Ok(written) => Found::Done(written),
+        Err(_) => Found::Unreadable,
+    }
+}
+
+fn gave_up(unreadable_since: i64, now: i64, within_ms: i64) -> bool {
+    now > unreadable_since + within_ms + GRACE_MS
 }
 
 fn found(id: &str) -> Found {
@@ -97,11 +125,7 @@ fn found(id: &str) -> Found {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Found::Missing;
     };
-    match serde_json::from_str::<Written>(&text) {
-        Ok(written) if written.state == "running" => Found::Running(written.until),
-        Ok(written) => Found::Done(written),
-        Err(_) => Found::Running(None),
-    }
+    read_as(&text)
 }
 
 fn record_end(shared: &Shared, id: &str, ended: &Ended) {
@@ -164,9 +188,11 @@ fn wait_ms(until: Option<i64>) -> u32 {
     u32::try_from(left.clamp(0, MOST_WAIT_MS)).unwrap_or(0)
 }
 
-pub async fn wait(shared: Rc<Shared>, id: String, ok_said: String) -> Ended {
+pub async fn wait(shared: Rc<Shared>, id: String, ok_said: String, within_minutes: u32) -> Ended {
     shared.jobs_pending.set(shared.jobs_pending.get() + 1);
     ensure_watch(&shared);
+    let within_ms = i64::from(within_minutes) * 60_000;
+    let mut unreadable_since = None;
     loop {
         let (sender, changed) = oneshot::channel();
         shared.job_waiters.borrow_mut().push(sender);
@@ -177,20 +203,26 @@ pub async fn wait(shared: Rc<Shared>, id: String, ok_said: String) -> Ended {
                 return ended;
             }
             Found::Missing => {
-                let ended = Ended {
-                    ok: false,
-                    said: NO_FILE.to_owned(),
-                };
+                let ended = Ended::failed(NO_FILE);
                 record_end(&shared, &id, &ended);
                 return ended;
             }
-            Found::Running(until) => until,
+            Found::Unreadable => {
+                let since = *unreadable_since.get_or_insert_with(now_ms);
+                if gave_up(since, now_ms(), within_ms) {
+                    let ended = Ended::failed(UNREADABLE);
+                    record_end(&shared, &id, &ended);
+                    return ended;
+                }
+                Some(since + within_ms)
+            }
+            Found::Running(until) => {
+                unreadable_since = None;
+                until
+            }
         };
-        if until.is_some_and(|until| now_ms() > until + GRACE_MS) {
-            let ended = Ended {
-                ok: false,
-                said: "it stopped without saying how it went".to_owned(),
-            };
+        if unreadable_since.is_none() && until.is_some_and(|until| now_ms() > until + GRACE_MS) {
+            let ended = Ended::failed("it stopped without saying how it went");
             record_end(&shared, &id, &ended);
             return ended;
         }
@@ -220,16 +252,13 @@ pub async fn run_job(shared: Rc<Shared>, launch: Launch<'_>) -> Ended {
         },
     };
     if let Err(reason) = mozaic_reactor::emit(PACKAGE, &started, None) {
-        return Ended {
-            ok: false,
-            said: format!("couldn't record the job: {reason}"),
-        };
+        return Ended::failed(format!("couldn't record the job: {reason}"));
     }
     match launched(&id, &launch).await {
-        Ok(()) => wait(shared, id, launch.ok_said).await,
+        Ok(()) => wait(shared, id, launch.ok_said, launch.within_minutes).await,
         Err(said) => {
             shared.jobs_pending.set(shared.jobs_pending.get() + 1);
-            let ended = Ended { ok: false, said };
+            let ended = Ended::failed(said);
             record_end(&shared, &id, &ended);
             ended
         }
@@ -255,17 +284,14 @@ async fn launched(id: &str, launch: &Launch<'_>) -> Result<(), String> {
     }
 }
 
-pub async fn adopt(shared: Rc<Shared>, id: String) -> Ended {
+pub async fn adopt(shared: Rc<Shared>, id: String, within_minutes: u32) -> Ended {
     if matches!(found(&id), Found::Missing) {
         shared.jobs_pending.set(shared.jobs_pending.get() + 1);
-        let ended = Ended {
-            ok: false,
-            said: NEVER_STARTED.to_owned(),
-        };
+        let ended = Ended::failed(NEVER_STARTED);
         record_end(&shared, &id, &ended);
         return ended;
     }
-    wait(shared, id, String::new()).await
+    wait(shared, id, String::new(), within_minutes).await
 }
 
 #[cfg(test)]
@@ -310,5 +336,20 @@ mod tests {
         assert!(stopped.said.contains("didn't finish"));
         let long = ended_from(&written("ended", Some(1), "", &"y".repeat(2000)), "");
         assert!(long.said.chars().count() <= 401);
+        let removed = ended_from(&written("ended", Some(0), "{\"removed\":true}\n", ""), "");
+        assert_eq!(removed.out, "{\"removed\":true}\n");
+    }
+
+    #[test]
+    fn an_unreadable_job_file_is_given_the_jobs_own_time_and_then_counts_as_failed() {
+        assert!(matches!(read_as("{\"state\":\"runn"), Found::Unreadable));
+        assert!(matches!(
+            read_as("{\"state\":\"running\"}"),
+            Found::Running(None)
+        ));
+        let minute = 60_000;
+        assert!(!gave_up(0, 15 * minute, 15 * minute));
+        assert!(!gave_up(0, 15 * minute + GRACE_MS, 15 * minute));
+        assert!(gave_up(0, 15 * minute + GRACE_MS + 1, 15 * minute));
     }
 }
