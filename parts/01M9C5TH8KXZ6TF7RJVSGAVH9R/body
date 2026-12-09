@@ -1,0 +1,1 @@
+The thread Rig test answers the /bin/date process with -0500 and exit 0, as schedules' tests do.
