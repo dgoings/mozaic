@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"cd /tmp/mozaic-wt-window \u0026\u0026 scripts/heavy scripts/window \u003cscratch\u003e/reports/Z1/resources.ts","load":"1.47 1.54 1.80","result":"passed","seconds":665.46,"title":"window: resources (3 workspaces, 5 sessions, 5 min slope, cap, idle stop)","where":"laptop"}}
