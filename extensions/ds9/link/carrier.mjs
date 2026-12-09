@@ -1,10 +1,10 @@
 // packages/ds9-carrier/src/carrier.ts
-import { spawn as spawn4 } from "node:child_process";
-import { createHash as createHash2, randomBytes } from "node:crypto";
-import { readFileSync as readFileSync3 } from "node:fs";
-import { dirname as dirname3, join as join3 } from "node:path";
+import { spawn as spawn5 } from "node:child_process";
+import { createHash as createHash3, randomBytes } from "node:crypto";
+import { readFileSync as readFileSync4 } from "node:fs";
+import { dirname as dirname3, join as join4 } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs as parseArgs2 } from "node:util";
+import { parseArgs as parseArgs3 } from "node:util";
 
 // packages/ds9-carrier/src/acp.ts
 var SANDBOX_HOME = "/home/agent";
@@ -42,6 +42,420 @@ function forSandbox(m, servers = () => []) {
   if (typeof cwd !== "string" || !(cwd === SANDBOX_HOME || cwd.startsWith(`${SANDBOX_HOME}/`)))
     fields.cwd = SANDBOX_WORKSPACE;
   return true;
+}
+
+// packages/ds9-carrier/src/bringback.ts
+import { spawn as spawn2 } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  linkSync,
+  mkdirSync as mkdirSync2,
+  openSync,
+  readdirSync,
+  readFileSync as readFileSync2,
+  renameSync as renameSync2,
+  rmSync as rmSync2,
+  statfsSync,
+  writeFileSync as writeFileSync2,
+  writeSync
+} from "node:fs";
+import { join as join2 } from "node:path";
+import { parseArgs } from "node:util";
+
+// packages/ds9-carrier/src/sandbox.ts
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+var OUTPUT_CAP = 1024 * 1024;
+var RUN_LIMIT = 120000;
+var outside = () => ({
+  PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
+  HOME: userInfo().homedir
+});
+var cloudFlag = (side) => side === "cloud" ? ["--cloud"] : [];
+var sideFlag = (side) => `--${side}`;
+var isSide = (value) => value === "local" || value === "cloud";
+function run(command, args, input) {
+  return new Promise((done) => {
+    const child = spawn(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
+    child.stdout.on("data", (chunk) => {
+      stdout = keep(stdout, chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = keep(stderr, chunk);
+    });
+    const limit = setTimeout(() => child.kill("SIGKILL"), RUN_LIMIT);
+    let finished = false;
+    const end = (code, extra = "") => {
+      if (finished)
+        return;
+      finished = true;
+      clearTimeout(limit);
+      done({ code, stdout, stderr: stderr + extra });
+    };
+    child.on("error", (error) => end(null, error.message));
+    child.on("close", (code) => end(code));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input ?? "");
+  });
+}
+function saved(state, box) {
+  try {
+    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
+    return typeof value === "object" && value !== null ? value : null;
+  } catch {
+    return null;
+  }
+}
+function savedSide(state, box) {
+  const side = saved(state, box)?.side;
+  return isSide(side) ? side : null;
+}
+function savedState(state, box) {
+  const said = saved(state, box)?.state;
+  return typeof said === "string" ? said : null;
+}
+function savedNetwork(state, box) {
+  const network = saved(state, box)?.network;
+  return typeof network === "string" ? network : null;
+}
+function listedBox(listing, box) {
+  try {
+    const listed = JSON.parse(listing);
+    const row = listed.boxes?.find((found) => found.name === box);
+    if (!row || !isSide(row.where))
+      return null;
+    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
+  } catch {
+    return null;
+  }
+}
+var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
+function uploadScript(dir, files, tag) {
+  const marker = `MOZAIC_DS9_${tag}_EOF`;
+  const writes = Object.entries(files).map(([name, text]) => {
+    const body = text.endsWith(`
+`) ? text : `${text}
+`;
+    return `cat > "$d/${name}.part" <<'${marker}'
+${body}${marker}
+mv "$d/${name}.part" "$d/${name}"`;
+  });
+  return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(`
+`);
+}
+function writeStatus(state, box, preparing) {
+  const file = join(state, "boxes", `${box}.status`);
+  try {
+    if (preparing === null) {
+      rmSync(file, { force: true });
+      return;
+    }
+    mkdirSync(join(state, "boxes"), { recursive: true });
+    const part = `${file}.part-${process.pid}`;
+    writeFileSync(part, JSON.stringify({ preparing }));
+    renameSync(part, file);
+  } catch {}
+}
+
+// packages/ds9-carrier/src/bringback.ts
+var MOST_BYTES = 1024 * 1024 * 1024;
+var SPARE_BYTES = 512 * 1024 * 1024;
+var CHUNK_MB = 8;
+var MB = 1024 * 1024;
+var EXEC_LIMIT = 10 * 60000;
+var OUTPUT_CAP2 = 64 * MB;
+var MOST_TRIES = 20;
+var WORKSPACE = "/home/agent/workspace";
+var BOX = /^[a-z0-9][a-z0-9-]{0,62}$/;
+var OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+var SAFE_GIT = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "transfer.fsckObjects=true"];
+function parseBringBack(argv) {
+  try {
+    const { values } = parseArgs({
+      args: argv,
+      options: {
+        box: { type: "string" },
+        side: { type: "string" },
+        folder: { type: "string" },
+        out: { type: "string" },
+        result: { type: "string" },
+        ds9: { type: "string", default: "ds9" },
+        most: { type: "string" },
+        turns: { type: "string" }
+      }
+    });
+    const { box, side, folder, out, result } = values;
+    if (!box || !BOX.test(box) || !isSide(side) || !out?.startsWith("/") || !result?.startsWith("/"))
+      return null;
+    if (folder !== undefined && !folder.startsWith("/"))
+      return null;
+    const most = values.most ? Number(values.most) : MOST_BYTES;
+    const turns = values.turns === undefined ? null : Number(values.turns);
+    if (!(most > 0) || turns !== null && !Number.isSafeInteger(turns))
+      return null;
+    return { box, side, folder: folder ?? null, out, result, ds9: values.ds9 ?? "ds9", most, turns };
+  } catch {
+    return null;
+  }
+}
+function running(command, args, cwd) {
+  return new Promise((done) => {
+    const child = spawn2(command, args, { env: outside(), cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const out = [];
+    let size = 0;
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      size += chunk.length;
+      if (size <= OUTPUT_CAP2)
+        out.push(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-4096);
+    });
+    const limit = setTimeout(() => child.kill("SIGKILL"), EXEC_LIMIT);
+    let finished = false;
+    const end = (code, extra = "") => {
+      if (finished)
+        return;
+      finished = true;
+      clearTimeout(limit);
+      const over = size > OUTPUT_CAP2 ? "it printed more than Mozaic reads" : "";
+      done({ code: over ? null : code, stdout: Buffer.concat(out).toString("utf8"), stderr: stderr + extra + over });
+    };
+    child.on("error", (error) => end(null, error.message));
+    child.on("close", (code) => end(code));
+  });
+}
+var lastLine = (text) => text.split(`
+`).map((line) => line.trim()).filter(Boolean).pop() ?? "";
+async function inBox(args, script, words) {
+  const argv = ["exec", args.box, sideFlag(args.side), "--cwd", WORKSPACE, "--timeout", "10m", "--json", "--"];
+  const ran = await running(args.ds9, [...argv, "sh", "-c", script, "sh", ...words]);
+  let said = {};
+  try {
+    said = JSON.parse(lastLine(ran.stdout));
+  } catch {}
+  if (ran.code === 0 && said.exitCode === 0 && typeof said.stdout === "string")
+    return said.stdout;
+  const why = said.error ?? lastLine(said.stderr ?? "") ?? "";
+  throw new Error(why || lastLine(ran.stderr) || `ds9 exec exited with ${ran.code}`);
+}
+var prepareScript = [
+  "set -e",
+  'box="$1"; id="$2"',
+  'git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "state not-a-checkout"; exit 0; }',
+  'dir="$HOME/.mozaic/ds9/bring-back"',
+  'mkdir -p "$dir"',
+  'rm -f "$dir"/*',
+  'f="$dir/$id"',
+  'g() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=Mozaic -c user.email=mozaic@localhost "$@"; }',
+  "if git rev-parse -q --verify refs/tags/ds9-baseline >/dev/null; then",
+  "  g add -A",
+  '  g diff --binary --cached ds9-baseline > "$f"',
+  "  kind=patch",
+  '  [ -s "$f" ] || { echo "state nothing"; exit 0; }',
+  "else",
+  '  up=$(git rev-parse --abbrev-ref --symbolic-full-name "@{u}" 2>/dev/null) || { echo "state no-upstream"; exit 0; }',
+  '  if [ -n "$(git status --porcelain)" ]; then g add -A; g commit -q --no-verify -m "ds9: work from $box"; fi',
+  '  [ "$(git rev-list --count "$up..HEAD")" != 0 ] || { echo "state nothing"; exit 0; }',
+  '  g bundle create "$f" "$up..HEAD" >/dev/null 2>&1',
+  "  kind=bundle",
+  "fi",
+  `size=$(wc -c < "$f" | tr -d ' ')`,
+  'if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$f" | cut -d" " -f1); else sum=$(shasum -a 256 "$f" | cut -d" " -f1); fi',
+  'echo "ready $kind $size $sum"'
+].join(`
+`);
+var chunkScript = 'dd if="$HOME/.mozaic/ds9/bring-back/$1" bs=1048576 skip="$2" count="$3" 2>/dev/null | base64';
+var cleanScript = 'rm -f "$HOME/.mozaic/ds9/bring-back/$1"';
+function parsePrepared(stdout) {
+  const words = lastLine(stdout).split(" ");
+  if (words[0] === "state" && words.length === 2) {
+    const state = words[1];
+    if (state === "nothing" || state === "no-upstream" || state === "not-a-checkout")
+      return { state };
+    return null;
+  }
+  const [word, kind, size, sum] = words;
+  if (word !== "ready" || words.length !== 4 || kind !== "patch" && kind !== "bundle")
+    return null;
+  if (!/^[0-9]{1,15}$/.test(size ?? "") || !/^[0-9a-f]{64}$/.test(sum ?? ""))
+    return null;
+  return { state: "ready", kind, size: Number(size), sum: sum ?? "" };
+}
+function roomFor(size, most, free) {
+  const mb = (bytes) => `${Math.ceil(bytes / MB)} MB`;
+  if (size > most)
+    return `The work is ${mb(size)}, over Mozaic's ${mb(most)} limit for bringing work back`;
+  if (free < size + SPARE_BYTES)
+    return `The work is ${mb(size)} and this Mac has ${mb(free)} free, so Mozaic didn't write it: free some space and bring it back again`;
+  return null;
+}
+function freeBytes(dir) {
+  const stats = statfsSync(dir);
+  return Number(stats.bavail) * Number(stats.bsize);
+}
+async function copied(args, id, size, sum, part) {
+  const file = openSync(part, "wx", 384);
+  const hash = createHash("sha256");
+  try {
+    let written = 0;
+    for (let at = 0;written < size; at += CHUNK_MB) {
+      const text = await inBox(args, chunkScript, [id, String(at), String(CHUNK_MB)]);
+      const bytes = Buffer.from(text.replace(/\s+/g, ""), "base64");
+      const expected = Math.min(CHUNK_MB * MB, size - written);
+      if (bytes.length !== expected)
+        throw new Error("the work came back cut short, so Mozaic didn't keep it");
+      writeSync(file, bytes);
+      hash.update(bytes);
+      written += bytes.length;
+    }
+  } finally {
+    closeSync(file);
+  }
+  if (hash.digest("hex") !== sum)
+    throw new Error("the work changed on the way back, so Mozaic didn't keep it");
+}
+function cleanParts(out, box) {
+  for (const name of readdirSync(out))
+    if (name.startsWith(`.part-${box}-`))
+      rmSync2(join2(out, name), { recursive: true, force: true });
+}
+var stamp = (now) => now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+function placedPatch(part, out, box, now) {
+  const base = `${box}-${stamp(now)}`;
+  for (let n = 1;n <= MOST_TRIES; n++) {
+    const target = join2(out, n === 1 ? `${base}.patch` : `${base}-${n}.patch`);
+    try {
+      linkSync(part, target);
+      return target;
+    } catch (error) {
+      if (error.code !== "EEXIST")
+        throw error;
+    }
+  }
+  throw new Error(`${MOST_TRIES} patches named ${base} already exist`);
+}
+var git = (folder, args) => running("git", [...SAFE_GIT, "-C", folder, ...args]);
+async function gitOk(folder, args, why) {
+  const ran = await git(folder, args);
+  if (ran.code !== 0)
+    throw new Error(`${why}: ${lastLine(ran.stderr) || `git exited with ${ran.code}`}`);
+  return ran.stdout;
+}
+var branchNames = (box) => Array.from({ length: MOST_TRIES }, (_, at) => at === 0 ? `ds9/${box}` : `ds9/${box}-${at + 1}`);
+async function checkedOut(folder) {
+  const listed = await gitOk(folder, ["worktree", "list", "--porcelain"], "git couldn't list the folder's worktrees");
+  return new Set(listed.split(`
+`).filter((line) => line.startsWith("branch ")).map((line) => line.slice("branch ".length).trim()));
+}
+async function placedBranch(folder, box, head) {
+  const busy = await checkedOut(folder);
+  for (const name of branchNames(box)) {
+    const ref = `refs/heads/${name}`;
+    if (busy.has(ref))
+      continue;
+    const found = await git(folder, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]);
+    const existing = found.code === 0 ? found.stdout.trim() : null;
+    if (existing === head)
+      return name;
+    if (existing !== null) {
+      const ahead = await git(folder, ["merge-base", "--is-ancestor", existing, head]);
+      if (ahead.code !== 0)
+        continue;
+    }
+    const updated = await git(folder, ["update-ref", "-m", `ds9: brought back from ${box}`, ref, head, existing ?? ""]);
+    if (updated.code === 0)
+      return name;
+  }
+  throw new Error(`ds9/${box} and ${MOST_TRIES - 1} more names for it are taken`);
+}
+async function fetched(folder, bundle, box) {
+  await gitOk(folder, ["rev-parse", "--git-dir"], `${folder} isn't a Git checkout on this Mac`);
+  await gitOk(folder, ["bundle", "verify", "-q", bundle], `${folder} is missing commits the work builds on, so fetch its branch first`);
+  const heads = await gitOk(folder, ["bundle", "list-heads", bundle], "git couldn't read the work");
+  const head = heads.split(`
+`).map((line) => line.trim().split(" ")).find(([, ref]) => ref === "HEAD")?.[0];
+  if (!head || !OID.test(head))
+    throw new Error("the work came back without a commit to put on a branch");
+  await gitOk(folder, ["fetch", "-q", "--no-write-fetch-head", "--no-tags", bundle, "HEAD"], "git couldn't fetch the work");
+  await gitOk(folder, ["cat-file", "-e", `${head}^{commit}`], "git couldn't find the work's commit after fetching it");
+  return placedBranch(folder, box, head);
+}
+function writeResult(file, result) {
+  mkdirSync2(join2(file, ".."), { recursive: true, mode: 448 });
+  const part = `${file}.part-${process.pid}`;
+  writeFileSync2(part, JSON.stringify(result), { mode: 384 });
+  renameSync2(part, file);
+}
+var nothingSaid = {
+  nothing: (box) => `${box} has nothing new to bring back`,
+  "no-upstream": (box) => `${box}'s checkout has no upstream branch, so Mozaic can't tell what's new in it`,
+  "not-a-checkout": (box) => `${box}'s workspace isn't a Git checkout, so Mozaic can't tell what changed in it`
+};
+async function broughtBack(args) {
+  const id = `${Date.now().toString(36)}-${process.pid}`;
+  const prepared = parsePrepared(await inBox(args, prepareScript, [args.box, id]));
+  if (!prepared)
+    throw new Error(`${args.box} answered in a way Mozaic can't read`);
+  if (prepared.state === "nothing")
+    return { ok: true, kind: "nothing", where: "", said: nothingSaid.nothing(args.box) };
+  if (prepared.state !== "ready")
+    return { ok: false, said: nothingSaid[prepared.state](args.box) };
+  if (prepared.kind === "bundle" && !args.folder)
+    throw new Error(`Mozaic doesn't know which folder on this Mac ${args.box} was made from`);
+  mkdirSync2(args.out, { recursive: true, mode: 448 });
+  cleanParts(args.out, args.box);
+  const room = roomFor(prepared.size, args.most, freeBytes(args.out));
+  if (room)
+    return { ok: false, said: room, bytes: prepared.size };
+  const staging = join2(args.out, `.part-${args.box}-${id}`);
+  mkdirSync2(staging, { mode: 448 });
+  try {
+    const part = join2(staging, prepared.kind);
+    await copied(args, id, prepared.size, prepared.sum, part);
+    if (prepared.kind === "patch") {
+      const where = placedPatch(part, args.out, args.box, new Date);
+      return { ok: true, kind: "patch", where, said: `${args.box}'s work is in ${where}`, bytes: prepared.size };
+    }
+    const branch = await fetched(args.folder ?? "", part, args.box);
+    return {
+      ok: true,
+      kind: "branch",
+      where: branch,
+      said: `${args.box}'s work is on ${branch} in ${args.folder}`,
+      bytes: prepared.size
+    };
+  } finally {
+    rmSync2(staging, { recursive: true, force: true });
+    await inBox(args, cleanScript, [id]).catch(() => "");
+  }
+}
+async function bringBack(argv) {
+  const args = parseBringBack(argv);
+  if (!args) {
+    process.stderr.write(`usage: carrier bring-back --box <box> --side local|cloud [--folder <dir>] --out <dir> --result <file> [--ds9 <cmd>]
+`);
+    return 64;
+  }
+  let result;
+  try {
+    result = await broughtBack(args);
+  } catch (error) {
+    result = { ok: false, said: error instanceof Error ? error.message : String(error) };
+  }
+  if (args.turns !== null)
+    result.turns = args.turns;
+  writeResult(args.result, result);
+  process.stdout.write(`${JSON.stringify(result)}
+`);
+  return result.ok ? 0 : 1;
 }
 
 // packages/ds9-carrier/src/cards.ts
@@ -251,12 +665,12 @@ function parsed(line, note = () => {}) {
 var encoded = (frame) => JSON.stringify({ v: VERSION, ...frame });
 
 // packages/ds9-carrier/src/install.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
-import { parseArgs } from "node:util";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+import { parseArgs as parseArgs2 } from "node:util";
 
 // packages/ds9-carrier/src/runtime.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 var NODE_VERSION = "24.23.0";
 var NODE_SHA256 = {
   arm64: "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b",
@@ -274,7 +688,7 @@ var NAME = /^[0-9a-f]{16}-(arm64|x64)$/;
 var isFailure = (value) => FAILURES.includes(value);
 var nodeUrl = (arch) => `https://${NODE_HOST}/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz`;
 function pinsHash(files) {
-  return createHash("sha256").update([
+  return createHash2("sha256").update([
     NODE_VERSION,
     NODE_SHA256.arm64,
     NODE_SHA256.x64,
@@ -463,7 +877,7 @@ function installerScript(hash, files, source = {}) {
   ].join(`
 `);
 }
-function prepareScript(hash, files, source = {}) {
+function prepareScript2(hash, files, source = {}) {
   const marker = `MOZAIC_DS9_${hash}_INSTALL_EOF`;
   const installer = installerScript(hash, files, source);
   return [
@@ -481,106 +895,6 @@ function prepareScript(hash, files, source = {}) {
     ""
   ].join(`
 `);
-}
-
-// packages/ds9-carrier/src/sandbox.ts
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
-import { join } from "node:path";
-var OUTPUT_CAP = 1024 * 1024;
-var RUN_LIMIT = 120000;
-var outside = () => ({
-  PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
-  HOME: userInfo().homedir
-});
-var cloudFlag = (side) => side === "cloud" ? ["--cloud"] : [];
-var sideFlag = (side) => `--${side}`;
-var isSide = (value) => value === "local" || value === "cloud";
-function run(command, args, input) {
-  return new Promise((done) => {
-    const child = spawn(command, args, { env: outside(), stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const keep = (sofar, chunk) => sofar.length < OUTPUT_CAP ? sofar + chunk.toString("utf8") : sofar;
-    child.stdout.on("data", (chunk) => {
-      stdout = keep(stdout, chunk);
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr = keep(stderr, chunk);
-    });
-    const limit = setTimeout(() => child.kill("SIGKILL"), RUN_LIMIT);
-    let finished = false;
-    const end = (code, extra = "") => {
-      if (finished)
-        return;
-      finished = true;
-      clearTimeout(limit);
-      done({ code, stdout, stderr: stderr + extra });
-    };
-    child.on("error", (error) => end(null, error.message));
-    child.on("close", (code) => end(code));
-    child.stdin.on("error", () => {});
-    child.stdin.end(input ?? "");
-  });
-}
-function saved(state, box) {
-  try {
-    const value = JSON.parse(readFileSync(join(state, "boxes", `${box}.json`), "utf8"));
-    return typeof value === "object" && value !== null ? value : null;
-  } catch {
-    return null;
-  }
-}
-function savedSide(state, box) {
-  const side = saved(state, box)?.side;
-  return isSide(side) ? side : null;
-}
-function savedState(state, box) {
-  const said = saved(state, box)?.state;
-  return typeof said === "string" ? said : null;
-}
-function savedNetwork(state, box) {
-  const network = saved(state, box)?.network;
-  return typeof network === "string" ? network : null;
-}
-function listedBox(listing, box) {
-  try {
-    const listed = JSON.parse(listing);
-    const row = listed.boxes?.find((found) => found.name === box);
-    if (!row || !isSide(row.where))
-      return null;
-    return { where: row.where, status: typeof row.status === "string" ? row.status : "unknown" };
-  } catch {
-    return null;
-  }
-}
-var listedSide = (listing, box) => listedBox(listing, box)?.where ?? null;
-function uploadScript(dir, files, tag) {
-  const marker = `MOZAIC_DS9_${tag}_EOF`;
-  const writes = Object.entries(files).map(([name, text]) => {
-    const body = text.endsWith(`
-`) ? text : `${text}
-`;
-    return `cat > "$d/${name}.part" <<'${marker}'
-${body}${marker}
-mv "$d/${name}.part" "$d/${name}"`;
-  });
-  return ["set -e", `d="${dir}"`, '[ -f "$d/ok" ] && exit 0', 'mkdir -p "$d"', ...writes, 'touch "$d/ok"', ""].join(`
-`);
-}
-function writeStatus(state, box, preparing) {
-  const file = join(state, "boxes", `${box}.status`);
-  try {
-    if (preparing === null) {
-      rmSync(file, { force: true });
-      return;
-    }
-    mkdirSync(join(state, "boxes"), { recursive: true });
-    const part = `${file}.part-${process.pid}`;
-    writeFileSync(part, JSON.stringify({ preparing }));
-    renameSync(part, file);
-  } catch {}
 }
 
 // packages/ds9-carrier/src/install.ts
@@ -605,7 +919,7 @@ async function ensureRuntime(install) {
   const began = Date.now();
   let wait = install.poll;
   try {
-    let found = await probe(install, prepareScript(install.hash, install.files, install.source));
+    let found = await probe(install, prepareScript2(install.hash, install.files, install.source));
     for (;; ) {
       if (install.ending())
         return { retry: "ending" };
@@ -654,7 +968,7 @@ var say = (value) => {
 `);
 };
 async function installOnce(args, here) {
-  const { values } = parseArgs({
+  const { values } = parseArgs2({
     args,
     options: {
       box: { type: "string" },
@@ -670,8 +984,8 @@ async function installOnce(args, here) {
     return 64;
   }
   const files = {
-    packageJson: readFileSync2(join2(here, "runtime", "package.json"), "utf8"),
-    lockfile: readFileSync2(join2(here, "runtime", "package-lock.json"), "utf8")
+    packageJson: readFileSync3(join3(here, "runtime", "package.json"), "utf8"),
+    lockfile: readFileSync3(join3(here, "runtime", "package-lock.json"), "utf8")
   };
   const installed = await ensureRuntime({
     box: values.box,
@@ -696,8 +1010,8 @@ async function installOnce(args, here) {
 }
 
 // packages/ds9-carrier/src/job.ts
-import { spawn as spawn2 } from "node:child_process";
-import { chmodSync, mkdirSync as mkdirSync2, renameSync as renameSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { spawn as spawn3 } from "node:child_process";
+import { chmodSync, mkdirSync as mkdirSync3, renameSync as renameSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { dirname } from "node:path";
 var STDOUT_CAP = 1024 * 1024;
 var STDERR_TAIL = 4096;
@@ -725,22 +1039,22 @@ function parseJob(args) {
 }
 function writeJob(file, job) {
   const dir = dirname(file);
-  mkdirSync2(dir, { recursive: true, mode: 448 });
+  mkdirSync3(dir, { recursive: true, mode: 448 });
   chmodSync(dir, 448);
   const part = `${file}.part-${process.pid}`;
-  writeFileSync2(part, JSON.stringify(job), { mode: 384 });
-  renameSync2(part, file);
+  writeFileSync3(part, JSON.stringify(job), { mode: 384 });
+  renameSync3(part, file);
 }
 function launch2(script, parsed) {
   writeJob(parsed.file, { state: "running", until: Date.now() + parsed.within * 1000 });
-  const keeper = spawn2(process.execPath, [script, KEEP, parsed.file, "--within", String(parsed.within), "--", ...parsed.argv], { detached: true, stdio: "ignore" });
+  const keeper = spawn3(process.execPath, [script, KEEP, parsed.file, "--within", String(parsed.within), "--", ...parsed.argv], { detached: true, stdio: "ignore" });
   keeper.unref();
   return keeper.pid ? 0 : 1;
 }
 function keep(parsed) {
   return new Promise((done) => {
     const [command, ...args] = parsed.argv;
-    const child = spawn2(command ?? "", args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn3(command ?? "", args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let truncated = false;
     let stderr = "";
@@ -913,7 +1227,7 @@ class Liveness {
 var seconds = (ms) => Math.round(ms / 100) / 10;
 
 // packages/ds9-carrier/src/log.ts
-import { appendFileSync, mkdirSync as mkdirSync3, renameSync as renameSync3, statSync } from "node:fs";
+import { appendFileSync, mkdirSync as mkdirSync4, renameSync as renameSync4, statSync } from "node:fs";
 import { dirname as dirname2 } from "node:path";
 var LOG_CAP = 1024 * 1024;
 
@@ -926,7 +1240,7 @@ class Log {
     this.cap = cap;
     this.#size = sizeOf(path);
     try {
-      mkdirSync3(dirname2(path), { recursive: true });
+      mkdirSync4(dirname2(path), { recursive: true });
     } catch {}
   }
   write(text) {
@@ -935,7 +1249,7 @@ class Log {
     const bytes = Buffer.byteLength(line);
     try {
       if (this.#size > 0 && this.#size + bytes > this.cap) {
-        renameSync3(this.path, `${this.path}.1`);
+        renameSync4(this.path, `${this.path}.1`);
         this.#size = 0;
       }
       appendFileSync(this.path, line);
@@ -952,7 +1266,7 @@ var sizeOf = (path) => {
 };
 
 // packages/ds9-carrier/src/mcp.ts
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn4 } from "node:child_process";
 
 // packages/ds9-carrier/src/policy.ts
 var FREE_READS = "catalog_installed,catalog_about";
@@ -1396,7 +1710,7 @@ class Reach {
   }
   #start(channel, handshake = false) {
     const { command, args, env } = channel.given;
-    const child = spawn3(command, args, {
+    const child = spawn4(command, args, {
       env: { ...process.env, ...env, MOZAIC_MCP_INSTRUCTIONS: SANDBOX_INSTRUCTIONS },
       stdio: ["pipe", "pipe", "ignore"]
     });
@@ -1723,7 +2037,9 @@ if (isJobMode(mode))
   process.exit(await job(mode, process.argv.slice(3), bundle));
 if (mode === "runtime")
   process.exit(await installOnce(process.argv.slice(3), dirname3(bundle)));
-var { values, positionals } = parseArgs2({
+if (mode === "bring-back")
+  process.exit(await bringBack(process.argv.slice(3)));
+var { values, positionals } = parseArgs3({
   options: {
     box: { type: "string" },
     state: { type: "string" },
@@ -1766,16 +2082,16 @@ var waits = waitsFrom(values["rehome-waits"]);
 var ds9 = values.ds9 ?? "ds9";
 var adapterWords = positionals;
 var terminal = process.env.MOZAIC_STREAM ?? process.env.MOZAIC_TERMINAL;
-var key = terminal ? createHash2("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
+var key = terminal ? createHash3("sha256").update(terminal).digest("hex").slice(0, 16) : randomBytes(8).toString("hex");
 var gen = randomBytes(8).toString("hex");
-var log = new Log(join3(values.logs, `${key}.log`));
+var log = new Log(join4(values.logs, `${key}.log`));
 var here = dirname3(fileURLToPath(import.meta.url));
-var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync3(join3(here, name), "utf8")]));
-var hash = createHash2("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
+var linkFiles = Object.fromEntries(LINK_FILES.map((name) => [name, readFileSync4(join4(here, name), "utf8")]));
+var hash = createHash3("sha256").update(LINK_FILES.map((name) => linkFiles[name]).join("\x00")).digest("hex").slice(0, 16);
 var link = sandboxLink(hash);
 var runtimeFiles = values.runtime ? {
-  packageJson: readFileSync3(join3(here, "runtime", "package.json"), "utf8"),
-  lockfile: readFileSync3(join3(here, "runtime", "package-lock.json"), "utf8")
+  packageJson: readFileSync4(join4(here, "runtime", "package.json"), "utf8"),
+  lockfile: readFileSync4(join4(here, "runtime", "package-lock.json"), "utf8")
 } : null;
 var runtimeHash = runtimeFiles ? pinsHash(runtimeFiles) : "";
 var runtimeSource = {
@@ -2349,7 +2665,7 @@ async function connect() {
   if (!side)
     return failed(`can't tell where ${box} is`);
   sideNow = side;
-  const attach = spawn4(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
+  const attach = spawn5(values.sbx ?? "sbx", [...cloudFlag(side), "exec", "-i", box, "node", `${link}/attach.mjs`, key], {
     env: outside(),
     stdio: ["pipe", "pipe", "pipe"]
   });

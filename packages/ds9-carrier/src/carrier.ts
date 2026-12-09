@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { errorReply, forSandbox, idKey, isReply, isRequest, type Message, message, summary } from "./acp.ts"
+import { bringBack } from "./bringback.ts"
 import { isCardId, namesCard } from "./cards.ts"
 import { encoded, type Frame, MAX_LINE, parsed } from "./frames.ts"
 import { ensureRuntime, type Install, installOnce } from "./install.ts"
@@ -60,6 +61,7 @@ const mode = process.argv[2]
 const bundle = fileURLToPath(import.meta.url)
 if (isJobMode(mode)) process.exit(await job(mode, process.argv.slice(3), bundle))
 if (mode === "runtime") process.exit(await installOnce(process.argv.slice(3), dirname(bundle)))
+if (mode === "bring-back") process.exit(await bringBack(process.argv.slice(3)))
 
 const { values, positionals } = parseArgs({
   options: {
