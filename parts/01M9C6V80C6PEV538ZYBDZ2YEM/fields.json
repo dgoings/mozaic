@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"bun run typecheck","load":"6.00 6.08 5.52","result":"passed","seconds":0.7,"title":"bun run typecheck","where":"laptop"}}
