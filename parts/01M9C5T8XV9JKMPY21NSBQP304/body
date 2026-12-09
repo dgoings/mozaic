@@ -1,0 +1,1 @@
+The payload key is a guess matching ds9's other requests, which take `name`. When ds9 lands move-sandbox its WIT decides: if the argument differs, change the one json! in draw.rs and the fold test that checks the payload.
