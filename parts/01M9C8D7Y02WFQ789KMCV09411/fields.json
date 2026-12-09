@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"command":"scripts/loop ds9 --test moves --ignored","load":"2.5","result":"passed","seconds":16.28,"title":"loop","where":"laptop"}}
