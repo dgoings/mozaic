@@ -148,6 +148,21 @@ fn switch_action(held: &Held) -> Action {
     }
 }
 
+fn menu_entry(action: &Action) -> Entry {
+    Entry {
+        label: action.label.clone(),
+        description: None,
+        current: false,
+        does: Does::Request(Sent {
+            request: action
+                .request
+                .rsplit_once('/')
+                .map_or(action.request.clone(), |(_, name)| name.to_owned()),
+            payload: action.payload.clone(),
+        }),
+    }
+}
+
 fn state_badge(held: &Held) -> Badge {
     match (&held.paused, held.latest().on) {
         (Some(_), _) => badge("Paused", Tone::Warn),
@@ -193,12 +208,21 @@ fn live_row(view: &View, held: &Held) -> ListEntry {
                 .and_then(|run| prompted(held, run))
                 .cloned(),
         },
-        vec![
-            action("Run now", "run-now", json!({"id": workflow.id}), None),
-            switch_action(held),
-        ],
+        held.paused
+            .as_ref()
+            .map(|_| vec![switch_action(held)])
+            .unwrap_or_default(),
         &workflow.id,
     );
+    row.menu = vec![
+        menu_entry(&action(
+            "Run now",
+            "run-now",
+            json!({"id": workflow.id}),
+            None,
+        )),
+        menu_entry(&switch_action(held)),
+    ];
     row.open = Some(action("Open", "open", json!({"id": workflow.id}), None));
     row.current = view.opened == Some(workflow.id.as_str());
     row.mark = mark_of(held.runs.last());

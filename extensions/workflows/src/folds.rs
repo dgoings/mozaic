@@ -903,7 +903,8 @@ mod tests {
                 .unwrap()
                 .contains("its agent didn't answer in 30 minutes")
         );
-        assert_eq!(row["actions"][1]["label"], "Resume");
+        assert_eq!(row["actions"][0]["label"], "Resume");
+        assert_eq!(row["menu"][0]["label"], "Run now");
         let header = &shown[tag_at(&shown, "header").unwrap()];
         assert_eq!(header["primary"]["label"], "Resume");
         assert!(
