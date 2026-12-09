@@ -1,0 +1,1 @@
+Only creates or fast-forwards; HEAD, index, work tree and stash are never touched. Hooks and fsmonitor are off and fsck is on for every Mac git.
