@@ -26,10 +26,12 @@ const GITHUB: [&str; 3] = [
 const TERMINAL: &str = mozaic_terminal::PACKAGE;
 
 pub fn front_terminal(here: &Here) -> Option<&mozaic_ui::NearbyPanel> {
-    let terminals = || here.panels.iter().filter(|panel| panel.kind == TERMINAL);
-    terminals()
-        .find(|panel| panel.front)
-        .or_else(|| terminals().next())
+    let mut fronts = here
+        .panels
+        .iter()
+        .filter(|panel| panel.kind == TERMINAL && panel.front);
+    let only = fronts.next()?;
+    fronts.next().is_none().then_some(only)
 }
 
 pub fn front_folder(here: &Here) -> Option<String> {
@@ -181,12 +183,35 @@ pub fn ttl_fits(ttl: &str) -> bool {
     !ttl.is_empty() && !digits
 }
 
-pub fn folder_fits(folder: &str, home: &str) -> Result<(), String> {
-    let trimmed = folder.trim_end_matches('/');
+fn plain_path(path: &str) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                kept.pop();
+            }
+            part => kept.push(part),
+        }
+    }
+    format!("/{}", kept.join("/"))
+}
+
+fn resolved(path: &str) -> String {
+    let plain = plain_path(path);
+    std::fs::canonicalize(&plain).map_or(plain, |found| found.display().to_string())
+}
+
+pub fn folder_fits(folder: &str, homes: &[&str]) -> Result<(), String> {
     if !folder.starts_with('/') {
         return Err(format!("“{folder}” isn't a full path to a folder"));
     }
-    if trimmed.is_empty() || trimmed == home.trim_end_matches('/') {
+    let there = resolved(folder);
+    let is_home = homes
+        .iter()
+        .filter(|home| !home.is_empty())
+        .any(|home| resolved(home) == there);
+    if there == "/" || is_home {
         return Err(format!(
             "Mozaic won't make a sandbox from {folder}: open a terminal in a project's folder first"
         ));
@@ -523,10 +548,91 @@ mod tests {
         for bad in ["", "8", "h", "--force", "8h ", "1d"] {
             assert!(!ttl_fits(bad), "{bad}");
         }
-        assert!(folder_fits("/Users/someone/api", "/Users/someone").is_ok());
+        assert!(folder_fits("/Users/someone/api", &["/Users/someone"]).is_ok());
         for bad in ["/", "/Users/someone", "/Users/someone/", "api", "-rf"] {
-            assert!(folder_fits(bad, "/Users/someone").is_err(), "{bad}");
+            assert!(folder_fits(bad, &["/Users/someone"]).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_home_folder_is_refused_by_where_it_resolves_to_whichever_way_it_is_named() {
+        let base = std::env::temp_dir().join(format!("mozaic-ds9-home-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&base));
+        let home = base.join("home");
+        std::fs::create_dir_all(home.join("api")).unwrap();
+        let alias = base.join("alias");
+        std::os::unix::fs::symlink(&home, &alias).unwrap();
+        let home_said = home.display().to_string();
+        let alias_said = alias.display().to_string();
+        let project = home.join("api").display().to_string();
+        assert!(folder_fits(&project, &[&home_said]).is_ok());
+        assert!(folder_fits(&alias_said, &[&home_said]).is_err());
+        assert!(folder_fits(&home_said, &[&alias_said]).is_err());
+        assert!(folder_fits(&format!("{home_said}/../home"), &[&home_said]).is_err());
+        assert!(folder_fits(&home_said, &["", &home_said]).is_err());
+        assert!(folder_fits(&project, &["", "/nowhere"]).is_ok());
+        drop(std::fs::remove_dir_all(&base));
+    }
+
+    fn terminal(panel: &str, folder: Option<&str>, front: bool) -> mozaic_ui::NearbyPanel {
+        mozaic_ui::NearbyPanel {
+            panel: panel.to_owned(),
+            kind: TERMINAL.to_owned(),
+            title: panel.to_owned(),
+            folder: folder.map(str::to_owned),
+            front,
+        }
+    }
+
+    fn around(panels: Vec<mozaic_ui::NearbyPanel>) -> Here {
+        Here {
+            workspace: Some("w".to_owned()),
+            panels,
+            chosen: None,
+            home: "/home/me".to_owned(),
+            folders: None,
+        }
+    }
+
+    #[test]
+    fn the_form_takes_the_folder_of_the_one_terminal_in_front_and_never_another() {
+        let first = terminal("panel:a", Some("/work/first"), false);
+        let second = terminal("panel:b", Some("/work/second"), true);
+        assert_eq!(
+            front_folder(&around(vec![first.clone(), second.clone()])).as_deref(),
+            Some("/work/second")
+        );
+        assert_eq!(
+            front_folder(&around(vec![second.clone(), first.clone()])).as_deref(),
+            Some("/work/second")
+        );
+        let nobody = vec![
+            first.clone(),
+            terminal("panel:b", Some("/work/second"), false),
+        ];
+        assert_eq!(front_folder(&around(nobody)), None);
+        let both = vec![
+            first.clone(),
+            terminal("panel:b", Some("/work/second"), false),
+        ]
+        .into_iter()
+        .map(|panel| mozaic_ui::NearbyPanel {
+            front: true,
+            ..panel
+        })
+        .collect();
+        assert_eq!(front_folder(&around(both)), None);
+        let unknown = terminal("panel:c", None, true);
+        assert_eq!(front_folder(&around(vec![first, unknown])), None);
+        let file = mozaic_ui::NearbyPanel {
+            kind: "mozaic:file".to_owned(),
+            ..second
+        };
+        assert_eq!(front_folder(&around(vec![file])), None);
+    }
+
+    #[test]
+    fn a_plan_needs_a_ds9_name_and_a_cloud_time_that_ds9_takes() {
         let mut cloud = plan(None, Side::Cloud, Network::Open);
         assert!(plan_fits(&cloud, "8h").is_ok());
         assert!(plan_fits(&cloud, "--force").is_err());

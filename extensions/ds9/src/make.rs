@@ -82,8 +82,10 @@ async fn git_said(folder: &str) -> GitSaid {
     }
 }
 
-pub async fn look(folder: &str) -> Result<Look, String> {
-    making::folder_fits(folder, &home())?;
+pub async fn look(folder: &str, known_home: Option<&str>) -> Result<Look, String> {
+    let own = home();
+    let homes: Vec<&str> = std::iter::once(own.as_str()).chain(known_home).collect();
+    making::folder_fits(folder, &homes)?;
     if !std::path::Path::new(folder).is_dir() {
         return Err(format!("{folder} isn't a folder on this Mac"));
     }
@@ -428,6 +430,16 @@ pub fn spec_of(folder: String) -> SandboxSpec {
     }
 }
 
+fn no_folder(stream: &str) -> Result<(), String> {
+    let reason = "Click the terminal you want a sandbox for, so it is the only one in front, and wait until it has said which folder it's in";
+    let fact = NewSandboxRefused {
+        folder: String::new(),
+        reason: reason.to_owned(),
+    };
+    mozaic_reactor::emit(stream, &fact, None)?;
+    Err(reason.to_owned())
+}
+
 pub async fn fill_form(
     shared: Rc<Shared>,
     stream: String,
@@ -435,15 +447,15 @@ pub async fn fill_form(
     here: Option<Here>,
     asked: Option<String>,
 ) -> Result<(), String> {
+    let known_home = here.as_ref().map(|here| here.home.clone());
     let spec = match spec {
         Some(spec) => spec,
-        None => spec_of(
-            here.as_ref()
-                .and_then(front_folder)
-                .ok_or("Put a terminal in front first, so the form knows its folder")?,
-        ),
+        None => match here.as_ref().and_then(front_folder) {
+            Some(folder) => spec_of(folder),
+            None => return no_folder(&stream),
+        },
     };
-    match look(&spec.folder).await {
+    match look(&spec.folder, known_home.as_deref()).await {
         Ok(look) => {
             let fact = opened(&shared, &spec, &look, asked);
             mozaic_reactor::emit(&stream, &fact, None)
@@ -464,7 +476,7 @@ pub async fn from_form(
     stream: String,
     form: MakeFromForm,
 ) -> Result<String, String> {
-    let look = look(&form.folder).await?;
+    let look = look(&form.folder, None).await?;
     if look.repo.as_ref().map(Repo::source) != form.repo {
         return Err(format!(
             "{} changed since the form opened, so it would get in another way: close this and open New sandbox again",
@@ -495,7 +507,7 @@ pub async fn from_form(
 }
 
 async fn confirmed(shared: &Rc<Shared>, spec: SandboxSpec, asked: &str) -> Result<String, String> {
-    let look = look(&spec.folder).await?;
+    let look = look(&spec.folder, None).await?;
     let plan = plan_for(shared, &spec, &look);
     if !back::asks_first(look.repo.is_some(), plan.side) {
         return begin(shared, plan).await;

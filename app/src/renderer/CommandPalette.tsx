@@ -9,6 +9,7 @@ import {
   aboutAtom,
   choicesAtom,
   commandTablesAtom,
+  focusedPanelAtom,
   frontAtom,
   listed,
   offeredPanelsAtom,
@@ -77,6 +78,7 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
   const catalog = useCatalog()
   const stored = useStoredApps()
   const front = useAtomValue(frontAtom)
+  const focused = useAtomValue(focusedPanelAtom)
   const themes = useAtomValue(themesAtom)
   const presets = useAtomValue(presetsAtom)
   const tabTables = useAtomValue(settingsTabTablesAtom)
@@ -88,7 +90,7 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
 
   const reachable = offeredCommands(useAtomValue(commandTablesAtom)).flatMap(({ pkg, command }) => {
     const stream =
-      command.front === null ? (command.strm ?? pkg) : frontOf(workspace?.panels ?? [], front, command.front)
+      command.front === null ? (command.strm ?? pkg) : frontOf(workspace?.panels ?? [], front, command.front, focused)
     return stream === null ? [] : [{ pkg, command, stream }]
   })
   const inline = reachable.filter(({ command }) => command.inline === true && command.choices !== null)
