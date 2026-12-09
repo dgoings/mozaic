@@ -14,7 +14,7 @@ A component that is only a look is smaller still. [deckard-theme](../../extensio
 
 Control shows what needs you and every agent session in one app, though it owns neither: attention keeps the signals and agent keeps the sessions. It follows three rules you can copy.
 
-**Read with queries, don't copy the facts.** Control's `reacts` interface names the facts it listens to, and its `world optional` imports the other extensions, so it still loads when one isn't installed:
+**Read with queries, don't copy the facts.** Control's `reacts` interface (shortened here) names the facts it listens to, and its `world optional` imports the other extensions, so it still loads when one isn't installed:
 
 ```wit
 interface reacts {
@@ -128,7 +128,7 @@ Every timer, watch, and process needs a stop:
 
 - **One timer, with a generation.** Schedules' `src/timer.rs` keeps a `Gate` with a generation number. Arming sets a wake time and bumps the generation; a timer that wakes with an old generation does nothing; `disarm` bumps it too. It keeps one timer for the earliest wake it needs, never one per schedule, and an arm that wakes later than the planned one starts nothing. Control's `gather.rs` does the same, with `hear` ignoring a fact while a timer is already waiting.
 - **Disarm when idle.** Agenda arms only while there is a next event or a later day to wake for (`day::wanted`), and `disarm`s otherwise.
-- **Watches and processes end with you.** `Watch`, `FolderWatch`, and `Process` stop when you call `stop` or when your reactor reloads or crashes. Each child you start runs in its own process group. Don't leave one running that nothing will end.
+- **Stop what you start.** End a `Watch` or `FolderWatch` with `stop`. A `Process` runs in a process group of its own, so your reactor reloading, crashing, or stopping ends it too. Don't leave one running that nothing will end.
 - **Missed work is bounded.** Schedules records a run missed while Mozaic was closed once, marked late, only if it was due in the last 12 hours.
 
 Test the gate, not the clock: the unit tests in `timer.rs` and `gather.rs` check that many hearings start one timer and only the latest may wake.
