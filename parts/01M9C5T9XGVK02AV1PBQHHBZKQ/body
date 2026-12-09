@@ -1,0 +1,1 @@
+The story's footer says running, idle, waiting on you and its detail example says Working: running tests. Both need claude-state, which this story keeps out of facts. A later story can add a per-session working or idle flag to sessions.
