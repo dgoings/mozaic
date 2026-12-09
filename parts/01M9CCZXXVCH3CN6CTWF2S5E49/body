@@ -1,0 +1,1 @@
+With 5 live and live-sessions = 4, each new session stops one idle session ('too many live sessions'), so live stays at 5; changing the setting stops nothing. Expected at most 4 as the Light on memory description says.
