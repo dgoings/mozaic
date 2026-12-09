@@ -23,6 +23,7 @@ pub struct Ended {
     pub ok: bool,
     pub said: String,
     pub out: String,
+    pub ran: bool,
 }
 
 impl Ended {
@@ -31,6 +32,14 @@ impl Ended {
             ok: false,
             said: said.into(),
             out: String::new(),
+            ran: true,
+        }
+    }
+
+    pub fn not_run(said: impl Into<String>) -> Self {
+        Self {
+            ran: false,
+            ..Self::failed(said)
         }
     }
 }
@@ -82,6 +91,7 @@ fn ended_from(written: &Written, ok_said: &str) -> Ended {
             ok,
             said: ok_said.to_owned(),
             out: stdout.to_owned(),
+            ran: true,
         };
     }
     let stderr = written.stderr_tail.as_deref().unwrap_or_default();
@@ -96,6 +106,7 @@ fn ended_from(written: &Written, ok_said: &str) -> Ended {
         ok,
         said: short(&said),
         out: stdout.to_owned(),
+        ran: true,
     }
 }
 
@@ -258,7 +269,7 @@ pub async fn run_job(shared: Rc<Shared>, launch: Launch<'_>) -> Ended {
         Ok(()) => wait(shared, id, launch.ok_said, launch.within_minutes).await,
         Err(said) => {
             shared.jobs_pending.set(shared.jobs_pending.get() + 1);
-            let ended = Ended::failed(said);
+            let ended = Ended::not_run(said);
             record_end(&shared, &id, &ended);
             ended
         }
@@ -287,7 +298,7 @@ async fn launched(id: &str, launch: &Launch<'_>) -> Result<(), String> {
 pub async fn adopt(shared: Rc<Shared>, id: String, within_minutes: u32) -> Ended {
     if matches!(found(&id), Found::Missing) {
         shared.jobs_pending.set(shared.jobs_pending.get() + 1);
-        let ended = Ended::failed(NEVER_STARTED);
+        let ended = Ended::not_run(NEVER_STARTED);
         record_end(&shared, &id, &ended);
         return ended;
     }

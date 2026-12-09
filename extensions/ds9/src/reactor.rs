@@ -22,16 +22,20 @@ use crate::boxes::{
     self, CLAUDE, Clock, named, pick, provider_id, sandbox_of, side_label, side_word,
 };
 use crate::bringing;
+use crate::limits;
 use crate::link;
 use crate::make::{self, CONFIRM_WITHIN, MAKE_WITHIN};
+use crate::moves;
+use crate::moving;
 use crate::mozaic_ds9::{
-    BringBack, BringBackReply, InUse, ListedState, Listing, ListingFailed, MakeFromForm,
-    MakeFromFormReply, MakeSandbox, MakeSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox,
+    BringBack, BringBackReply, CancelMove, CancelMoveReply, InUse, ListedState, Listing,
+    ListingFailed, MakeFromForm, MakeFromFormReply, MakeSandbox, MakeSandboxReply, MoveFromRow,
+    MoveFromRowReply, MoveSandbox, MoveSandboxReply, NewSandbox, NewSandboxReply, OpenInSandbox,
     OpenInSandboxReply, PACKAGE, Reactor, Refresh, RefreshReply, RemoveSandbox, RemoveSandboxReply,
     RunInSandbox, RunInSandboxReply, Sandbox, SandboxFailed, SandboxLeft, SandboxPicks,
     SandboxPicksReply, SandboxSpec, SandboxUsed, Sandboxes, SandboxesListed, Settings,
     StartNewSandbox, StartNewSandboxReply, StartSandbox, StartSandboxReply, StopSandbox,
-    StopSandboxReply, TerminalWorking, UseSandbox, UseSandboxReply,
+    StopSandboxReply, TerminalWorking, UseCopy, UseCopyReply, UseSandbox, UseSandboxReply,
 };
 use crate::provider::{self, Folders};
 
@@ -39,9 +43,9 @@ const AGENT: &str = mozaic_agent::PACKAGE;
 pub const POOL: &str = mozaic_workspace::PACKAGE;
 pub const TERMINAL: &str = mozaic_terminal::PACKAGE;
 const LIST_WITHIN_MS: u32 = 30_000;
-const ACT_WITHIN_MS: u32 = 120_000;
+pub const ACT_WITHIN_MS: u32 = 120_000;
 pub const PROBE_WITHIN_MS: u32 = 10_000;
-const ANSWER_WITHIN: Duration = Duration::from_secs(150);
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(150);
 const BRING_BACK_WITHIN: Duration = Duration::from_secs(32 * 60);
 const REMOVE_WITHIN: Duration = Duration::from_secs(17 * 60);
 const MOST_LISTING: usize = 1024 * 1024;
@@ -76,6 +80,9 @@ pub struct Shared {
     pub bringing: RefCell<HashSet<String>>,
     pub form_streams: RefCell<HashMap<String, String>>,
     pub removing: RefCell<HashSet<String>>,
+    pub moving: RefCell<HashSet<String>>,
+    pub move_asks: Waiters<oneshot::Sender<bool>>,
+    pub limits: RefCell<HashMap<String, (i64, oneshot::Sender<()>)>>,
 }
 
 impl Shared {
@@ -87,6 +94,13 @@ impl Shared {
 
     fn wanted(&self) -> bool {
         self.open.get() || !self.using.borrow().is_empty()
+    }
+
+    pub fn working_in(&self, name: &str) -> bool {
+        self.using
+            .borrow()
+            .values()
+            .any(|(sandbox, working)| sandbox == name && *working)
     }
 }
 
@@ -170,7 +184,7 @@ pub async fn run(program: &str, args: &[&str], within_ms: u32, most: usize) -> R
     }
 }
 
-fn refusal(ran: &Ran) -> String {
+pub fn refusal(ran: &Ran) -> String {
     let said = serde_json::from_str::<serde_json::Value>(ran.said.trim())
         .ok()
         .and_then(|value| value["error"].as_str().map(str::to_owned));
@@ -187,7 +201,7 @@ fn listed_state() -> ListedState {
     })
 }
 
-fn listed() -> Option<Vec<Sandbox>> {
+pub fn listed() -> Option<Vec<Sandbox>> {
     listed_state().sandboxes
 }
 
@@ -222,23 +236,48 @@ fn record_failure(reason: String) -> Result<(), String> {
     mozaic_reactor::emit(PACKAGE, &ListingFailed { reason }, None)
 }
 
+fn state_path(name: &str) -> Result<String, String> {
+    Ok(format!(
+        "{}/boxes/{name}.json",
+        folder("MOZAIC_EXTENSION_DATA")?
+    ))
+}
+
+pub fn write_state(shared: &Shared, name: &str, text: &str) -> Result<(), String> {
+    link::write_file(&state_path(name)?, text, shared.attempt()).map(drop)
+}
+
+fn resting(path: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|text| moves::resting(&text))
+}
+
+fn refresh_at(path: &str, text: &str, attempt: u64) -> Result<bool, String> {
+    if resting(path) {
+        return Ok(false);
+    }
+    link::write_file(path, text, attempt)
+}
+
+pub fn refresh_state(shared: &Shared, name: &str, text: &str) -> Result<(), String> {
+    refresh_at(&state_path(name)?, text, shared.attempt()).map(drop)
+}
+
 fn update_state_files(shared: &Shared, sandboxes: &[Sandbox]) {
-    let Ok(data) = folder("MOZAIC_EXTENSION_DATA") else {
-        return;
-    };
     let mut seen = HashSet::new();
     for sandbox in sandboxes {
         if !seen.insert(sandbox.name.as_str()) {
             continue;
         }
-        let path = format!("{data}/boxes/{}.json", sandbox.name);
+        let Ok(path) = state_path(&sandbox.name) else {
+            return;
+        };
         if !std::path::Path::new(&path).exists() {
             continue;
         }
         let Some(chosen) = pick(sandboxes, &sandbox.name) else {
             continue;
         };
-        if let Err(reason) = link::write_file(&path, &boxes::state_file(chosen), shared.attempt()) {
+        if let Err(reason) = refresh_state(shared, &sandbox.name, &boxes::state_file(chosen)) {
             eprintln!("{reason}");
         }
     }
@@ -272,6 +311,12 @@ fn changed(name: &str, state: ProviderState, detail: Option<String>, cause: Opti
 
 fn unavailable(name: &str, why: String, cause: Option<&str>) {
     changed(name, ProviderState::Unavailable, Some(why), cause);
+}
+
+pub fn say_provider(name: &str, state: ProviderState, detail: Option<String>) {
+    if status_of(&provider_id(name)).is_some() {
+        changed(name, state, detail, None);
+    }
 }
 
 fn statuses(data: &str) -> HashMap<String, String> {
@@ -357,14 +402,18 @@ fn mark_removed(sandboxes: &[Sandbox]) {
     }
 }
 
-async fn list_once(shared: &Shared) {
+async fn list_once(shared: &Rc<Shared>) {
     let ds9 = settings().ds9_command;
     let before = listed();
     let ran = run(&ds9, &["ls", "--json"], LIST_WITHIN_MS, MOST_LISTING).await;
     let result = match ran {
         Ok(ran) if ran.code == Some(0) => {
             let clock = clock(shared, &ran.said).await;
-            boxes::parse(&ran.said, clock)
+            let parsed = boxes::parse(&ran.said, clock);
+            if let Ok(sandboxes) = &parsed {
+                limits::arm(shared, &boxes::expiries(&ran.said), sandboxes);
+            }
+            parsed
         }
         Ok(ran) => Err(format!("ds9 ls failed: {}", refusal(&ran))),
         Err(reason) => Err(reason),
@@ -469,26 +518,39 @@ async fn offer(shared: &Rc<Shared>, name: &str, cause: &str) -> Result<(), Strin
     if node_path(shared).await.is_none() {
         return Err(NO_NODE.to_owned());
     }
+    refresh_state(shared, name, &boxes::state_file(&sandbox))?;
+    ready(shared, &sandbox, Some(cause))
+}
+
+fn ready(shared: &Shared, sandbox: &Sandbox, cause: Option<&str>) -> Result<(), String> {
     let (cache, data) = (
         folder("MOZAIC_EXTENSION_CACHE")?,
         folder("MOZAIC_EXTENSION_DATA")?,
     );
     link::ensure(&cache, shared.attempt())?;
-    link::write_file(
-        &format!("{data}/boxes/{name}.json"),
-        &boxes::state_file(&sandbox),
-        shared.attempt(),
-    )?;
     let folders = Folders {
         cache: &cache,
         data: &data,
     };
-    let ready = provider::ready(&sandbox, &folders, &settings());
-    changed(name, ProviderState::Ready, None, Some(cause));
+    let ready = provider::ready(sandbox, &folders, &settings());
+    changed(&sandbox.name, ProviderState::Ready, None, cause);
     if !offered_as(&ready) {
-        mozaic_reactor::emit(AGENT, &ready, Some(cause))?;
+        mozaic_reactor::emit(AGENT, &ready, cause)?;
     }
     Ok(())
+}
+
+pub fn reoffer(shared: &Shared, name: &str) {
+    let offered = mozaic_reactor::query(AGENT, &Providers {})
+        .unwrap_or_default()
+        .iter()
+        .any(|provider| provider.provider == provider_id(name));
+    let Some(sandbox) = listed().and_then(|sandboxes| pick(&sandboxes, name).cloned()) else {
+        return;
+    };
+    if offered && let Err(reason) = ready(shared, &sandbox, None) {
+        eprintln!("couldn't offer {name} again: {reason}");
+    }
 }
 
 fn later<R: Request<Reply = WitResult<T, String>>, T: serde::Serialize + 'static>(
@@ -655,6 +717,7 @@ impl Restarted for Ds9 {
         self.seed();
         watch_statuses(&self.shared);
         make::resume(&self.shared);
+        moving::resume(&self.shared);
         let sections = mozaic_reactor::query(POOL, &Layout {})
             .ok()
             .and_then(|layout| layout.sections);
@@ -727,7 +790,9 @@ impl Reactor for Ds9 {
     }
 
     fn session_ended(&mut self, event: Event<SessionEnded>) -> Result<(), String> {
-        self.left(&event.stream, &event.id)
+        self.left(&event.stream, &event.id)?;
+        moving::start_planned(&self.shared);
+        Ok(())
     }
 
     fn session_failed(&mut self, event: Event<SessionFailed>) -> Result<(), String> {
@@ -741,7 +806,9 @@ impl Reactor for Ds9 {
             reason: short(&event.payload.reason),
         };
         mozaic_reactor::emit(PACKAGE, &fact, Some(&event.id))?;
-        self.left(&event.stream, &event.id)
+        self.left(&event.stream, &event.id)?;
+        moving::start_planned(&self.shared);
+        Ok(())
     }
 
     fn turn_started(&mut self, event: Event<TurnStarted>) -> Result<(), String> {
@@ -749,11 +816,15 @@ impl Reactor for Ds9 {
     }
 
     fn turn_finished(&mut self, event: Event<TurnFinished>) -> Result<(), String> {
-        self.working(&event.stream, false, &event.id)
+        self.working(&event.stream, false, &event.id)?;
+        moving::start_planned(&self.shared);
+        Ok(())
     }
 
     fn turn_interrupted(&mut self, event: Event<TurnInterrupted>) -> Result<(), String> {
-        self.working(&event.stream, false, &event.id)
+        self.working(&event.stream, false, &event.id)?;
+        moving::start_planned(&self.shared);
+        Ok(())
     }
 
     fn sections_arranged(&mut self, event: Event<SectionsArranged>) -> Result<(), String> {
@@ -926,10 +997,96 @@ impl Reactor for Ds9 {
             bringing::remove(shared, event.payload.name),
         ))
     }
+
+    fn move_sandbox(
+        &mut self,
+        event: Event<MoveSandbox>,
+    ) -> Result<Answer<MoveSandboxReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        let id = event.id.clone();
+        Ok(later::<MoveSandbox, _>(
+            event.id,
+            CONFIRM_WITHIN + ANSWER_WITHIN,
+            moving::move_sandbox(shared, id, event.payload),
+        ))
+    }
+
+    fn move_from_row(
+        &mut self,
+        event: Event<MoveFromRow>,
+    ) -> Result<Answer<MoveFromRowReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<MoveFromRow, _>(
+            event.id,
+            ANSWER_WITHIN,
+            moving::move_from_row(shared, event.payload),
+        ))
+    }
+
+    fn cancel_move(&mut self, event: Event<CancelMove>) -> Result<Answer<CancelMoveReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        Ok(later::<CancelMove, _>(
+            event.id,
+            ANSWER_WITHIN,
+            moving::cancel(shared, event.payload.name),
+        ))
+    }
+
+    fn use_copy(&mut self, event: Event<UseCopy>) -> Result<Answer<UseCopyReply>, String> {
+        let shared = Rc::clone(&self.shared);
+        let UseCopy { name, side } = event.payload;
+        Ok(later::<UseCopy, _>(
+            event.id,
+            ANSWER_WITHIN,
+            moving::use_copy(shared, name, side),
+        ))
+    }
 }
 
 fn new_sandbox_here(terminal: &str) -> Result<(), String> {
     let folder = mozaic_reactor::query(terminal, &mozaic_terminal::Cwd {})?
         .ok_or("This terminal hasn't said which folder it's in yet")?;
     make::show_form(&make::spec_of(folder), None, Some(terminal.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mozaic_ds9::Side;
+
+    fn running(side: Side) -> Sandbox {
+        Sandbox {
+            name: "ds9-a".into(),
+            side,
+            state: "running".into(),
+            network: Some("open".into()),
+            agent: CLAUDE.into(),
+            stops_at: None,
+            stops_soon: false,
+        }
+    }
+
+    #[test]
+    fn a_listing_never_overwrites_a_state_file_that_says_moving_or_unclear() {
+        let dir = std::env::temp_dir().join(format!("mozaic-ds9-resting-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&dir));
+        let path = dir.join("boxes/ds9-a.json").display().to_string();
+        let laptop = running(Side::Laptop);
+        let listed = boxes::state_file(&laptop);
+        assert!(refresh_at(&path, &listed, 1).unwrap());
+        for resting in [
+            moves::moving_file(&laptop, Side::Cloud),
+            moves::unclear_file(&laptop, Side::Cloud),
+        ] {
+            link::write_file(&path, &resting, 2).unwrap();
+            assert!(!refresh_at(&path, &listed, 3).unwrap());
+            assert!(!refresh_at(&path, &boxes::state_file(&running(Side::Cloud)), 4).unwrap());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), resting);
+        }
+        let arrived = moves::arrived_file(Side::Cloud, Some("open"));
+        link::write_file(&path, &arrived, 5).unwrap();
+        assert!(refresh_at(&path, &listed, 6).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), listed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -22,6 +22,11 @@ not-tools = [
   "bring-back",
   "remove-sandbox",
   "work-of",
+  "move-sandbox",
+  "move-from-row",
+  "cancel-move",
+  "use-copy",
+  "moves",
 ]
 
 [[tool]]

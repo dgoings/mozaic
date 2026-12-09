@@ -343,9 +343,10 @@ pub fn resume(shared: &Rc<Shared>) {
     let makes = mozaic_reactor::query(PACKAGE, &Makes {}).unwrap_or_default();
     let jobs = mozaic_reactor::query(PACKAGE, &Jobs {}).unwrap_or_default();
     for job in &jobs {
-        if makes
-            .iter()
-            .any(|making| making.job.as_deref() == Some(job.id.as_str()))
+        if crate::moving::ours(&job.kind)
+            || makes
+                .iter()
+                .any(|making| making.job.as_deref() == Some(job.id.as_str()))
         {
             continue;
         }

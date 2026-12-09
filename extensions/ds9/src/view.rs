@@ -1,16 +1,20 @@
 use std::collections::BTreeMap;
 
 use mozaic_ui::{
-    Action, Badge, Block, EmptyState, Grouping, Here, ListEntry, Listing, Row, RunState,
-    SectionHeading, Tone,
+    Action, Badge, Block, Check, Checklist, EmptyState, Grouping, Here, ListEntry, Listing, Row,
+    RunState, SectionHeading, Tone,
 };
 use serde_json::json;
 
 use crate::back::{BRANCH, NOTHING, PATCH};
-use crate::boxes::{CLAUDE, side_label};
+use crate::boxes::{CLAUDE, side_label, side_name};
 use crate::folds::Refused;
 use crate::making;
-use crate::mozaic_ds9::{BroughtBack, MakeFailure, Making, PACKAGE, Sandbox, Side, TerminalUse};
+use crate::moves::{active, cost_question, no_backup_question, picking, there};
+use crate::mozaic_ds9::{
+    BroughtBack, MakeFailure, Making, MoveStage, MoveState, MoveTrouble, PACKAGE, Sandbox, Side,
+    TerminalUse,
+};
 
 pub struct Work<'a> {
     pub brought: Option<&'a BroughtBack>,
@@ -18,6 +22,7 @@ pub struct Work<'a> {
     pub bringing: bool,
     pub removing: bool,
     pub folder: Option<&'a str>,
+    pub moved: Option<&'a MoveState>,
 }
 
 pub struct Shown<'a> {
@@ -28,6 +33,7 @@ pub struct Shown<'a> {
     pub failures: &'a BTreeMap<String, String>,
     pub makes: &'a [Making],
     pub make_failures: &'a [MakeFailure],
+    pub moves: &'a BTreeMap<String, MoveState>,
 }
 
 const NEW_SANDBOX: &str = "New sandbox from this folder…";
@@ -42,6 +48,37 @@ fn action(label: &str, request: &str, name: Option<&str>) -> Action {
         ),
         strm: None,
         confirm: None,
+    }
+}
+
+fn sent(label: &str, request: &str, payload: serde_json::Value) -> Action {
+    Action {
+        payload: payload.to_string(),
+        ..action(label, request, None)
+    }
+}
+
+fn move_button(label: &str, name: &str, to: Side, now: bool, backup: bool) -> Action {
+    Action {
+        confirm: match (to, backup) {
+            (Side::Cloud, _) if !now => Some(cost_question(name)),
+            (Side::Laptop, false) => Some(no_backup_question(name)),
+            _ => None,
+        },
+        ..sent(
+            label,
+            "move-from-row",
+            json!({ "name": name, "to": to, "now": now, "backup": backup, "asked": null }),
+        )
+    }
+}
+
+fn use_copy(label: &str, name: &str, side: Side) -> Action {
+    Action {
+        confirm: (side == Side::Cloud).then(|| {
+            format!("Use the cloud copy of {name}? A cloud sandbox costs money while it runs.")
+        }),
+        ..sent(label, "use-copy", json!({ "name": name, "side": side }))
     }
 }
 
@@ -145,7 +182,7 @@ fn badges(sandbox: &Sandbox) -> Vec<Badge> {
     badges
 }
 
-fn actions(sandbox: &Sandbox, front: Option<&str>, used: bool) -> Vec<Action> {
+fn actions(sandbox: &Sandbox, front: Option<&str>, used: bool, movable: bool) -> Vec<Action> {
     let name = Some(sandbox.name.as_str());
     let mut actions = Vec::new();
     if sandbox.agent == CLAUDE {
@@ -169,6 +206,20 @@ fn actions(sandbox: &Sandbox, front: Option<&str>, used: bool) -> Vec<Action> {
         });
     } else {
         actions.push(action("Start", "start-sandbox", name));
+    }
+    if movable {
+        actions.push(match sandbox.side {
+            Side::Laptop => {
+                move_button("Move to the cloud", &sandbox.name, Side::Cloud, false, true)
+            }
+            Side::Cloud => move_button(
+                "Move to the laptop",
+                &sandbox.name,
+                Side::Laptop,
+                false,
+                true,
+            ),
+        });
     }
     actions.push(action("Bring back", "bring-back", name));
     actions.push(Action {
@@ -245,6 +296,202 @@ fn work_rows(work: &Work) -> Vec<ListEntry> {
     rows
 }
 
+fn noted(tone: Tone, label: String, detail: Option<String>, actions: Vec<Action>) -> ListEntry {
+    ListEntry {
+        actions,
+        ..entry(Row {
+            tone: Some(tone),
+            label,
+            detail,
+            panel: None,
+        })
+    }
+}
+
+fn failed_rows(moved: &MoveState, reason: String) -> Vec<ListEntry> {
+    let name = moved.sandbox.as_str();
+    let to = there(moved.to);
+    let retry = move_button("Retry", name, moved.to, false, true);
+    let row = match moved.trouble {
+        Some(MoveTrouble::NoBackup) => noted(
+            Tone::Bad,
+            "Couldn't back it up, so it didn't move".to_owned(),
+            Some(reason),
+            vec![
+                move_button(
+                    "Move without backup (its files travel with it)",
+                    name,
+                    moved.to,
+                    false,
+                    false,
+                ),
+                retry,
+            ],
+        ),
+        Some(MoveTrouble::BothKept) => noted(
+            Tone::Bad,
+            format!("The move to {to} failed after copying: both copies are kept"),
+            Some(reason),
+            vec![use_copy(
+                &format!("Use the {} copy", side_name(moved.from)),
+                name,
+                moved.from,
+            )],
+        ),
+        Some(MoveTrouble::Unsure) => noted(
+            Tone::Warn,
+            "The move may have happened: pick the copy to use".to_owned(),
+            Some(reason),
+            Vec::new(),
+        ),
+        _ => noted(
+            Tone::Bad,
+            format!("Didn't move to {to}"),
+            Some(reason),
+            vec![retry],
+        ),
+    };
+    vec![row]
+}
+
+fn move_rows(moved: &MoveState) -> Vec<ListEntry> {
+    let name = moved.sandbox.as_str();
+    let to = there(moved.to);
+    match moved.stage {
+        MoveStage::Asked => vec![noted(
+            Tone::Warn,
+            format!("Asked to move to {to}"),
+            Some("A cloud sandbox costs money while it runs, until its time limit.".to_owned()),
+            vec![
+                Action {
+                    payload: json!({
+                        "name": name, "to": moved.to, "now": false, "backup": true, "asked": moved.asked
+                    })
+                    .to_string(),
+                    ..action("Move to the cloud", "move-from-row", None)
+                },
+                action("Don't move", "cancel-move", Some(name)),
+            ],
+        )],
+        MoveStage::Planned => vec![noted(
+            Tone::Info,
+            "Moves when Claude finishes".to_owned(),
+            Some(format!("to {to}")),
+            vec![
+                move_button("Move now", name, moved.to, true, moved.backup),
+                action("Cancel", "cancel-move", Some(name)),
+            ],
+        )],
+        MoveStage::Moving => vec![noted(
+            Tone::Info,
+            format!("Moving to {to}…"),
+            None,
+            Vec::new(),
+        )],
+        MoveStage::Checking => vec![noted(
+            Tone::Info,
+            format!("Moved to {to}"),
+            Some("Checking Claude can sign in there".to_owned()),
+            Vec::new(),
+        )],
+        MoveStage::Done => {
+            let mut rows = Vec::new();
+            if !moved.warnings.is_empty() {
+                rows.push(noted(
+                    Tone::Warn,
+                    format!("DS9 warned when it moved to {to}"),
+                    Some(moved.warnings.join(" · ")),
+                    Vec::new(),
+                ));
+            }
+            if moved.signed_in == Some(false) {
+                let said = moved.said.as_deref().unwrap_or_default();
+                rows.push(noted(
+                    Tone::Warn,
+                    format!("Claude isn't signed in for DS9 in {to}"),
+                    Some(format!("ds9 login signs it in. It said: {said}")),
+                    Vec::new(),
+                ));
+            }
+            rows
+        }
+        MoveStage::Failed => failed_rows(moved, moved.reason.clone().unwrap_or_default()),
+    }
+}
+
+fn check(tone: Tone, label: &str, detail: Option<String>) -> Check {
+    Check {
+        tone,
+        label: label.to_owned(),
+        detail,
+        chips: Vec::new(),
+    }
+}
+
+fn steps(moved: &MoveState) -> Vec<Check> {
+    let moving = moved.stage == MoveStage::Moving;
+    let done = |label: &str, detail: Option<String>| {
+        check(if moving { Tone::Idle } else { Tone::Ok }, label, detail)
+    };
+    let backing = if !moved.backup {
+        check(
+            Tone::Idle,
+            "Backing up",
+            Some("skipped: its files travel with it".to_owned()),
+        )
+    } else if moving {
+        check(Tone::Info, "Backing up", None)
+    } else if moved.backed_up.is_empty() {
+        check(Tone::Ok, "Backing up", Some("nothing needed it".to_owned()))
+    } else {
+        check(Tone::Ok, "Backing up", Some(moved.backed_up.join(", ")))
+    };
+    let moving_check = if moving {
+        check(Tone::Info, "Moving", Some("ds9 move is running".to_owned()))
+    } else {
+        check(Tone::Ok, "Moving", None)
+    };
+    let reattaching = if moving {
+        check(Tone::Idle, "Reattaching", None)
+    } else {
+        check(
+            Tone::Info,
+            "Reattaching",
+            Some("Claude's sessions carry on there; checking Claude can sign in".to_owned()),
+        )
+    };
+    vec![
+        backing,
+        moving_check,
+        done(
+            "Arriving",
+            (!moving).then(|| format!("ready in {}", there(moved.to))),
+        ),
+        reattaching,
+    ]
+}
+
+fn moving_blocks(shown: &Shown) -> Vec<Block> {
+    shown
+        .moves
+        .values()
+        .filter(|moved| matches!(moved.stage, MoveStage::Moving | MoveStage::Checking))
+        .flat_map(|moved| {
+            [
+                Block::Row(Row {
+                    tone: Some(Tone::Info),
+                    label: format!("Moving {} to {}", moved.sandbox, there(moved.to)),
+                    detail: None,
+                    panel: None,
+                }),
+                Block::Checklist(Checklist {
+                    checks: steps(moved),
+                }),
+            ]
+        })
+        .collect()
+}
+
 fn entry(row: Row) -> ListEntry {
     ListEntry {
         row,
@@ -275,14 +522,40 @@ fn tone(state: &str) -> Tone {
     }
 }
 
+fn copies(shown: &Shown, name: &str) -> usize {
+    shown
+        .sandboxes
+        .unwrap_or_default()
+        .iter()
+        .filter(|each| each.name == name)
+        .count()
+}
+
+fn owns_move(sandbox: &Sandbox, shown: &Shown, moved: &MoveState) -> bool {
+    sandbox.side == moved.from
+        || !shown
+            .sandboxes
+            .unwrap_or_default()
+            .iter()
+            .any(|each| each.name == sandbox.name && each.side == moved.from)
+}
+
 fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry> {
     let users: Vec<&TerminalUse> = shown
         .in_use
         .iter()
         .filter(|used| used.sandbox == sandbox.name)
         .collect();
+    let work = (shown.work)(&sandbox.name);
+    let moved = work.moved;
+    let settled = moved.is_none_or(|moved| !active(moved.stage) && !picking(moved.trouble));
+    let movable = settled && !work.bringing && !work.removing && copies(shown, &sandbox.name) == 1;
+    let mut actions = actions(sandbox, front, !users.is_empty(), movable);
+    if moved.is_some_and(|moved| moved.stage == MoveStage::Failed && picking(moved.trouble)) {
+        actions.insert(0, use_copy("Use this copy", &sandbox.name, sandbox.side));
+    }
     let mut rows = vec![ListEntry {
-        actions: actions(sandbox, front, !users.is_empty()),
+        actions,
         key: Some(format!("{}:{}", sandbox.name, side_label(sandbox.side))),
         badges: badges(sandbox),
         ..entry(Row {
@@ -309,7 +582,10 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
             panel: Some(used.terminal.clone()),
         })
     }));
-    rows.extend(work_rows(&(shown.work)(&sandbox.name)));
+    rows.extend(work_rows(&work));
+    if let Some(moved) = moved.filter(|moved| owns_move(sandbox, shown, moved)) {
+        rows.extend(move_rows(moved));
+    }
     if let Some(reason) = shown.failures.get(&sandbox.name) {
         rows.push(entry(Row {
             tone: Some(Tone::Bad),
@@ -338,6 +614,7 @@ pub fn section(shown: &Shown, here: &Here) -> Vec<Block> {
         blocks.extend(failed(reason));
     }
     blocks.extend(makes(shown));
+    blocks.extend(moving_blocks(shown));
     if sandboxes.is_empty() {
         let (detail, action) = match new_sandbox(front) {
             Some(new) => (

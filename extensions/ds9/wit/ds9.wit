@@ -110,10 +110,46 @@ interface types {
     working: bool,
     brought: option<brought-back>,
   }
+
+  /// How a move that didn't finish left the sandbox: `refused` when DS9 moved nothing, `both-kept` when it failed after copying so both copies are kept, `unsure` when it may have happened, and `no-backup` when its backup on the way back failed and nothing moved. No copy is ever removed.
+  enum move-trouble {
+    refused,
+    both-kept,
+    unsure,
+    no-backup,
+  }
+
+  /// Where a sandbox's move stands: `asked` waits for you to confirm a move to the cloud, `planned` waits for Claude to finish, `moving` runs ds9 move, `checking` asks Claude on the far side for a one-word reply, then `done` or `failed`.
+  enum move-stage {
+    asked,
+    planned,
+    moving,
+    checking,
+    done,
+    failed,
+  }
+
+  /// A sandbox's latest move: from where to where, how far it got, whether DS9 backs it up first, the request waiting for you to confirm it, the job running it, whether the sign-in check began, and what came of it.
+  record move-state {
+    sandbox: string,
+    %from: side,
+    to: side,
+    stage: move-stage,
+    backup: bool,
+    asked: option<string>,
+    job: option<string>,
+    check-started: bool,
+    trouble: option<move-trouble>,
+    reason: option<string>,
+    backed-up: list<string>,
+    warnings: list<string>,
+    signed-in: option<bool>,
+    said: option<string>,
+  }
 }
 
 interface facts {
-  use types.{sandbox, side, network, job, make-failure, brought-back};
+  use types.{sandbox, side, network, job, make-failure, brought-back, move-trouble};
 
   /// `ds9 ls` listed these sandboxes, which differ from the ones it listed before.
   record sandboxes-listed {
@@ -231,6 +267,63 @@ interface facts {
     name: string,
     side: side,
   }
+
+  /// A request asked to move sandbox `sandbox` to `to`, the cloud, which costs money while it runs, so it waits for you to confirm it; `asked` is that request.
+  record move-asked {
+    sandbox: string,
+    to: side,
+    asked: string,
+  }
+
+  /// Sandbox `sandbox` moves to `to` once Claude finishes working in it, backed up first unless `backup` is false.
+  record move-planned {
+    sandbox: string,
+    to: side,
+    backup: bool,
+  }
+
+  /// A move of sandbox `sandbox` that waited for you or for Claude won't happen.
+  record move-canceled {
+    sandbox: string,
+  }
+
+  /// Mozaic started moving sandbox `sandbox` from `from` to `to` with ds9 move, backed up first unless `backup` is false.
+  record move-started {
+    sandbox: string,
+    %from: side,
+    to: side,
+    backup: bool,
+  }
+
+  /// Sandbox `sandbox` moved to `to`: `backed-up` is what DS9 backed up first, `interrupted` how many runs in it the move stopped, and `warnings` what DS9 warned about, such as a secret the cloud doesn't have.
+  record move-finished {
+    sandbox: string,
+    to: side,
+    backed-up: list<string>,
+    interrupted: u32,
+    warnings: list<string>,
+  }
+
+  /// Sandbox `sandbox` didn't move to `to`, or may have, for `reason` in DS9's words; `state` says how it was left. No copy was removed.
+  record move-failed {
+    sandbox: string,
+    to: side,
+    reason: string,
+    state: move-trouble,
+  }
+
+  /// After a move, Claude in sandbox `sandbox` was asked for a one-word reply: `ok` says it answered, and `said` is the start of what it said.
+  record sign-in-checked {
+    sandbox: string,
+    ok: bool,
+    said: string,
+  }
+
+  /// After a move that didn't finish, you picked sandbox `sandbox`'s copy on `side` and Mozaic started it there. The other copy is kept.
+  record copy-chosen {
+    sandbox: string,
+    side: side,
+  }
 }
 
 interface requests {
@@ -263,18 +356,27 @@ interface requests {
   bring-back: func(name: string) -> result<string, string>;
   /// Removes sandbox `name` once its work is safe, ending the Claude sessions in it first. One cloned from GitHub goes through ds9 rm, which pushes its work first and refuses if it can't. An uploaded one is never removed by Mozaic, since DS9 removes it only with --force: it says where the work is and the command to run yourself.
   remove-sandbox: func(name: string) -> result<_, string>;
+  /// Moves sandbox `name` to `to`, the cloud or this Mac, and Claude's sessions in it carry on there. A move to the cloud costs money while the sandbox runs, so it waits for you to confirm it on the sandbox's row and in Needs you. When Claude is working in it and `now` is false, it moves once Claude finishes. Answers once the move has started or is planned; hear how it ends as `move-finished` or `move-failed`. Mozaic never removes a copy.
+  move-sandbox: func(name: string, to: side, now: bool) -> result<_, string>;
+  /// What a sandbox row's move buttons send: moves `name` to `to`, now or once Claude finishes, backed up first unless `backup` is false, which only a move to this Mac takes; `asked` is the move-sandbox request it confirms, when it confirms one.
+  move-from-row: func(name: string, to: side, now: bool, backup: bool, asked: option<string>) -> result<_, string>;
+  /// Cancels a move of sandbox `name` that waits for you to confirm it or for Claude to finish.
+  cancel-move: func(name: string) -> result<_, string>;
+  /// After a move that didn't finish, starts sandbox `name`'s copy on `side` and uses it from then on. The other copy is kept.
+  use-copy: func(name: string, side: side) -> result<_, string>;
 }
 
 interface folds {
   use facts.{
     sandboxes-listed, listing-failed, sandbox-used, sandbox-left, terminal-working, sandbox-failed, job-started, job-ended,
     make-started, sandbox-made, make-failed, new-sandbox-opened, new-sandbox-refused, new-sandbox-confirmed,
-    work-brought-back, bring-back-failed, remove-refused, sandbox-removed
+    work-brought-back, bring-back-failed, remove-refused, sandbox-removed, move-asked, move-planned, move-canceled,
+    move-started, move-finished, move-failed, sign-in-checked, copy-chosen
   };
 }
 
 interface queries {
-  use types.{sandbox, terminal-use, listed-state, job, making, make-failure, work-state};
+  use types.{sandbox, terminal-use, listed-state, job, making, make-failure, work-state, move-state};
   use mozaic:ui/section@0.1.0.{block, here};
 
   /// Your sandboxes as `ds9 ls` last listed them.
@@ -299,6 +401,8 @@ interface queries {
   new-sandbox-key: func() -> option<string>;
   /// What Mozaic knows about sandbox `name`'s work, for ds9's reactor: how it was made, Claude's turns in it, and where its work was last brought back.
   work-of: func(name: string) -> work-state;
+  /// Each sandbox's latest move, for ds9's reactor.
+  moves: func() -> list<move-state>;
 }
 
 interface settings {
@@ -342,6 +446,7 @@ world uses {
 }
 
 world optional {
+  import mozaic:attention/requests@0.1.0;
   import mozaic:canvas/facts@0.7.0;
   import mozaic:canvas/queries@0.7.0;
   import mozaic:workspace/requests@0.9.0;

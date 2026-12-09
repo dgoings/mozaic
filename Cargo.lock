@@ -1040,6 +1040,7 @@ dependencies = [
  "anyhow",
  "futures",
  "mozaic-agent",
+ "mozaic-attention",
  "mozaic-canvas",
  "mozaic-ds9",
  "mozaic-fold",

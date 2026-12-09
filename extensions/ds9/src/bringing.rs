@@ -170,6 +170,11 @@ pub fn finish_bring_back(name: &str, ended: &Ended) -> Result<String, String> {
 
 pub async fn bring_back(shared: Rc<Shared>, name: String) -> Result<String, String> {
     let sandbox = listed_sandbox(&shared, &name).await?;
+    if crate::moving::busy(&shared, &name) {
+        return Err(format!(
+            "{name} is moving, or waiting for you to pick a copy: bring its work back after"
+        ));
+    }
     if shared.bringing.borrow().contains(&name) {
         return Err(format!("{name}'s work is already being brought back"));
     }
@@ -263,6 +268,12 @@ pub async fn remove(shared: Rc<Shared>, name: String) -> Result<(), String> {
         return Err(refused(
             &name,
             &format!("{name}'s work is being brought back: wait for it, then remove it"),
+        ));
+    }
+    if crate::moving::busy(&shared, &name) {
+        return Err(refused(
+            &name,
+            &format!("{name} is moving, or waiting for you to pick a copy: remove it after"),
         ));
     }
     match back::removal(&name, sandbox.side, &state) {

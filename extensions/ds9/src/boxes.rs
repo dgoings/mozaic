@@ -87,6 +87,23 @@ pub fn has_expiry(listing: &str) -> bool {
         .is_ok_and(|listed| listed.boxes.iter().any(|row| row.expires_at.is_some()))
 }
 
+pub fn expiries(listing: &str) -> Vec<(String, i64)> {
+    let Ok(listed) = serde_json::from_str::<Listing>(listing) else {
+        return Vec::new();
+    };
+    listed
+        .boxes
+        .into_iter()
+        .filter(|row| {
+            row.side.as_deref() == Some("cloud") && row.status.as_deref() != Some("stopped")
+        })
+        .filter_map(|row| {
+            let name = row.name.filter(|name| named(name))?;
+            Some((name, epoch_ms(row.expires_at.as_deref()?)?))
+        })
+        .collect()
+}
+
 pub fn parse(listing: &str, clock: Option<Clock>) -> Result<Vec<Sandbox>, String> {
     let listed: Listing = serde_json::from_str(listing)
         .map_err(|error| format!("ds9 ls printed something Mozaic can't read: {error}"))?;
@@ -301,6 +318,24 @@ mod tests {
         assert_eq!(parse(listing, None).unwrap()[0].stops_at, None);
         assert!(has_expiry(listing));
         assert!(!has_expiry(LISTED.replace("expiresAt", "x").as_str()));
+    }
+
+    #[test]
+    fn only_a_running_cloud_sandbox_has_a_time_limit_to_watch() {
+        let listing = r#"{"boxes":[
+            {"name":"ds9-web-p2m7a","where":"cloud","status":"running","expiresAt":"2026-12-08T18:40:00.000Z"},
+            {"name":"ds9-old-z9z9z","where":"cloud","status":"stopped","expiresAt":"2026-12-08T18:40:00.000Z"},
+            {"name":"ds9-api-k3x9q","where":"local","status":"running","expiresAt":"2026-12-08T18:40:00.000Z"},
+            {"name":"../x","where":"cloud","status":"running","expiresAt":"2026-12-08T18:40:00.000Z"}
+        ]}"#;
+        assert_eq!(
+            expiries(listing),
+            [(
+                "ds9-web-p2m7a".to_owned(),
+                epoch_ms("2026-12-08T18:40:00Z").unwrap()
+            )]
+        );
+        assert!(expiries("nope").is_empty());
     }
 
     #[test]

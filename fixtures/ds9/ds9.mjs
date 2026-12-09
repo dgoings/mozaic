@@ -63,6 +63,9 @@ function move(box) {
   if (exists(box, to)) refuse(`${box} also exists in ${place(to)}. Remove the one you don't want first. Nothing was moved.`)
   const order = moveOrder(box)
   if (order === "refuse") refuse(`${box} can't move to ${place(to)}: the cloud isn't set up. Nothing was moved.`)
+  if (order === "no-backup" && !own.includes("--no-backup"))
+    refuse("Backing up /home/agent/workspace failed: push rejected. Nothing was moved.")
+  if (order.startsWith("sleep ")) spawnSync("sleep", [order.slice(6)])
   const interrupted = pids(box, from).map((pid) => ({ run: `fake-${pid}`, kind: "agent" }))
   for (const pid of pids(box, from)) kill(pid)
   rmSync(path.join(sideDir(box, from), "pids"), { force: true })
@@ -80,7 +83,13 @@ function move(box) {
     )
   }
   rmSync(sideDir(box, from), { recursive: true, force: true })
-  say({ name: box, from, to, backedUp: [], skipped: [], interrupted, warnings: [] })
+  const ttl = /^(\d+)h$/.exec(flag("--ttl") ?? "")
+  if (to === "cloud" && ttl)
+    writeFileSync(path.join(sideDir(box, to), "expires"), new Date(Date.now() + Number(ttl[1]) * 3_600_000).toISOString())
+  if (to === "local") rmSync(path.join(sideDir(box, to), "expires"), { force: true })
+  const backedUp = own.includes("--no-backup") ? [] : ["/home/agent/workspace"]
+  const warnings = to === "cloud" ? ["No GitHub secret in the cloud, so git push won't work there"] : []
+  say({ name: box, from, to, backedUp, skipped: [], interrupted, warnings })
   process.exit(0)
 }
 
