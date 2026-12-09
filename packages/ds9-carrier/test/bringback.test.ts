@@ -208,7 +208,9 @@ describe("bringing work back", () => {
       expect(refused.ok).toBe(false)
       expect(refused.said).toMatch(/over Mozaic's/)
       expect(existsSync(place.out) ? readdirSync(place.out) : []).toEqual([])
-      expect(spawnSync("git", ["-C", place.mac, "rev-parse", "-q", "--verify", `ds9/${BOX}`]).status).not.toBe(0)
+      expect(
+        spawnSync("git", ["rev-parse", "-q", "--verify", `ds9/${BOX}`], { cwd: place.mac, env: quiet }).status,
+      ).not.toBe(0)
     }),
   )
 })
