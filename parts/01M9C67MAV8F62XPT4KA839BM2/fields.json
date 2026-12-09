@@ -1,0 +1,1 @@
+{"format":"workbook.relic-part-fields","version":1,"fields":{"code":["fixtures/ds9/ds9.mjs"],"decided-by":"implementer","kind":"risk","title":"An upload's baseline repo has no remote, so ds9 rm refuses it"}}

@@ -1,0 +1,1 @@
+Per DS9's docs, rm backs up by pushing; with no remote it refuses unless --force. The fake ds9 now behaves the same way.
