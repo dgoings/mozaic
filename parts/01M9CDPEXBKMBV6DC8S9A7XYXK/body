@@ -1,0 +1,1 @@
+The watch is passive and made once, on the first session start. Each change bumps a generation and spawns one 2 s sleep; only the latest acts, after the daemon's 1 s reload tick has applied the file. The work is bounded by the live sessions held.
