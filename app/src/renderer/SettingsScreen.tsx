@@ -67,8 +67,13 @@ export function SettingsScreen({ connection, place, rail, catalog, onClose }: Sc
   const tabTables = useAtomValue(settingsTabTablesAtom)
   const alsoTables = useAtomValue(settingAlsoTablesAtom)
   const groupTables = useAtomValue(settingGroupTablesAtom)
-  const rails = railsArgs(rail.rails, rail.away, rail.hidden, catalog, (app, standard) =>
-    rail.opening(app, standard as Opens),
+  const rails = railsArgs(
+    rail.rails,
+    rail.away,
+    rail.hidden,
+    catalog,
+    (app, standard) => rail.opening(app, standard as Opens),
+    rail.chosen,
   )
 
   useEffect(() => {

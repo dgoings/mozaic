@@ -24,8 +24,16 @@ describe("an extension's part of Settings", () => {
     ])
     const rails = { left: [], top: ["palette", "mozaic:attention/inbox", "unknown"], right: [] }
     const away = { left: ["me:gone/app"], top: [], right: [] }
+    const chosen = { sidebar: [], dialog: ["mozaic:attention/inbox"], panel: [], popover: [] }
     expect(
-      railsArgs(rails, away, ["palette"], described, (app, standard) => (app.endsWith("inbox") ? "dialog" : standard)),
+      railsArgs(
+        rails,
+        away,
+        ["palette"],
+        described,
+        (app, standard) => (app.endsWith("inbox") ? "dialog" : standard),
+        chosen,
+      ),
     ).toEqual({
       left: { buttons: [], away: ["me:gone/app"] },
       top: {
@@ -37,7 +45,7 @@ describe("an extension's part of Settings", () => {
       },
       right: { buttons: [], away: [] },
       hidden: ["palette"],
-      chosen: null,
+      chosen,
     })
   })
 

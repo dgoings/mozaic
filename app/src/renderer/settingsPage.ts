@@ -90,8 +90,8 @@ export const railsArgs = (
   away: Rails,
   hidden: readonly string[],
   described: Described,
-  opening: (app: string, standard: string) => string = (_app, standard) => standard,
-  chosen: Openings | null = null,
+  opening: (app: string, standard: string) => string,
+  chosen: Openings | null,
 ): RailsArgs => {
   const on = (side: Side): RailButtons => ({
     buttons: rails[side].flatMap((key) => {
