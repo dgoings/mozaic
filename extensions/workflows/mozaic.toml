@@ -46,6 +46,7 @@ id = "workflows"
 title = "Workflows"
 icon = "bolt"
 query = "app"
+opens = "panel"
 rail = "left"
 here = true
 
