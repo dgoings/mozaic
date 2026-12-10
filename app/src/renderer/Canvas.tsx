@@ -67,6 +67,7 @@ import {
   zoomAround,
 } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
+import { drag, type Pressed } from "./drag.ts"
 import { GroupFrame, GroupMenu } from "./GroupFrame.tsx"
 import { useHeld } from "./held.ts"
 import { SUGGESTIONS } from "./hosts.ts"
@@ -110,51 +111,6 @@ type Menu =
   | { readonly kind: "canvas"; readonly at: Point; readonly world: Point }
   | { readonly kind: "group"; readonly at: Point; readonly group: Group }
   | { readonly kind: "panel"; readonly at: Point; readonly panel: string; readonly group: Group | undefined }
-type Pressed = { readonly pointerId: number; readonly clientX: number; readonly clientY: number }
-
-type Ending = { readonly cancel: () => void; readonly escape: boolean }
-
-const drag = (
-  target: HTMLElement,
-  pressed: Pressed,
-  move: (by: Point, event: globalThis.PointerEvent) => void,
-  done: (by: Point, event: globalThis.PointerEvent) => void,
-  ending?: Ending,
-) => {
-  const start = { x: pressed.clientX, y: pressed.clientY }
-  const by = (moving: globalThis.PointerEvent) => ({ x: moving.clientX - start.x, y: moving.clientY - start.y })
-  const onMove = (moving: globalThis.PointerEvent) => move(by(moving), moving)
-  const stop = () => {
-    target.removeEventListener("pointermove", onMove)
-    target.removeEventListener("pointerup", onUp)
-    target.removeEventListener("pointercancel", abandon)
-    target.removeEventListener("lostpointercapture", abandon)
-    window.removeEventListener("keydown", onKey, true)
-    if (target.hasPointerCapture(pressed.pointerId)) target.releasePointerCapture(pressed.pointerId)
-  }
-  const onUp = (released: globalThis.PointerEvent) => {
-    stop()
-    done(by(released), released)
-  }
-  const abandon = () => {
-    stop()
-    ending?.cancel()
-  }
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return
-    event.preventDefault()
-    event.stopPropagation()
-    abandon()
-  }
-  target.setPointerCapture(pressed.pointerId)
-  target.addEventListener("pointermove", onMove)
-  target.addEventListener("pointerup", onUp)
-  target.addEventListener("pointercancel", abandon)
-  target.addEventListener("lostpointercapture", abandon)
-  if (ending?.escape) window.addEventListener("keydown", onKey, true)
-  return stop
-}
-
 const still = (by: Point) => by.x === 0 && by.y === 0
 
 const HANDLES = "header, .tp-shield, .tp-resize"
