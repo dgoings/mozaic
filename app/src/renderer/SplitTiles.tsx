@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { TabSplit } from "../generated/mozaic_ui.ts"
 import { aboutAtom } from "./atoms.ts"
+import { BranchChip } from "./BranchChip.tsx"
 import { MenuChoices } from "./ChoiceMenu.tsx"
 import type { Point } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
@@ -14,6 +15,8 @@ import { panelTitle } from "./panelTypes.tsx"
 import { type Preview, SplitDividers } from "./SplitDividers.tsx"
 import { withKeys } from "./shortcutKeys.ts"
 import { type Axis, cells, closePane, placed, splitPane, TRACKS } from "./split.ts"
+import { TextSizeChip } from "./TextSizeChip.tsx"
+import { ThreadChip } from "./Threads.tsx"
 import type { MenuAction, MenuRule } from "./textMenu.ts"
 
 export type PaneChoices = (at: number, from: Point) => readonly (MenuAction | MenuRule)[]
@@ -134,6 +137,9 @@ export function SplitTiles({
               <span className="grow">
                 <PanelDot panel={panel} kind={kinds.get(panel) ?? ""} />
                 <TabName kinds={kinds} panel={panel} />
+                <BranchChip connection={connection} panel={panel} kind={kinds.get(panel) ?? ""} />
+                <ThreadChip panel={panel} />
+                <TextSizeChip panel={panel} />
               </span>
               <PanelTools kinds={kinds} connection={connection} panel={panel} />
               {AXES.map(({ axis, name, icon, command }) => {
