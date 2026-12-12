@@ -9,13 +9,15 @@ use crate::mozaic_agent::{
 
 use crate::excerpt::excerpt_label;
 use crate::marks::{Failure, Mark, Restarts};
+use crate::names;
 use crate::opened::Notes;
+use crate::pictures;
 use crate::questions;
 use crate::restart;
 use crate::runs::{Counts, Kept, Run};
 use mozaic_ui::{
     Action, Banner, Block, Diff, Does, Entry, Fact, Facts, FoldedRun, FoldedText, Form, FormField,
-    FormInput, Opening, Pages, PickOption, Picks, Prose, Sent, Step, StepButton, StepText,
+    FormInput, Image, Opening, Pages, PickOption, Picks, Prose, Sent, Step, StepButton, StepText,
     StepTuning, Steps, StreamDivider, StreamEntry, StreamItem, Streaming, Tone,
 };
 use mozaic_wit_json::U64;
@@ -30,6 +32,7 @@ const CHANGE_ANSWER: &str = "change-answer";
 const QUESTION: &str = "Question";
 const SUBAGENT_TEXT: &str = "subagent-text";
 const RUN_STEPS: &str = "run-steps";
+const RESOLVE_PATH: &str = "resolve-path";
 const SHOWN_STEPS: usize = 100;
 const MOZAIC_SIGN: &str = "Mozaic";
 const CARRY_TITLE: &str = "Carry on where you left off";
@@ -153,11 +156,33 @@ fn about(turn: &Turn) -> Vec<String> {
     if let Some(attachment) = &turn.attachment {
         about.push(format!("told the agent: {}", attachment_note(attachment)));
     }
-    if !turn.excerpts.is_empty() {
-        let shown: Vec<String> = turn.excerpts.iter().map(excerpt_label).collect();
+    let shown: Vec<String> = turn
+        .excerpts
+        .iter()
+        .map(excerpt_label)
+        .chain(pictures::phrases(&turn.pictures))
+        .collect();
+    if !shown.is_empty() {
         about.push(format!("showed the agent: {}", shown.join(", ")));
     }
     about
+}
+
+fn picture_blocks(turn: &Turn) -> Vec<Block> {
+    turn.pictures
+        .iter()
+        .map(|picture| {
+            Block::Image(Image {
+                alt: picture.name.clone(),
+                caption: None,
+                width: Some(pictures::THUMBNAIL_WIDTH),
+                content: Some(picture.image.hash.clone()),
+                format: pictures::format_of(&picture.mime),
+                path: None,
+                load: None,
+            })
+        })
+        .collect()
 }
 
 fn most_common(names: impl Iterator<Item = String>) -> Option<String> {
@@ -558,6 +583,7 @@ fn change_form(question: &Question, answer: &QuestionAnswer) -> Form {
             &json!({ "question": question.question }),
         )],
         off: None,
+        preview: None,
     }
 }
 
@@ -595,6 +621,7 @@ fn question_card(asked: &TurnQuestion) -> Block {
             answer_button("Skip", &asked.question, true),
         ],
         off: None,
+        preview: None,
     })
 }
 
@@ -680,6 +707,7 @@ fn prose(turn: &Turn, text: &str, language: Option<&String>) -> Prose {
         folder: Some(turn.cwd.clone()),
         language: language.cloned(),
         streaming: None,
+        opens: Some(sent(RESOLVE_PATH, &json!({ "turn": turn.turn }))),
     }
 }
 
@@ -720,36 +748,38 @@ fn body(turn: &Turn, kept: &Kept, changed: &Changed, notes: &Notes) -> Vec<Block
         .iter()
         .map(|subagent| (subagent.session_id.as_str(), subagent))
         .collect();
-    let mut blocks: Vec<Block> = sections(&turn.parts, &kept.runs)
-        .into_iter()
-        .flat_map(|section| match section {
-            Section::Text(text) => vec![Block::Prose(prose(turn, text, language.as_ref()))],
-            Section::Steered(text) => vec![Block::Text {
-                value: format!("{SIGN} {text}"),
-            }],
-            Section::Run(index, found) => {
-                let tools = found.tools(turn);
-                let holds = |id: &str| tools.iter().any(|tool| tool.id == id);
-                std::iter::once(tool_run(turn, index, found, notes))
-                    .chain(cards(turn, changed, holds))
-                    .chain(notes.anchored(holds))
-                    .collect()
-            }
-            Section::Subagent(id) => subagents
-                .get(id)
-                .map(|subagent| {
-                    run(
-                        vec![subagent_step(turn, subagent, asking(turn, id))],
-                        &turn.cwd,
-                        "subagent",
-                        "subagents",
-                        None,
-                    )
-                })
-                .into_iter()
-                .collect(),
-        })
-        .collect();
+    let mut blocks = picture_blocks(turn);
+    blocks.extend(
+        sections(&turn.parts, &kept.runs)
+            .into_iter()
+            .flat_map(|section| match section {
+                Section::Text(text) => vec![Block::Prose(prose(turn, text, language.as_ref()))],
+                Section::Steered(text) => vec![Block::Text {
+                    value: format!("{SIGN} {text}"),
+                }],
+                Section::Run(index, found) => {
+                    let tools = found.tools(turn);
+                    let holds = |id: &str| tools.iter().any(|tool| tool.id == id);
+                    std::iter::once(tool_run(turn, index, found, notes))
+                        .chain(cards(turn, changed, holds))
+                        .chain(notes.anchored(holds))
+                        .collect()
+                }
+                Section::Subagent(id) => subagents
+                    .get(id)
+                    .map(|subagent| {
+                        run(
+                            vec![subagent_step(turn, subagent, asking(turn, id))],
+                            &turn.cwd,
+                            "subagent",
+                            "subagents",
+                            None,
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
+            }),
+    );
     if running {
         let streaming = Streaming {
             update: TEXT_STREAMED.to_owned(),
@@ -796,6 +826,7 @@ fn ask_again(turn: &Turn) -> Entry {
             "prompt",
             &json!({ "text": turn.prompt, "cwd": turn.cwd, "excerpts": [] }),
         )),
+        fold: None,
     }
 }
 
@@ -805,6 +836,7 @@ fn turn_button(label: &str, request: &str, turn: u32) -> Entry {
         description: None,
         current: false,
         does: Does::Request(sent(request, &json!({ "turn": turn }))),
+        fold: None,
     }
 }
 
@@ -861,6 +893,7 @@ pub fn start_failed(failure: &StartFailure) -> StreamItem {
             description: None,
             current: false,
             does: Does::Request(sent(RETRY_START, &json!({}))),
+            fold: None,
         }],
         menu: Vec::new(),
         opens: Opening::AsLeft,
@@ -983,6 +1016,11 @@ fn entry(
         about = vec![TOLD_ABOUT.to_owned()];
         menu = Vec::new();
     }
+    if let Some(sender) = &turn.sent_by {
+        sign = Some(names::signed(sender).to_owned());
+        about.insert(0, format!("from {sender}"));
+        menu = Vec::new();
+    }
     if let Some(mark) = restarts.of(turn.turn)
         && turn.status == TurnStatus::Interrupted
     {
@@ -1074,6 +1112,8 @@ mod tests {
             context_note: None,
             attachment: None,
             excerpts: Vec::new(),
+            pictures: Vec::new(),
+            sent_by: None,
             parts: Vec::new(),
             tools: Vec::new(),
             asking: Vec::new(),
@@ -1604,6 +1644,23 @@ mod tests {
         assert_eq!(folded_in(&body[1]).summary, "Ran 2 commands");
         assert!(matches!(&body[2], Block::Text { value } if value == "@ use pnpm"));
         assert_eq!(steps_in(&body[3]).items.len(), 1);
+    }
+
+    #[test]
+    fn a_replys_paths_are_looked_for_by_the_turn_that_wrote_them() {
+        let said = Turn {
+            parts: vec![text("See `src/a.rs:3`.")],
+            ..turn()
+        };
+        let body = entry_of(&said).body;
+        let [Block::Prose(prose)] = body.as_slice() else {
+            panic!("one prose block, got {body:?}")
+        };
+        let opens = prose.opens.as_ref().unwrap();
+        assert_eq!(
+            (opens.request.as_str(), opens.payload.as_str()),
+            ("resolve-path", r#"{"turn":1}"#)
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ import {
   commandTablesAtom,
   focusedPanelAtom,
   frontAtom,
+  keysAtom,
   listed,
   offeredPanelsAtom,
   openedAtom,
@@ -30,6 +31,8 @@ import {
   commandKey,
   commandPayload,
   type Entry,
+  fileQuery,
+  filesWithAsking,
   grouped,
   matching,
   offeredCommands,
@@ -41,6 +44,7 @@ import { useHeld } from "./held.ts"
 import { frontOf } from "./here.ts"
 import { home } from "./home.ts"
 import { CANVAS, WORKSPACE } from "./kinds.ts"
+import { Marked } from "./Marked.tsx"
 import { tilde } from "./output.ts"
 import { useShowPanel } from "./PanelChip.tsx"
 import { applyPreset } from "./Presets.tsx"
@@ -50,11 +54,14 @@ import { hereFor, newOfferedPanel, newPanelLabel, openPayload, openWorkspace, us
 import { kindName, panelTitle } from "./panelTypes.tsx"
 import { merged } from "./places.ts"
 import { answered, entriesAnswered, failure, requested, settingsSaved } from "./requests.ts"
-import { useCatalog, useStoredApps } from "./Sidebar.tsx"
+import { frontFile, REVEAL_IN_FILES } from "./revealInFiles.ts"
+import { useCatalog } from "./Sidebar.tsx"
 import { ASK_AND_RUN } from "./scratch.ts"
 import { tabTitle } from "./settingsPage.ts"
 import { openPanelSheet, openSheet } from "./sheets.ts"
+import { useFileEntries } from "./useFileEntries.ts"
 import { useHere } from "./useHere.ts"
+import { useRevealInFiles } from "./useRevealInFiles.ts"
 
 const DIALOGS: ReadonlyArray<readonly [string, SettingsPlace, string]> = [
   ["all", {}, "Settings…"],
@@ -68,7 +75,7 @@ const useCurrentWorkspace = () => {
   return opened && "value" in opened ? opened.value : null
 }
 
-const useCommandEntries = (connection: Connection, onToggleApp: (app: string) => void): readonly Entry[] => {
+const useCommandEntries = (connection: Connection, onShowApp: (app: string) => void): readonly Entry[] => {
   const laying = useLaying(connection)
   const registry = useContext(RegistryContext)
   const here = useContext(Here)
@@ -76,7 +83,6 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
   const current = useCurrentWorkspace()
   const abouts = useAtomValue(aboutAtom)
   const catalog = useCatalog()
-  const stored = useStoredApps()
   const front = useAtomValue(frontAtom)
   const focused = useAtomValue(focusedPanelAtom)
   const themes = useAtomValue(themesAtom)
@@ -246,17 +252,31 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
       const detail = item.pressed === undefined ? "" : item.pressed ? "On" : "Off"
       return [{ key: `rail/${key}`, group: "Actions", label: item.title, detail, run: () => item.run(connection) }]
     }
-    const open = stored.includes(key)
     return [
       {
         key: `rail/${key}`,
         group: "Sidebar",
-        label: `${open ? "Hide" : "Show"} ${item.title}`,
+        label: `Show ${item.title}`,
         detail: "",
-        run: () => onToggleApp(key),
+        run: () => onShowApp(key),
       },
     ]
   })
+
+  const revealInFiles = useRevealInFiles()
+  const focusedFile = frontFile(here?.panels ?? [], useAtomValue(focusedPanelAtom), useAtomValue(keysAtom))
+  const revealing: Entry[] =
+    revealInFiles === null || focusedFile === null
+      ? []
+      : [
+          {
+            key: "reveal-in-files",
+            group: "Actions",
+            label: REVEAL_IN_FILES,
+            detail: tilde(focusedFile, home),
+            run: () => revealInFiles(focusedFile),
+          },
+        ]
 
   const dialogs: Entry[] = DIALOGS.map(([key, place, label]) => ({
     key: `dialog/${key}`,
@@ -305,6 +325,7 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
     ...extended,
     ...sidebar,
     ...actions,
+    ...revealing,
     ...dialogs,
     ...theming,
     ...presetting,
@@ -313,17 +334,18 @@ const useCommandEntries = (connection: Connection, onToggleApp: (app: string) =>
 
 type PaletteProps = {
   readonly connection: Connection
-  readonly onToggleApp: (app: string) => void
+  readonly onShowApp: (app: string) => void
   readonly folder: string
   readonly start?: string
+  readonly query?: string
 }
 
-export function CommandPalette({ connection, onToggleApp, folder, start }: PaletteProps) {
-  const all = useCommandEntries(connection, onToggleApp)
+export function CommandPalette({ connection, onShowApp, folder, start, query: typed = "" }: PaletteProps) {
+  const all = useCommandEntries(connection, onShowApp)
   const setState = useAtomSet(scratchAtom)
   const registry = useContext(RegistryContext)
   const current = useCurrentWorkspace()
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(typed)
   const [at, setAt] = useState(0)
   const [step, setStep] = useState<Step | null>(null)
   const [problem, setProblem] = useState<string>()
@@ -335,7 +357,14 @@ export function CommandPalette({ connection, onToggleApp, folder, start }: Palet
           openSheet(connection, registry, ASK_AND_RUN, sheet, keeping, current ?? undefined),
         )
       : []
-  const groups = step?.kind === "ask" ? [] : grouped([...matching(listing, query), ...asking])
+  const wanted = step === null ? fileQuery(query) : null
+  const files = useFileEntries(connection, current, wanted)
+  const groups =
+    step?.kind === "ask"
+      ? []
+      : grouped(
+          wanted === null ? [...matching(listing, query), ...asking] : filesWithAsking(files.entries, asking, said),
+        )
   const shown = groups.flatMap(({ entries }) => entries)
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -399,7 +428,8 @@ export function CommandPalette({ connection, onToggleApp, folder, start }: Palet
     if (event.key.startsWith("Arrow") || event.key === "Enter" || event.key === "Escape") event.preventDefault()
   }
 
-  const prompt = step?.kind === "ask" ? step.placeholder : "Type a command, or a question for your agent"
+  const prompt =
+    step?.kind === "ask" ? step.placeholder : "Type a command, / and a file name, or a question for your agent"
   return createPortal(
     <div className="scrim" onPointerDown={(event) => event.target === event.currentTarget && setState(null)}>
       <div className="command-palette" role="dialog" aria-label="Command palette">
@@ -438,8 +468,12 @@ export function CommandPalette({ connection, onToggleApp, folder, start }: Palet
                       onMouseEnter={() => setAt(index)}
                       onClick={(event) => run(entry, event.shiftKey)}
                     >
-                      <span className="grow">{entry.label}</span>
-                      <span className="hint">{entry.detail}</span>
+                      <span className="grow">
+                        <Marked text={entry.label} marks={entry.marks?.label} />
+                      </span>
+                      <span className="hint palette-detail" title={entry.detail}>
+                        <Marked text={entry.detail} marks={entry.marks?.detail} />
+                      </span>
                     </button>
                   )
                 })}
@@ -447,7 +481,9 @@ export function CommandPalette({ connection, onToggleApp, folder, start }: Palet
             ))}
             {shown.length === 0 && (
               <p className="hint">
-                Nothing matches. Try fewer letters, or a word for what it does, like terminal or theme.
+                {wanted === null
+                  ? "Nothing matches. Try fewer letters, or a word for what it does, like terminal or theme."
+                  : files.note}
               </p>
             )}
           </div>

@@ -12,8 +12,10 @@ import {
 import { createPortal } from "react-dom"
 import type { Group, Workspace } from "../generated/mozaic_workspace.ts"
 import { confirmed, savesFirst } from "./alerts.ts"
+import { dockKey, type Release, releasedOver } from "./apps.ts"
 import {
   aboutAtom,
+  dockHoverAtom,
   dockingAtom,
   focusedPanelAtom,
   givenNamesAtom,
@@ -26,6 +28,7 @@ import {
   swatchesAtom,
   workspaceColorsAtom,
 } from "./atoms.ts"
+import { BranchChip } from "./BranchChip.tsx"
 import { RightClickBox, Submenu } from "./ChoiceMenu.tsx"
 import {
   arranged,
@@ -44,16 +47,22 @@ import {
   moved,
   nearby,
   nudged,
+  OTHER_EDGES,
   type Point,
   panned,
+  pulled,
   type Rect,
   readingOrder,
   reshaped,
+  resized,
   restored,
+  type Snapped,
   type Snapping,
   STARTING_CAMERA,
   sameRect,
   shown,
+  shownWith,
+  snapped,
   stored,
   stretched,
   TITLE_H,
@@ -73,7 +82,7 @@ import { useHeld } from "./held.ts"
 import { SUGGESTIONS } from "./hosts.ts"
 import { FitIcon } from "./icons.tsx"
 import { PlacedBlocks } from "./KitBlocks.tsx"
-import { panelArranged, useCloses, useMenuCommands } from "./menu.ts"
+import { panelArranged, panelSnapped, useCloses, useMenuCommands } from "./menu.ts"
 import { NameField } from "./NameField.tsx"
 import type { NewPanelFlow } from "./newPanel.tsx"
 import { PanelDot } from "./PanelDot.tsx"
@@ -100,6 +109,9 @@ import { Edited, panelTitle, panelType } from "./panelTypes.tsx"
 import { itemsIn } from "./places.ts"
 import { elsewhere } from "./pool.ts"
 import { savedPanel } from "./saving.ts"
+import { overAt } from "./sortable.ts"
+import { TextSizeChip } from "./TextSizeChip.tsx"
+import { ThreadChip } from "./Threads.tsx"
 import { useHere } from "./useHere.ts"
 
 const SETTLE_MS = 300
@@ -111,6 +123,13 @@ type Menu =
   | { readonly kind: "canvas"; readonly at: Point; readonly world: Point }
   | { readonly kind: "group"; readonly at: Point; readonly group: Group }
   | { readonly kind: "panel"; readonly at: Point; readonly panel: string; readonly group: Group | undefined }
+const pointer = (event: { readonly clientX: number; readonly clientY: number }) => ({
+  x: event.clientX,
+  y: event.clientY,
+})
+
+const dockingAt = (at: Point, panel: string) => releasedOver(overAt(at.x, at.y, dockKey(panel))).docks
+
 const still = (by: Point) => by.x === 0 && by.y === 0
 
 const HANDLES = "header, .tp-shield, .tp-resize"
@@ -142,12 +161,18 @@ const cameraStore = (): CameraStore => {
   }
 }
 
+export type Focusing = {
+  readonly panel: string
+  readonly fit?: readonly string[]
+  readonly alongside?: readonly string[]
+}
+
 type Props = {
   connection: Connection
   workspace: Workspace
   workspaces: readonly Workspace[]
   tools: HTMLElement | null
-  focusing: { readonly panel: string; readonly fit?: readonly string[] } | undefined
+  focusing: Focusing | undefined
   newPanel: NewPanelFlow
   onOpenTab: (panel: string) => void
 }
@@ -270,13 +295,20 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
   const snappingFor = (panel: string): Snapping | undefined =>
     snap.edges ? { others: nearby(rects, panel, current(), viewport()), gap: snap.gap } : undefined
 
-  const show = (panel: string) => {
+  const toolsClearance = () => {
+    const bar = surface.current?.parentElement?.querySelector(".view-tools:not(.zoom-corner)")
+    const top = surface.current?.getBoundingClientRect().top ?? 0
+    return bar ? Math.max(0, bar.getBoundingClientRect().bottom - top) : 0
+  }
+
+  const show = (panel: string, alongside: readonly string[] = []) => {
     setFocused(panel)
     const folded = workspace.groups.find((group) => collapsed.has(group.group) && group.panels.includes(panel))
     if (folded) collapseGroup(laying, id, folded.group, false).catch(failed)
     const rect = rects.get(panel)
     const from = current()
-    const to = rect && shown(from, rect, viewport())
+    const companions = alongside.flatMap((each) => rects.get(each) ?? [])
+    const to = rect && shownWith(from, rect, companions, viewport())
     if (to && to !== from) look(to)
   }
 
@@ -286,12 +318,13 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
   }
 
   const reveal = useEffectEvent((wanted: NonNullable<Props["focusing"]>) => {
-    show(wanted.panel)
+    show(wanted.panel, wanted.alongside)
     if (wanted.fit) framing(wanted.fit)
   })
   const [revealing, setRevealing] = useState<Props["focusing"]>()
   const revealable =
-    revealing !== undefined && [revealing.panel, ...(revealing.fit ?? [])].every((panel) => rects.has(panel))
+    revealing !== undefined &&
+    [revealing.panel, ...(revealing.fit ?? []), ...(revealing.alongside ?? [])].every((panel) => rects.has(panel))
 
   useEffect(() => {
     if (focusing !== undefined) setRevealing(focusing)
@@ -317,6 +350,9 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
       if (next !== undefined) show(next)
       return
     }
+    const snapping = panelSnapped(command)
+    if (snapping !== null && focused !== undefined)
+      return arrange(focused, snapped(current(), viewport(), snapping, toolsClearance()))
     const arranging = panelArranged(command)
     const rect = focused === undefined ? undefined : rects.get(focused)
     if (!arranging || focused === undefined || !rect) return
@@ -593,6 +629,14 @@ export function Canvas({ connection, workspace, workspaces, tools, focusing, new
                 })
               }
               onPlaced={(next) => place(laying, id, panel, next).catch(failed)}
+              onDocked={({ side, before }) => {
+                setOverrides((current) => {
+                  const kept = new Map(current)
+                  kept.delete(panel)
+                  return kept
+                })
+                setDocking({ panel, kind: kinds.get(panel) ?? "", side, before })
+              }}
               ending={!elsewhere(workspaces, id, panel)}
               onOpenTab={() => onOpenTab(panel)}
               onMenu={(at) => {
@@ -751,6 +795,7 @@ type PanelProps = {
   onPlacing: (rect: Rect) => void
   onAbandoned: () => void
   onPlaced: (rect: Rect) => void
+  onDocked: (docks: NonNullable<Release["docks"]>) => void
   ending: boolean
   onClose: (end: (() => void) | undefined) => void
   onOpenTab: () => void
@@ -774,6 +819,7 @@ function Panel({
   onPlacing,
   onAbandoned,
   onPlaced,
+  onDocked,
   ending,
   onClose,
   onOpenTab,
@@ -831,16 +877,26 @@ function Panel({
     [],
   )
 
-  const reshape = (event: PointerEvent<HTMLElement>, change: Change) => {
+  const setHover = useAtomSet(dockHoverAtom)
+
+  const reshape = (
+    event: PointerEvent<HTMLElement>,
+    change: (rect: Rect, by: Point, zoom: number) => Rect,
+    how: { readonly snaps?: Change; readonly docking?: boolean } = {},
+  ) => {
     if (event.button !== 0 || !frame.current || !grabbed(event.target, event.currentTarget)) return
     dragging.current?.()
     const from = rect
-    const near = snapping()
-    const shaped = (by: Point, held: { readonly altKey: boolean }) =>
-      reshaped(from, by, zoom, change, held.altKey ? undefined : near)
+    const snaps = how.snaps
+    const near = snaps === undefined ? undefined : snapping()
+    const shaped = (by: Point, held: { readonly altKey: boolean }): Snapped =>
+      snaps === undefined
+        ? { rect: change(from, by, zoom), guides: [] }
+        : reshaped(from, by, zoom, snaps, held.altKey ? undefined : near)
     const finish = () => {
       dragging.current = undefined
       if (near !== undefined) onGuides([])
+      if (how.docking) setHover(null)
     }
     const stop = drag(
       frame.current,
@@ -849,14 +905,18 @@ function Panel({
         const next = shaped(by, moving)
         onPlacing(next.rect)
         if (near !== undefined) onGuides(next.guides)
+        if (how.docking) setHover(dockingAt(pointer(moving), stream)?.side ?? null)
       },
       (by, released) => {
         finish()
         onFocus()
-        if (!still(by)) onPlaced(shaped(by, released).rect)
+        if (still(by)) return
+        const docks = how.docking ? dockingAt(pointer(released), stream) : undefined
+        if (docks) onDocked(docks)
+        else onPlaced(shaped(by, released).rect)
       },
       {
-        escape: near !== undefined,
+        escape: near !== undefined || how.docking === true,
         cancel: () => {
           finish()
           onAbandoned()
@@ -870,85 +930,103 @@ function Panel({
   }
 
   return (
-    <section
-      ref={frame}
-      className={`tp${focused ? " focused" : ""}${collapsed ? " collapsed" : ""}`}
-      aria-label={title}
-      data-panel={stream}
-      style={{ left: rect.x, top: rect.y, width: rect.w, height: collapsed ? TITLE_H : rect.h, zIndex: layer }}
-    >
-      <header onPointerDown={(event) => reshape(event, "move")}>
-        <span className="grow">
-          {renaming ? (
-            <NameField
-              initial={title}
-              placeholder="Panel name"
-              onDone={onRenamed}
-              onCancel={() => onRenamed(undefined)}
-            />
-          ) : (
-            <>
-              <PanelDot panel={stream} kind={kind} />
-              <type.Name panel={stream} kind={kind} />
-              <Edited panel={stream} />
-            </>
-          )}
-        </span>
-        {focused && type.Hint && <type.Hint panel={stream} />}
-        {type.Tools && !collapsed && <type.Tools connection={connection} panel={stream} kind={kind} />}
-        <button
-          type="button"
-          className="tp-close"
-          aria-label={`Actions for ${title}`}
-          title="Panel actions"
-          aria-haspopup="menu"
-          onClick={(event) => {
-            const button = event.currentTarget.getBoundingClientRect()
-            onMenu({ x: button.right, y: button.bottom + 4 })
-          }}
-        >
-          ⋮
-        </button>
-        <button
-          type="button"
-          className="tp-close hover-only"
-          aria-label={`Open ${title} as a tab`}
-          title="Open as a tab"
-          onClick={onOpenTab}
-        >
-          ⤢
-        </button>
-        <button
-          type="button"
-          className="tp-close hover-only"
-          aria-label={`Close ${title}`}
-          title={ending ? "Close" : "Remove from this workspace"}
-          onClick={asked}
-        >
-          ×
-        </button>
-      </header>
-      {!collapsed && (
-        <>
-          <div className="tp-body">
-            <type.Body connection={connection} panel={stream} kind={kind} focused={focused} />
-            {!focused && <div className="tp-shield" onPointerDown={(event) => reshape(event, "move")} />}
-          </div>
+    <>
+      <section
+        ref={frame}
+        className={`tp${focused ? " focused" : ""}${collapsed ? " collapsed" : ""}`}
+        aria-label={title}
+        data-panel={stream}
+        style={{ left: rect.x, top: rect.y, width: rect.w, height: collapsed ? TITLE_H : rect.h, zIndex: layer }}
+      >
+        <header onPointerDown={(event) => reshape(event, moved, { snaps: "move", docking: true })}>
+          <span className="grow" title={title}>
+            {renaming ? (
+              <NameField
+                initial={title}
+                placeholder="Panel name"
+                onDone={onRenamed}
+                onCancel={() => onRenamed(undefined)}
+              />
+            ) : (
+              <>
+                <PanelDot panel={stream} kind={kind} />
+                <type.Name panel={stream} kind={kind} />
+                <Edited panel={stream} />
+                <BranchChip connection={connection} panel={stream} kind={kind} />
+                <ThreadChip panel={stream} />
+                <TextSizeChip panel={stream} />
+              </>
+            )}
+          </span>
+          {focused && type.Hint && <type.Hint panel={stream} />}
+          {type.Tools && !collapsed && <type.Tools connection={connection} panel={stream} kind={kind} />}
           <button
             type="button"
-            className="tp-resize"
-            aria-label={`Resize ${title}`}
-            title="Drag, or ⌥⌘⇧ and the arrow keys"
-            onPointerDown={(event) => reshape(event, "resize")}
-            onKeyDown={(event) => {
-              const direction = event.key.replace(/^Arrow/, "").toLowerCase()
-              if (!event.key.startsWith("Arrow") || !isDirection(direction)) return
-              event.preventDefault()
-              onPlaced(stretched(rect, direction))
+            className="tp-close"
+            aria-label={`Actions for ${title}`}
+            title="Panel actions"
+            aria-haspopup="menu"
+            onClick={(event) => {
+              const button = event.currentTarget.getBoundingClientRect()
+              onMenu({ x: button.right, y: button.bottom + 4 })
             }}
-          />
-        </>
-      )}
-    </section>
+          >
+            ⋮
+          </button>
+          <button
+            type="button"
+            className="tp-close hover-only"
+            aria-label={`Open ${title} as a tab`}
+            title="Open as a tab"
+            onClick={onOpenTab}
+          >
+            ⤢
+          </button>
+          <button
+            type="button"
+            className="tp-close hover-only"
+            aria-label={`Close ${title}`}
+            title={ending ? "Close" : "Remove from this workspace"}
+            onClick={asked}
+          >
+            ×
+          </button>
+        </header>
+        {!collapsed && (
+          <>
+            <div className="tp-body">
+              <type.Body connection={connection} panel={stream} kind={kind} focused={focused} />
+              {!focused && (
+                <div
+                  className="tp-shield"
+                  onPointerDown={(event) => reshape(event, moved, { snaps: "move", docking: true })}
+                />
+              )}
+            </div>
+            <button
+              type="button"
+              className="tp-resize"
+              aria-label={`Resize ${title}`}
+              title="Drag, or ⌥⌘⇧ and the arrow keys"
+              onPointerDown={(event) => reshape(event, resized, { snaps: "resize" })}
+              onKeyDown={(event) => {
+                const direction = event.key.replace(/^Arrow/, "").toLowerCase()
+                if (!event.key.startsWith("Arrow") || !isDirection(direction)) return
+                event.preventDefault()
+                onPlaced(stretched(rect, direction))
+              }}
+            />
+          </>
+        )}
+      </section>
+      <div
+        className="tp-edges"
+        style={{ left: rect.x, top: rect.y, width: rect.w, height: collapsed ? TITLE_H : rect.h, zIndex: layer }}
+      >
+        {OTHER_EDGES.map((edge) => (
+          <div key={edge} className={`tp-edge ${edge}`} onPointerDown={(event) => reshape(event, pulled(edge))} />
+        ))}
+      </div>
+    </>
   )
 }

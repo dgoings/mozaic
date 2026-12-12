@@ -9,9 +9,9 @@ use crate::banner::banner;
 use crate::bar::bar;
 use crate::mozaic_sketch::{
     Drawing, DrawnReply, Fold, FolderReply, FormatReply, KeyReply, MakerReply, NameReply,
-    PanelReply, RecentReply, RecentSketch, RememberedReply, SketchDrawn, SketchKept, SketchLetGo,
-    SketchMade, SketchMoved, SketchOpened, SketchesListed, SketchesReply, StateChanged, StateValue,
-    Upcasters,
+    PanelReply, PicksSent, RecentReply, RecentSketch, RememberedReply, SentPicks, SentReply,
+    SketchDrawn, SketchKept, SketchLetGo, SketchMade, SketchMoved, SketchOpened, SketchesListed,
+    SketchesReply, StateChanged, StateValue, Upcasters,
 };
 use crate::shape::shapes;
 use crate::{MOST_KEPT, NO_BLOCKS};
@@ -20,6 +20,7 @@ const TITLE: &str = "Sketch";
 const MOST_RECENT: usize = 200;
 const MOST_LISTED: usize = 40;
 const MOST_FILES: usize = 100;
+const MOST_SENT: usize = 200;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Sketch {
@@ -30,6 +31,8 @@ pub struct Sketch {
     #[serde(default)]
     listed: BTreeMap<String, Listed>,
     remembered: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    sent: BTreeMap<String, SentPicks>,
 }
 
 fn folder_of(path: &str) -> Option<String> {
@@ -72,10 +75,13 @@ impl Fold for Sketch {
     }
 
     fn sketch_kept(&mut self, event: Event<SketchKept>) -> Result<(), String> {
-        self.recent
-            .retain(|recent| recent.file.path != event.payload.was);
-        if let Some(state) = self.remembered.remove(&event.payload.was) {
-            self.remembered.insert(event.payload.now, state);
+        let SketchKept { was, now } = event.payload;
+        self.recent.retain(|recent| recent.file.path != was);
+        if let Some(state) = self.remembered.remove(&was) {
+            self.remembered.insert(now.clone(), state);
+        }
+        if let Some(sent) = self.sent.remove(&was) {
+            self.sent.insert(now, sent);
         }
         Ok(())
     }
@@ -122,6 +128,19 @@ impl Fold for Sketch {
             kept.insert(key, value);
         }
         Ok(())
+    }
+
+    fn picks_sent(&mut self, event: Event<PicksSent>) -> Result<(), String> {
+        let PicksSent { path, sent } = event.payload;
+        self.sent.insert(path, sent);
+        while self.sent.len() > MOST_SENT {
+            self.sent.pop_first();
+        }
+        Ok(())
+    }
+
+    fn sent(&self, path: String) -> SentReply {
+        self.sent.get(&path).cloned()
     }
 
     fn remembered(&self, path: String) -> RememberedReply {
@@ -619,6 +638,34 @@ mod tests {
         assert_eq!(
             folded.ask("remembered", json!({ "path": "/recent/a.sketch.json" })),
             json!([])
+        );
+    }
+
+    #[test]
+    fn what_was_sent_is_kept_by_its_file_newest_last_and_goes_with_it_when_it_is_kept() {
+        let mut folded = mozaic_fold::folded!(Sketch, crate::mozaic_sketch).on("mozaic:sketch");
+        let sent = |at: u64| {
+            json!({ "path": "/recent/a.sketch.json", "sent": {
+                "terminal": "panel:claude", "at": at.to_string(), "took": "started", "picks": 2, "notes": 1,
+                "standing": [{ "key": "view", "question": "View", "answer": "B", "note": null }],
+            } })
+        };
+        assert_eq!(
+            folded.ask("sent", json!({ "path": "/recent/a.sketch.json" })),
+            json!(null)
+        );
+        folded.fold("picks-sent", sent(1));
+        folded.fold("picks-sent", sent(2));
+        folded.fold(
+            "sketch-kept",
+            json!({ "was": "/recent/a.sketch.json", "now": "/r/a.sketch.json" }),
+        );
+        let kept = folded.ask("sent", json!({ "path": "/r/a.sketch.json" }));
+        assert_eq!(kept["at"], "2");
+        assert_eq!(kept["took"], "started");
+        assert_eq!(
+            folded.ask("sent", json!({ "path": "/recent/a.sketch.json" })),
+            json!(null)
         );
     }
 

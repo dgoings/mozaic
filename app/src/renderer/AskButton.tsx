@@ -6,12 +6,13 @@ type Props = {
   placeholder: string
   className?: string
   busy?: boolean
+  lines?: boolean
   onSend: (text: string) => Promise<boolean>
 }
 
 export const BUSY = "Working…"
 
-export function AskButton({ label, placeholder, className = "btn sm", busy = false, onSend }: Props) {
+export function AskButton({ label, placeholder, className = "btn sm", busy = false, lines = false, onSend }: Props) {
   const [asking, setAsking] = useState(false)
   const [text, setText] = useState("")
 
@@ -36,7 +37,8 @@ export function AskButton({ label, placeholder, className = "btn sm", busy = fal
     <NameField
       initial={text}
       placeholder={placeholder}
-      className="setting-field short"
+      className={lines ? "ask-lines" : "setting-field short"}
+      lines={lines}
       asking
       onDone={send}
       onCancel={() => setAsking(false)}

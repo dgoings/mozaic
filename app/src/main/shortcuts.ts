@@ -17,6 +17,8 @@ export const NEW: readonly MenuCommand[] = [
   { command: "new-panel", label: "New Panel…", keys: "Shift+CmdOrCtrl+N" },
 ]
 
+export const OPENING: readonly MenuCommand[] = [{ command: "open-file", label: "Open File…", keys: "CmdOrCtrl+O" }]
+
 export const CLOSING: readonly MenuCommand[] = [{ command: "close", label: "Close", keys: "CmdOrCtrl+W" }]
 
 export const STEPS: readonly MenuCommand[] = [
@@ -31,6 +33,16 @@ export const WORKSPACES: readonly MenuCommand[] = Array.from({ length: 9 }, (_, 
   label: `Workspace ${at + 1}`,
   keys: `CmdOrCtrl+${at + 1}`,
 }))
+
+export const SIDEBARS: readonly MenuCommand[] = [
+  { command: "toggle-left-sidebar", label: "Hide or Show Left Sidebar", keys: "CmdOrCtrl+B" },
+  { command: "toggle-right-sidebar", label: "Hide or Show Right Sidebar", keys: "Alt+CmdOrCtrl+B" },
+  ...Array.from({ length: 9 }, (_, at) => ({
+    command: `show-rail-${at + 1}`,
+    label: `Rail Button ${at + 1}`,
+    keys: `Alt+CmdOrCtrl+${at + 1}`,
+  })),
+]
 
 export const MOVES: readonly MenuCommand[] = ARROWS.map(([key, way]) => ({
   command: `move-${way}`,
@@ -50,10 +62,28 @@ export const SPLITS: readonly MenuCommand[] = [
   { command: "split-alone", label: "Show Pane Alone or Back to Split", keys: "" },
 ]
 
+export const SNAPS: readonly MenuCommand[] = ARROWS.map(([key, way]) => ({
+  command: `snap-${way}`,
+  label: `Snap Panel ${key}`,
+  keys: `Ctrl+CmdOrCtrl+${key}`,
+}))
+
+export const VIEW: readonly MenuCommand[] = [
+  { command: "zoom-reset", label: "Actual Size", keys: "CmdOrCtrl+0" },
+  { command: "zoom-in", label: "Zoom In", keys: "CmdOrCtrl+Plus" },
+  { command: "zoom-out", label: "Zoom Out", keys: "CmdOrCtrl+-" },
+]
+
+export const AGENT: readonly MenuCommand[] = [
+  { command: "start-thread", label: "Start a Thread…", keys: "Alt+CmdOrCtrl+M" },
+]
+
 export const MENU_COMMANDS: readonly { readonly menu: string; readonly commands: readonly MenuCommand[] }[] = [
-  { menu: "File", commands: [...NEW, ...CLOSING] },
-  { menu: "Go", commands: [...STEPS, ...WORKSPACES] },
-  { menu: "Window", commands: [...SPLITS, ...MOVES, ...RESIZING] },
+  { menu: "File", commands: [...NEW, ...OPENING, ...CLOSING] },
+  { menu: "View", commands: VIEW },
+  { menu: "Go", commands: [...STEPS, ...WORKSPACES, ...SIDEBARS] },
+  { menu: "Agent", commands: AGENT },
+  { menu: "Window", commands: [...SPLITS, ...MOVES, ...RESIZING, ...SNAPS] },
 ]
 
 export const keysFor = ({ command, keys }: MenuCommand, chosen: Shortcuts) => chosen[command] ?? keys

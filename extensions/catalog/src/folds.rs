@@ -1,14 +1,18 @@
 use crate::mozaic_catalog::{
-    AboutRead, AboutReply, ChangedFile, Checkout, CheckoutNoted, Extension, ExtensionsLoaded, Fold,
-    InstalledReply, NoteProgress, Offered, Outcome, Preview, PreviewNoted, Progress,
-    ProgressDropped, ProgressNoted, SectionReply, Shown, Source, Template, TemplatesFound,
-    Upcasters, Upstream, Used, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_6_0,
+    AboutRead, AboutReply, ChangedFile, Checkout, CheckoutNoted, CoreChangesNoted, Extension,
+    ExtensionsLoaded, Fold, InstalledReply, NoteProgress, Offered, Outcome, Preview, PreviewNoted,
+    Progress, ProgressDropped, ProgressNoted, SectionReply, Shown, ShowsRead, Source, Store,
+    StoreAboutRead, StoresFetched, Template, TemplatesFound, Upcasters, Upstream, Used, v0_1_0,
+    v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_6_0,
 };
 use mozaic_ui::Here;
 use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
 use crate::page;
+use crate::store_page;
+
+const KEPT_ABOUTS: usize = 20;
 
 const DEVTOOLS: &str = "mozaic:devtools";
 
@@ -25,7 +29,17 @@ pub struct Catalog {
     #[serde(default)]
     checkout: Option<Checkout>,
     #[serde(default)]
+    core_changes: Option<String>,
+    #[serde(default)]
     abouts: Vec<AboutRead>,
+    #[serde(default)]
+    shows: Vec<ShowsRead>,
+    #[serde(default)]
+    stores: Vec<Store>,
+    #[serde(default)]
+    fetched: Option<String>,
+    #[serde(default)]
+    store_abouts: Vec<StoreAboutRead>,
 }
 
 impl Fold for Catalog {
@@ -62,6 +76,11 @@ impl Fold for Catalog {
         Ok(())
     }
 
+    fn core_changes_noted(&mut self, event: Event<CoreChangesNoted>) -> Result<(), String> {
+        self.core_changes = event.payload.checkout;
+        Ok(())
+    }
+
     fn templates_found(&mut self, event: Event<TemplatesFound>) -> Result<(), String> {
         self.templates = event.payload.templates;
         Ok(())
@@ -71,6 +90,29 @@ impl Fold for Catalog {
         let about = event.payload;
         self.abouts.retain(|each| each.pkg != about.pkg);
         self.abouts.push(about);
+        Ok(())
+    }
+
+    fn shows_read(&mut self, event: Event<ShowsRead>) -> Result<(), String> {
+        let shows = event.payload;
+        self.shows.retain(|each| each.pkg != shows.pkg);
+        self.shows.push(shows);
+        Ok(())
+    }
+
+    fn stores_fetched(&mut self, event: Event<StoresFetched>) -> Result<(), String> {
+        let StoresFetched { stores, fetched } = event.payload;
+        self.stores = crate::store::settled(&self.stores, stores);
+        self.fetched = Some(fetched);
+        Ok(())
+    }
+
+    fn store_about_read(&mut self, event: Event<StoreAboutRead>) -> Result<(), String> {
+        let about = event.payload;
+        self.store_abouts.retain(|each| each.link != about.link);
+        self.store_abouts.push(about);
+        let surplus = self.store_abouts.len().saturating_sub(KEPT_ABOUTS);
+        self.store_abouts.drain(..surplus);
         Ok(())
     }
 
@@ -99,7 +141,15 @@ impl Fold for Catalog {
             templates: &self.templates,
             preview: self.preview.as_ref(),
             checkout: self.checkout.as_ref(),
+            core_changes: self.core_changes.as_deref(),
             abouts: &self.abouts,
+            shows: &self.shows,
+            store: store_page::Known {
+                stores: &self.stores,
+                fetched: self.fetched.as_deref(),
+                abouts: &self.store_abouts,
+                customizable,
+            },
             customizable,
         };
         let shown = page::shown(self.shown.as_deref(), &self.extensions, customizable);
@@ -446,6 +496,75 @@ mod tests {
     }
 
     #[test]
+    fn the_store_view_lists_what_was_fetched_and_keeps_a_stores_list_when_it_cannot_be_read() {
+        let mut folded = folded();
+        folded.fold(
+            "extensions-loaded",
+            json!({"extensions": [loaded("mozaic:git")]}),
+        );
+        let entry = json!({"name": "pr-board", "link": "https://github.com/jlee/pr-board", "summary": "Your pull requests."});
+        folded.fold(
+            "stores-fetched",
+            json!({"stores": [{"url": "a", "entries": [entry], "failed": null}], "fetched": "Dec 5, 14:03"}),
+        );
+        folded.fold(
+            "stores-fetched",
+            json!({"stores": [{"url": "a", "entries": [], "failed": "offline"}], "fetched": "Dec 5, 14:10"}),
+        );
+        folded.fold("shown", json!({"pkg": ":store"}));
+        let here =
+            json!({"here": {"workspace": null, "panels": [], "chosen": null, "home": "/Users/me"}});
+        let section = folded.ask("section", here);
+        let blocks = section.as_array().unwrap();
+        let tags: Vec<_> = blocks.iter().map(|block| block["_tag"].clone()).collect();
+        assert!(tags.contains(&json!("banner")));
+        let listing = blocks
+            .iter()
+            .find(|block| block["_tag"] == "listing")
+            .unwrap();
+        assert_eq!(listing["entries"][0]["row"]["label"], "pr-board");
+        assert!(
+            blocks
+                .iter()
+                .any(|block| block["value"] == "Updated Dec 5, 14:10")
+        );
+    }
+
+    #[test]
+    fn the_list_groups_an_extension_by_what_its_manifest_was_read_to_add() {
+        let mut folded = folded();
+        folded.fold(
+            "extensions-loaded",
+            json!({"extensions": [loaded("mozaic:web"), loaded("mozaic:git")]}),
+        );
+        folded.fold(
+            "shows-read",
+            json!({"pkg": "mozaic:web", "panels": 1, "promptLine": 0, "rail": 0, "palette": 0}),
+        );
+        let here =
+            json!({"here": {"workspace": null, "panels": [], "chosen": null, "home": "/Users/me"}});
+        let section = folded.ask("section", here);
+        let blocks = section.as_array().unwrap();
+        let listing = blocks
+            .iter()
+            .find(|block| block["_tag"] == "listing")
+            .unwrap();
+        let groups: Vec<_> = listing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["row"]["label"].clone(), entry["group"].clone()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (json!("web"), json!("Panels")),
+                (json!("git"), json!("Behind the scenes")),
+            ]
+        );
+    }
+
+    #[test]
     fn the_app_shows_how_they_fit_together_until_an_extension_is_shown_beside_the_list() {
         let mut folded = folded();
         folded.fold(
@@ -477,5 +596,35 @@ mod tests {
         assert_eq!(detail(&folded).0, json!(false));
         folded.fold("shown", json!({"pkg": null}));
         assert_eq!(detail(&folded).0, json!(false));
+    }
+
+    #[test]
+    fn a_shipped_page_follows_where_devtools_says_core_changes_go() {
+        let mut folded = folded();
+        folded.fold(
+            "extensions-loaded",
+            json!({"extensions": [loaded("mozaic:git"), loaded("mozaic:devtools")]}),
+        );
+        folded.fold("shown", json!({"pkg": "mozaic:git"}));
+        let asked = |folded: &Folded<Catalog>| {
+            let here = json!({"here": {"workspace": null, "panels": [], "chosen": null, "home": "/Users/me"}});
+            let section = folded.ask("section", here);
+            let header = section
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|block| block["_tag"] == "header")
+                .unwrap()
+                .clone();
+            header["primary"]["request"].clone()
+        };
+        assert_eq!(asked(&folded), json!("mozaic:devtools/customize"));
+        folded.fold(
+            "core-changes-noted",
+            json!({"checkout": "/Users/me/source/mozaic"}),
+        );
+        assert_eq!(asked(&folded), json!("mozaic:devtools/change-core"));
+        folded.fold("core-changes-noted", json!({"checkout": null}));
+        assert_eq!(asked(&folded), json!("mozaic:devtools/customize"));
     }
 }

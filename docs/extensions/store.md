@@ -10,7 +10,11 @@ Pick an extension below, then ask your agent to add it, or run:
 mozaic ext add <its GitHub link>
 ```
 
-Mozaic builds it, shows you what it can do (run programs, read and write files, notify, open panels) and what it adds, and asks before it goes into your extensions. **Add from a git URL…** under the list in Extensions does the same.
+Mozaic builds it, shows you what it can do (run programs, read and write files, notify, open panels) and what it adds, and asks before it goes into your extensions. **Store** in the Show dropdown at the top of Extensions lists this page's extensions, and **Add…** on one does the same; so does **Add from a git URL…** under the list.
+
+## Your own store page
+
+Any Markdown page with an `## Extensions` section of lines like the ones below works as a store. Add its raw address to **Store links** in Extensions' settings, and Store lists its extensions with this page's, saying which page each is from.
 
 ## Extensions
 

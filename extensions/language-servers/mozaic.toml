@@ -1,0 +1,34 @@
+icon = "server"
+color = "cyan"
+
+not-tools = ["chip", "marks", "restart", "start", "stop"]
+
+[settings]
+enabled = true
+idle-minutes = 10
+servers = [
+  "typescript = typescript-language-server --stdio",
+  "javascript = typescript-language-server --stdio",
+  "angular = ngserver --stdio --tsProbeLocations node_modules --ngProbeLocations node_modules",
+  "csharp = csharp-ls",
+  "rust = rust-analyzer",
+]
+
+[[marker]]
+query = "marks"
+chip = "chip"
+
+[[feature]]
+id = "language-servers"
+date = "2026-12-08"
+title = "Problems show in your files"
+how = "Open a TypeScript, JavaScript, Angular, C#, or Rust file: its language server starts, and problems it finds show as squiggles, a mark in the gutter, and a count in the panel's title bar. The chip in the header restarts or stops the server."
+
+[[settings-tab]]
+title = "Language servers"
+order = 65
+
+[[setting-group]]
+title = "Servers"
+settings = ["enabled", "servers", "idle-minutes"]
+order = 10

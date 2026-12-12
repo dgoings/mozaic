@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from "vitest"
+import { diffLanguage } from "../src/renderer/detection.ts"
 import { hunks } from "../src/renderer/diff.ts"
 import { editor } from "../src/renderer/editor.ts"
-import { codeHtml, highlightedHunk } from "../src/renderer/highlighting.ts"
+import { codeHtml, diffParts, highlightedHunk } from "../src/renderer/highlighting.ts"
 import { languageNamed, parserFor, preload } from "../src/renderer/languages.ts"
 
 beforeAll(() => preload(["rust", "typescript", "toml", "sh", "wit", "diff", "json", "markdown"]))
@@ -22,11 +23,18 @@ describe("the one highlighter", () => {
       parent,
       code,
       "a.rs",
-      { changed: () => undefined, save: () => undefined },
+      {
+        changed: () => undefined,
+        moved: () => undefined,
+        save: () => undefined,
+        thread: () => undefined,
+        blocks: { attach: () => undefined, detach: () => undefined },
+      },
       {
         wrapLines: false,
         lineNumbers: false,
         closeBrackets: false,
+        fontSize: 13,
       },
     )
     await languageNamed("rust")?.load()
@@ -54,7 +62,7 @@ describe("the one highlighter", () => {
     expect(html).toContain('<span class="tok-function">open</span>')
     expect(html).toContain('<span class="tok-parameter">name</span>')
     expect(html).toContain('<span class="tok-type">str</span>')
-    expect(html).toContain('<span class="tok-macro">println</span>')
+    expect(html).toContain('<span class="tok-macro">println!</span>')
     expect(html).toContain('<span class="tok-function">new</span>')
     expect(html).toContain('<span class="tok-self">self</span>')
   })
@@ -99,9 +107,8 @@ describe("a diff", () => {
 
   it("is colored on both sides of a hunk, each side read as the file it came from", () => {
     const [hunk] = hunks(patch)
-    const parser = parserFor("typescript")
-    if (!hunk || !parser) throw new Error("no hunk or parser")
-    const colored = highlightedHunk(hunk.lines, parser)
+    const colored = hunk ? highlightedHunk(hunk.lines, "typescript") : null
+    if (!hunk || !colored) throw new Error("no hunk or colors")
     const at = (kind: string, text: string) => {
       const line = hunk.lines.find((candidate) => candidate.kind === kind && candidate.text.includes(text))
       return line ? colored.get(line) : undefined
@@ -112,5 +119,33 @@ describe("a diff", () => {
     expect(at("add", "and still goes")).toContain("tok-comment")
     expect(at("remove", "const old")).toContain('<span class="tok-number">1</span>')
     expect(at("add", "const next")).toContain('<span class="tok-number">2</span>')
+  })
+})
+
+describe("a diff in a code block", () => {
+  const change = "--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-const a = 1\n+const b = 2"
+
+  it("colors the code inside in its own language, on lines tinted like the change view", () => {
+    const html = codeHtml(change, "diff", "typescript")
+    expect(html).toContain('class="code-diff add"')
+    expect(html).toContain('class="code-diff remove"')
+    expect(html).toContain('<span class="tok-keyword">const</span>')
+    expect(html).toContain('class="tok-meta">+++ b/x.ts')
+  })
+
+  it("keeps red and green lines when the language inside isn't known", () => {
+    expect(codeHtml("+added\n-removed", "diff", null)).toContain("tok-inserted")
+  })
+
+  it("takes the language inside from the file it names, and guesses only when asked", () => {
+    expect(diffLanguage(change, false)).toBe("TypeScript")
+    expect(diffLanguage("-let x = 1;\n+let y = 2;", false)).toBeNull()
+  })
+
+  it("reads the language inside a diff from its second word, such as diff typescript", () => {
+    expect(diffParts("diff typescript")).toEqual({ fence: "diff", inner: "typescript" })
+    expect(diffParts("diff")).toEqual({ fence: "diff", inner: null })
+    expect(diffParts("rust")).toEqual({ fence: "rust", inner: null })
+    expect(diffParts(null)).toEqual({ fence: null, inner: null })
   })
 })

@@ -12,13 +12,14 @@ use mozaic_ui::Printed;
 
 use crate::mozaic_devtools::{
     AddExtension, AddExtensionReply, Build, BuildFinished, BuildReply, BuildStarted, Building,
-    ChangeCopy, ChangeCopyReply, ChangeWithClaude, ChangeWithClaudeReply, Customize,
-    CustomizeReply, Deploy, DeployAsked, DeployForcing, DeployLandedSeen, DeployNow,
-    DeployNowReply, DeployReply, FeedbackAbout, FeedbackAboutReply, Fix, FixReply, MakeExtension,
-    MakeExtensionReply, Merge, MergeReply, NewExtension, NewExtensionReply, OfferUpstream,
-    OfferUpstreamReply, OpenFeedback, OpenFeedbackReply, PreviewExtension, PreviewExtensionReply,
-    Reactor, Reset, ResetReply, RunTests, RunTestsReply, SendFeedback, SendFeedbackReply, Settings,
-    StartFeedback, StartFeedbackReply, Yours,
+    ChangeCopy, ChangeCopyReply, ChangeCore, ChangeCoreReply, ChangeWithClaude,
+    ChangeWithClaudeReply, Customize, CustomizeReply, Deploy, DeployAsked, DeployForcing,
+    DeployLandedSeen, DeployNow, DeployNowReply, DeployReply, FeedbackAbout, FeedbackAboutReply,
+    Fix, FixReply, MakeExtension, MakeExtensionReply, Merge, MergeReply, NewExtension,
+    NewExtensionReply, OfferUpstream, OfferUpstreamReply, OpenFeedback, OpenFeedbackReply,
+    PreviewExtension, PreviewExtensionReply, PreviewFeedback, PreviewFeedbackReply, Reactor, Reset,
+    ResetReply, RunTests, RunTestsReply, SendFeedback, SendFeedbackReply, Settings, StartFeedback,
+    StartFeedbackReply, Yours,
 };
 
 const STREAM: &str = crate::mozaic_devtools::PACKAGE;
@@ -297,6 +298,16 @@ impl Reactor for Builder {
         Ok(Answer::Later(SLOW_WITHIN))
     }
 
+    fn change_core(&mut self, event: Event<ChangeCore>) -> Result<Answer<ChangeCoreReply>, String> {
+        let Event { id, payload, .. } = event;
+        let tools = match tools_for(&payload.name) {
+            Ok(tools) => tools,
+            Err(value) => return Ok(Answer::Now(ChangeCoreReply::Err { value })),
+        };
+        mozaic_reactor::spawn(customizing::change_core(tools, payload.name, id));
+        Ok(Answer::Later(SLOW_WITHIN))
+    }
+
     fn fix(&mut self, event: Event<Fix>) -> Result<Answer<FixReply>, String> {
         let Event { id, payload, .. } = event;
         let tools = match tools_for(&payload.name) {
@@ -333,11 +344,6 @@ impl Reactor for Builder {
             payload.here.as_ref(),
             payload.context,
         );
-        if started.is_ok()
-            && let Some(tools) = Tools::from_env()
-        {
-            mozaic_reactor::spawn(feedback::added(tools, stream));
-        }
         Ok(Answer::Now(started.into()))
     }
 
@@ -369,6 +375,23 @@ impl Reactor for Builder {
         };
         mozaic_reactor::spawn(feedback::send(tools, stream, id, payload));
         Ok(Answer::Later(SLOW_WITHIN))
+    }
+
+    fn preview_feedback(
+        &mut self,
+        event: Event<PreviewFeedback>,
+    ) -> Result<Answer<PreviewFeedbackReply>, String> {
+        let Event { id, payload, .. } = event;
+        match Tools::from_env() {
+            Some(tools) => {
+                mozaic_reactor::spawn(feedback::preview(tools, id, payload));
+                Ok(Answer::Later(SLOW_WITHIN))
+            }
+            None => {
+                let value = NO_TOOLS.to_owned();
+                Ok(Answer::Now(PreviewFeedbackReply::Err { value }))
+            }
+        }
     }
 
     fn change_with_claude(
@@ -408,6 +431,7 @@ impl Restarted for Builder {
             for yours in mozaic_reactor::query(STREAM, &Yours {})? {
                 self.watching.start(&tools, &yours.folder);
             }
+            mozaic_reactor::spawn(crate::progress::follow_core_changes(tools.sdk().to_owned()));
             mozaic_reactor::spawn(customizing::follow_offers(tools, self.watching.clone()));
             mozaic_reactor::spawn(crate::suggesting::follow_kept());
             mozaic_reactor::spawn(crate::progress::all());

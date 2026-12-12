@@ -43,7 +43,6 @@ import {
 
 const USAGE = "usage: scripts/deploy [--watch] [--now]"
 const BUILDING = ".building"
-const STEP_LIMIT_MS = 2_400_000
 const waitingWhy = "waiting for Claude to be quiet"
 
 const root = path.resolve(import.meta.dirname, "..")
@@ -158,8 +157,6 @@ const run = (label: string, command: string, args: readonly string[], env: NodeJ
     cwd: root,
     stdio: ["ignore", "inherit", "inherit"],
     env: { ...process.env, ...env },
-    timeout: STEP_LIMIT_MS,
-    killSignal: "SIGKILL",
   })
   if (ran.status !== 0) throw new StepFailed(`${label} failed`)
 }

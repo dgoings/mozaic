@@ -80,11 +80,13 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
+ "base64 0.23.1",
  "futures",
  "mozaic-agent",
  "mozaic-attention",
  "mozaic-common",
  "mozaic-containers",
+ "mozaic-file",
  "mozaic-fold",
  "mozaic-pty",
  "mozaic-quote",
@@ -430,6 +432,7 @@ dependencies = [
  "mozaic-witgen",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -1814,6 +1817,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "language-servers-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-file",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "mozaic-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2290,6 +2310,20 @@ dependencies = [
 name = "mozaic-testing"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "mozaic-threads"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-agent",
+ "mozaic-attention",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
  "serde_json",
 ]
 
@@ -3307,6 +3341,8 @@ name = "sketch-extension"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "mozaic-agent",
+ "mozaic-attention",
  "mozaic-common",
  "mozaic-fold",
  "mozaic-reactor",
@@ -3523,6 +3559,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "threads-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mozaic-agent",
+ "mozaic-attention",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-test",
+ "mozaic-threads",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3707,6 +3761,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
+]
+
+[[package]]
+name = "tune-extension"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "mozaic-agent",
+ "mozaic-attention",
+ "mozaic-common",
+ "mozaic-fold",
+ "mozaic-reactor",
+ "mozaic-sketch",
+ "mozaic-terminal",
+ "mozaic-ui",
+ "mozaic-wit-json",
+ "mozaic-witgen",
+ "mozaic-workspace",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

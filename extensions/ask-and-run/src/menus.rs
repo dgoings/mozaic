@@ -60,6 +60,7 @@ pub fn just_dismissed(open: &[Scratch], now: u64) -> Vec<Entry> {
             )),
             current: false,
             does: bringing_back(scratch),
+            fold: None,
         })
         .into_iter()
         .collect()

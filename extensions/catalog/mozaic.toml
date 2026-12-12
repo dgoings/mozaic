@@ -1,12 +1,22 @@
+icon = "puzzle"
+color = "teal"
+
 not-tools = [
   "drop-progress",
   "image",
   "note-checkout",
+  "note-core-changes",
   "note-preview",
   "note-progress",
+  "open-store-entry",
+  "pick-view",
   "read-wit",
+  "refresh-store",
   "show",
 ]
+
+[settings]
+store-links = ["https://raw.githubusercontent.com/autumn-air/mozaic/main/docs/extensions/store.md"]
 
 [[section]]
 id = "extensions"
@@ -33,6 +43,34 @@ request = "wit-docs"
 kind = "wit"
 
 [[feature]]
+id = "offer-beside-change"
+date = "2026-12-07"
+title = "Offer it back… beside Change it with your agent…"
+how = "Once your copy of one of Mozaic's extensions has a change that passes, its page shows Offer it back… beside Change it with your agent…, and makes Offer it back… the main button after you've kept it a week."
+app = "extensions"
+
+[[feature]]
+id = "extension-words"
+date = "2026-12-07"
+title = "Fewer names for changing an extension"
+how = "In Extensions, Change it with your agent… starts a change from the first click, your changed one is Your copy and Mozaic's own is Mozaic's, and an offered change says Offered."
+app = "extensions"
+
+[[feature]]
+id = "extensions-grouped"
+date = "2026-12-05"
+title = "Extensions grouped by where you see each"
+how = "Open Extensions: yours and any that need you come first, then Panels, Apps on the rail, Prompt line and ⌘P, and Behind the scenes, each with one plain line."
+app = "extensions"
+
+[[feature]]
+id = "extensions-store"
+date = "2026-12-05"
+title = "A store for extensions"
+how = "Pick Store at the end of the Show dropdown at the top of Extensions to see what others made; open one and press Add…."
+app = "extensions"
+
+[[feature]]
 id = "extensions-map-page"
 date = "2026-12-05"
 title = "How they fit together, from the list"
@@ -50,7 +88,7 @@ app = "extensions"
 id = "extension-next-step"
 date = "2026-12-04"
 title = "An extension's page shows one next step"
-how = "Extensions opens in the right sidebar, and an extension's page has one main button: Customize…, Change it with your agent…, then Offer it back…."
+how = "Extensions opens in the right sidebar, and an extension's page has one main button: Change it with your agent…, then Offer it back…."
 app = "extensions"
 
 [[feature]]
@@ -72,7 +110,7 @@ app = "extensions"
 id = "extensions-needs-you"
 date = "2026-11-24"
 title = "What needs you in Extensions"
-how = "An extension whose build or tests fail moves to Needs you at the top of Extensions, with Fix with Claude and its Status."
+how = "An extension whose build or tests fail moves to Needs you at the top of Extensions, with Fix it with your agent and its Status."
 app = "extensions"
 
 [[feature]]
@@ -86,7 +124,7 @@ app = "extensions"
 id = "extensions-search"
 date = "2026-11-24"
 title = "Search Extensions"
-how = "Extensions lists yours first, then core ones; type to search, or click Yours, Customized, or Core to filter."
+how = "Extensions lists yours first, then Mozaic's own; type to search, or click Yours or Your copies to filter."
 app = "extensions"
 
 [[feature]]

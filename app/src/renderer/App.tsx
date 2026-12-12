@@ -65,6 +65,8 @@ import {
   settingsDialogAtom,
   settingsTabTablesAtom,
   settingValuesAtom,
+  sidebarLayoutAtom,
+  sidebarStateAtom,
   sidebarWidthsAtom,
   streamMenuTablesAtom,
   streamSourceTablesAtom,
@@ -103,6 +105,7 @@ import {
   startedPanel,
   useLaying,
 } from "./panels.ts"
+import { kept, listKey } from "./panelsKept.ts"
 import { type ArrangedRail, Rail, RailToggle, useArrangedRail } from "./Rail.tsx"
 import { buttonMenu, RAIL_NAMES } from "./railMenu.ts"
 import { requested } from "./requests.ts"
@@ -113,12 +116,25 @@ import { RailIcon, Sidebar, useCatalog, useStoredApps, useUndock, windowPutBacks
 import { Lost } from "./StreamView.tsx"
 import { MOZAIC } from "./settingsPage.ts"
 import { shortcutsIn } from "./shortcutKeys.ts"
+import {
+  isShown,
+  type PaneSide,
+  paneToggled,
+  paneToggling,
+  railButton,
+  railNumbered,
+  railPressed,
+  revealed,
+} from "./sidebarLayout.ts"
 import { sidebarStyle } from "./sidebarWidth.ts"
 import { useSortable } from "./sortable.ts"
 import { TextMenuHost } from "./TextMenu.tsx"
+import { ThreadsHost } from "./Threads.tsx"
+import { useTextSizeCommands } from "./textSizing.ts"
 import { useTheme } from "./theme.ts"
 import { offeredThemes } from "./themes.ts"
 import { WorkspaceView } from "./WorkspaceView.tsx"
+import { letGoOfPagesOutside } from "./webPark.ts"
 import { welcomeDue } from "./welcome.ts"
 
 const decodeTemplateAsked = Schema.decodeUnknownSync(Schema.fromJsonString(TemplateAsked))
@@ -182,10 +198,31 @@ const firstWorkspace = async (laying: Laying) => {
   await include(connection, workspace, kept, TERMINAL)
 }
 
+const LET_GO_AFTER_MS = 10_000
+
 function Workbench({ connection }: { connection: Connection }) {
   const laying = useLaying(connection)
   const answered = useHeld(useAtomValue(workspacesAtom))
   const opened = useHeld(useAtomValue(openedAtom))
+  const dockedPanels = useAtomValue(dockedPanelsAtom)
+  const dockedLoaded = useAtomValue(dockedKnownAtom)
+  const livePanels = [
+    ...listed(answered).flatMap((workspace) => workspace.panels.map((panel) => panel.panel)),
+    ...dockedPanels.map(({ panel }) => panel),
+  ]
+  const livePanelsKey = livePanels.join(" ")
+  const liveWorkspacesKey = listed(answered)
+    .map(({ workspace }) => listKey(workspace))
+    .join(" ")
+  useEffect(() => {
+    if (!dockedLoaded || livePanelsKey === "") return
+    const waiting = setTimeout(() => {
+      letGoOfPagesOutside(new Set(livePanelsKey.split(" ")))
+      kept.forgetOutside([...livePanelsKey.split(" "), ...liveWorkspacesKey.split(" ")])
+    }, LET_GO_AFTER_MS)
+    return () => clearTimeout(waiting)
+  }, [dockedLoaded, livePanelsKey, liveWorkspacesKey])
+  useTextSizeCommands()
   const lost = useAtomValue(lostAtom)
   const setOffered = useAtomSet(offeredSectionsAtom)
   const setThemes = useAtomSet(themesAtom)
@@ -233,6 +270,12 @@ function Workbench({ connection }: { connection: Connection }) {
   const openOn = (side: Side) => rail.rails[side].filter((app) => apps.includes(app))
   const left = openOn("left")
   const right = [...openOn("right"), ...openOn("top")]
+  const layout = useAtomValue(sidebarLayoutAtom)
+  const sidebarState = useAtomValue(sidebarStateAtom)
+  const setSidebarState = useAtomSet(sidebarStateAtom)
+  const paneOf = (app: string): PaneSide => (sideOf(rail.rails, app) === "left" ? "left" : "right")
+  const openIn = (pane: PaneSide) => (pane === "left" ? left : right)
+  const shownApp = (app: string) => isShown(layout, sidebarState, paneOf(app), openIn(paneOf(app)), app)
   const undock = useUndock(connection)
   const putBack = (panel: string) =>
     undock(panel).catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)))
@@ -244,13 +287,12 @@ function Workbench({ connection }: { connection: Connection }) {
   })
   const railOn = (side: Side) => (
     <AppRail
-      connection={connection}
       side={side}
       rail={rail}
       sorting={sorting}
       catalog={catalog}
-      open={apps}
-      onToggle={toggleApp}
+      shown={shownApp}
+      onPress={pressRail}
       onPutBack={putBack}
       onOpenAs={openAs}
     />
@@ -294,6 +336,14 @@ function Workbench({ connection }: { connection: Connection }) {
   }, [open, keepComposersOf])
 
   useMenuCommands((command) => {
+    const number = railNumbered(command)
+    if (number !== null) {
+      const app = railButton(rail.shown("left"), rail.shown("right"), number)
+      if (app !== undefined) pressRail(app, false)
+      return
+    }
+    const toggling = paneToggling(command)
+    if (toggling !== null) return setSidebarState(paneToggled(sidebarState, toggling, openIn(toggling)))
     if (isCommandKey(command)) return setScratch({ stage: "picking", start: command })
     if (command === "new-workspace")
       return setScratch({ stage: "picking", start: commandKey(WORKSPACE, "new-workspace") })
@@ -514,6 +564,7 @@ function Workbench({ connection }: { connection: Connection }) {
       await dockPanels(laying, [...docked.filter((each) => each.panel !== panel), { panel, kind }])
       rail.drop(key, side, before)
       arrange(openedApp(stored, key))
+      setWanted(key)
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
     }
@@ -577,7 +628,7 @@ function Workbench({ connection }: { connection: Connection }) {
     if (dueKinds !== "") onDefaultDocks()
   }, [dueKinds])
 
-  const toggleApp = (app: string) => {
+  const pressApp = (app: string, alt: boolean) => {
     const item = catalog.get(app)
     const where = item?.kind === "app" ? rail.opening(app, item.opens ?? "sidebar") : "sidebar"
     if (where === "dialog") {
@@ -592,12 +643,20 @@ function Workbench({ connection }: { connection: Connection }) {
       setAppPopover((open) => (open === app ? null : app))
       return
     }
-    if (stored.includes(app)) {
-      arrange(closedApp(stored, app))
-      return
+    const pane = paneOf(app)
+    const pressed = railPressed(layout, sidebarState, pane, openIn(pane), app, alt)
+    setSidebarState(pressed.state)
+    if (pressed.change === "close") arrange(closedApp(stored, app))
+    if (pressed.change === "open") {
+      arrange(openedApp(stored, app))
+      if (layout === "stack") setWanted(app)
     }
-    arrange(openedApp(stored, app))
-    setWanted(app)
+  }
+
+  const pressRail = (app: string, alt: boolean) => {
+    const item = catalog.get(app)
+    if (item?.kind === "action") item.run(connection)?.then((problem) => problem && rail.fail(problem))
+    else pressApp(app, alt)
   }
 
   const openAs = (app: string, where: Opens) => {
@@ -610,24 +669,44 @@ function Workbench({ connection }: { connection: Connection }) {
   }
 
   const wantedOpen = wanted !== null && stored.includes(wanted)
+  const showApp = (app: string) => setWanted(app)
   const wantedItem = wanted === null ? undefined : catalog.get(wanted)
   const wantedWhere =
     wanted !== null && wantedItem?.kind === "app" ? rail.opening(wanted, wantedItem.opens ?? "sidebar") : "sidebar"
-  useEffect(() => {
-    if (wanted === null || wantedOpen) return
+  const onWanted = useEffectEvent(() => {
+    const app = wanted
+    if (app === null) return
     if (wantedWhere !== "sidebar") {
-      if (wantedWhere === "dialog") setAppDialog(wanted)
-      if (wantedWhere === "panel") setAppPanel(wanted)
-      if (wantedWhere === "popover") setAppPopover(wanted)
+      if (wantedWhere === "dialog") setAppDialog(app)
+      if (wantedWhere === "panel") setAppPanel(app)
+      if (wantedWhere === "popover") setAppPopover(app)
       setWanted(null)
       return
     }
-    arrangeSections(laying, POOL, openedApp(stored, wanted)).catch((error: unknown) =>
+    const pane = paneOf(app)
+    const revealing = revealed(layout, sidebarState, pane, openIn(pane), app)
+    if (revealing.state !== sidebarState) setSidebarState(revealing.state)
+    if (wantedOpen) return
+    arrangeSections(laying, POOL, openedApp(stored, app)).catch((error: unknown) =>
       setProblem(error instanceof Error ? error.message : String(error)),
     )
-  }, [wanted, wantedOpen, wantedWhere, laying, stored, setAppDialog, setAppPanel, setAppPopover, setWanted])
+  })
+  const wantedSignature = [
+    wanted,
+    wanted === null ? "" : paneOf(wanted),
+    wantedOpen,
+    wantedWhere,
+    layout,
+    JSON.stringify(sidebarState),
+    stored.join(" "),
+  ].join("|")
+  useEffect(() => {
+    if (wantedSignature !== "") onWanted()
+  }, [wantedSignature])
 
   const sidebarWidths = useAtomValue(sidebarWidthsAtom)
+  const showsLeft = left.length > 0 && !sidebarState.left.hidden
+  const showsRight = right.length > 0 && !sidebarState.right.hidden
   const workspace = workspaces.find((each) => each.workspace === current)
   const unanswered = answered && "unanswered" in answered ? answered.unanswered : undefined
   const trouble = unanswered ?? problem
@@ -637,16 +716,16 @@ function Workbench({ connection }: { connection: Connection }) {
       <div
         className={[
           "workbench",
-          left.length > 0 && "with-left",
-          left.some((app) => app !== WORKSPACES) && "wide-left",
-          right.length > 0 && "with-right",
+          showsLeft && "with-left",
+          showsLeft && left.some((app) => app !== WORKSPACES) && "wide-left",
+          showsRight && "with-right",
         ]
           .filter(Boolean)
           .join(" ")}
         style={sidebarStyle(sidebarWidths) as CSSProperties}
       >
         {railOn("left")}
-        {left.length > 0 && (
+        {showsLeft && (
           <Here value={workspace ?? null}>
             <Sidebar connection={connection} side="left" apps={left} />
           </Here>
@@ -667,7 +746,7 @@ function Workbench({ connection }: { connection: Connection }) {
             )}
           </Status>
         )}
-        {right.length > 0 && (
+        {showsRight && (
           <Here value={workspace ?? null}>
             <Sidebar connection={connection} side="right" apps={right} />
           </Here>
@@ -694,10 +773,11 @@ function Workbench({ connection }: { connection: Connection }) {
           </AppPopover>
         )}
         <Here value={workspace ?? null}>
-          <ScratchHost connection={connection} onToggleApp={toggleApp} />
+          <ScratchHost connection={connection} onShowApp={showApp} />
           <PanelSheetHost connection={connection} />
         </Here>
         <SelectionHost connection={connection} />
+        <ThreadsHost connection={connection} />
         <TextMenuHost connection={connection} workspace={workspace?.workspace ?? null} />
       </div>
     </>
@@ -707,30 +787,23 @@ function Workbench({ connection }: { connection: Connection }) {
 type Menu = { readonly at: Point; readonly label: string; readonly choices: readonly Choice[] }
 
 type AppRailProps = {
-  connection: Connection
   side: Side
   rail: ArrangedRail
   sorting: ReturnType<typeof useSortable>
   catalog: ReturnType<typeof useCatalog>
-  open: readonly string[]
-  onToggle: (app: string) => void
+  shown: (app: string) => boolean
+  onPress: (app: string, alt: boolean) => void
   onPutBack: (panel: string) => void
   onOpenAs: (app: string, where: Opens) => void
 }
 
-function AppRail({ connection, side, rail, sorting, catalog, open, onToggle, onPutBack, onOpenAs }: AppRailProps) {
+function AppRail({ side, rail, sorting, catalog, shown: appShown, onPress, onPutBack, onOpenAs }: AppRailProps) {
   const [menu, setMenu] = useState<Menu>()
   const dialog = useAtomValue(settingsDialogAtom)
   const setDialog = useAtomSet(settingsDialogAtom)
   const popover = useAtomValue(appPopoverAtom)
   const shown = rail.shown(side)
   const arrange: Choice = { label: "Rail buttons…", run: () => setDialog({ tab: WORKSPACE, query: "rail" }) }
-
-  const press = (app: string) => {
-    const item = catalog.get(app)
-    if (item?.kind === "action") item.run(connection)?.then((problem) => problem && rail.fail(problem))
-    else onToggle(app)
-  }
 
   const offer = (event: MouseEvent, app?: string) => {
     event.preventDefault()
@@ -771,8 +844,8 @@ function AppRail({ connection, side, rail, sorting, catalog, open, onToggle, onP
             <RailToggle
               key={app}
               label={railLabel(known)}
-              pressed={known.kind === "app" ? open.includes(app) || popover === app : known.pressed}
-              onToggle={() => press(app)}
+              pressed={known.kind === "app" ? appShown(app) || popover === app : known.pressed}
+              onToggle={(alt) => onPress(app, alt)}
               onContextMenu={(event) => offer(event, app)}
               data-about={known.about}
               {...sorting.item(app)}

@@ -110,6 +110,7 @@ fn plain_row(label: String, detail: Option<String>, tone: Option<Tone>) -> Row {
         label,
         detail,
         panel: None,
+        at: None,
     }
 }
 
@@ -160,6 +161,7 @@ fn menu_entry(action: &Action) -> Entry {
                 .map_or(action.request.clone(), |(_, name)| name.to_owned()),
             payload: action.payload.clone(),
         }),
+        fold: None,
     }
 }
 
@@ -207,6 +209,7 @@ fn live_row(view: &View, held: &Held) -> ListEntry {
                 .last()
                 .and_then(|run| prompted(held, run))
                 .cloned(),
+            at: None,
         },
         held.paused
             .as_ref()
@@ -320,6 +323,7 @@ fn when_menu(draft: &Draft) -> Vec<Entry> {
             description: Some(when_hint(kind).to_owned()),
             current: draft.when == kind,
             does: Does::Request(sent("draft-when", json!({"when": when_name(kind)}))),
+            fold: None,
         })
         .collect()
 }
@@ -330,6 +334,7 @@ fn add_menu() -> Vec<Entry> {
         description: Some(description.to_owned()),
         current: false,
         does: Does::Request(sent("add-step", json!({"kind": kind, "request": null}))),
+        fold: None,
     };
     vec![
         step(
@@ -343,6 +348,7 @@ fn add_menu() -> Vec<Entry> {
             description: None,
             current: false,
             does: Does::Heading,
+            fold: None,
         },
     ]
 }
@@ -730,6 +736,7 @@ fn form_block(view: &View, held: Option<&Held>) -> Block {
         fields,
         buttons: vec![action("Save", "edit", json!({"id": id}), None)],
         off: None,
+        preview: None,
     })
 }
 
@@ -816,6 +823,7 @@ fn run_row(view: &View, held: &Held, run: &Run) -> ListEntry {
             label: capitalised(&words),
             detail: Some(parts.join(" · ")),
             panel: prompted(held, run).cloned(),
+            at: None,
         },
         Vec::new(),
         &run.id,

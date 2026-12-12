@@ -22,6 +22,7 @@ fn entry(label: &str, description: String, current: bool, request: &str) -> Entr
             request: request.to_owned(),
             payload: "{}".to_owned(),
         }),
+        fold: None,
     }
 }
 

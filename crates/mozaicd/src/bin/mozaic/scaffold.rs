@@ -139,7 +139,7 @@ fn installed(paths: &Paths, leaving_out: &str) -> String {
         })
         .collect();
     format!(
-        "\n## Already installed\n\nIf one of these already does what you want, change it with Customize… instead of starting over.\n\n{listed}"
+        "\n## Already installed\n\nIf one of these already does what you want, change it with Change it with your agent… instead of starting over.\n\n{listed}"
     )
 }
 

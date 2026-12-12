@@ -1,8 +1,10 @@
 import { fieldKey, toJson, U32 } from "@mozaic/wit-json"
 import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity"
-import { Settings as CanvasSettings } from "../generated/mozaic_canvas.ts"
+import { Settings as CanvasSettings, type FilterStyle } from "../generated/mozaic_canvas.ts"
+import { Repo } from "../generated/mozaic_git.ts"
 import type { Density, OutputLine } from "../generated/mozaic_terminal.ts"
+import { Thread } from "../generated/mozaic_threads.ts"
 import {
   Arrangement,
   BarItem,
@@ -53,25 +55,29 @@ import { decodedTables } from "./contributions.ts"
 import { FEATURES, type Feature, offeredFeatures } from "./features.ts"
 import { fileType } from "./files.ts"
 import { type Folding, NOTHING_FOLDED } from "./fileTree.ts"
+import type { Anchor } from "./fitted.ts"
 import { nameOf } from "./home.ts"
-import { LINKS, OPENED, PANEL_NAMES, WORKSPACES_QUERY } from "./hosts.ts"
+import { FILES_PANEL, GIT_CURRENT_REPO, LINKS, OPENED, PANEL_NAMES, THREADS, WORKSPACES_QUERY } from "./hosts.ts"
 import { type Kept, keptOf, withKept } from "./kept.ts"
 import { numbered } from "./naming.ts"
 import { readPage } from "./output.ts"
 import { fallbackPalette } from "./palette.ts"
 import type { Opening } from "./panel.ts"
+import type { Placed } from "./places.ts"
 import type { About } from "./pool.ts"
 import { offeredPresets } from "./presets.ts"
 import { worstOf } from "./progress.ts"
 import { answered, entriesAnswered } from "./requests.ts"
 import { heldWithSheet } from "./scratch.ts"
-import type { ActionRan, AskBox, Copied, PanelNote, Picked } from "./selections.ts"
+import { type ActionRan, type AskBox, type Copied, type PanelNote, type Picked, shownActions } from "./selections.ts"
 import { at, decodeValues } from "./settingRows.ts"
+import { DEFAULT_LAYOUT, FRESH_STATE, type SidebarLayout, type SidebarState } from "./sidebarLayout.ts"
 import type { SidebarWidths } from "./sidebarWidth.ts"
 import { assigned, SWATCHES } from "./swatches.ts"
 import { inFront, NO_TABS } from "./tabs.ts"
 import type { MenuChoice, TextMenu } from "./textMenu.ts"
 import type { ThemeChoice } from "./themes.ts"
+import { panelSubject, subjectStream } from "./threads.ts"
 
 const STREAM_KEY = "mozaic-stream"
 const SEEN_FEATURES_KEY = "mozaic-seen-features"
@@ -79,6 +85,7 @@ const NOTICED_FEATURES_KEY = "mozaic-noticed-features"
 const HIDDEN_FEATURES_KEY = "mozaic-hidden-features"
 const RECENT_PANEL_KINDS_KEY = "mozaic-recent-panel-kinds"
 const SIDEBAR_WIDTHS_KEY = "mozaic-sidebar-widths"
+const SIDEBAR_STATE_KEY = "mozaic-sidebar-state"
 const SETTINGS_FOLDS_KEY = "mozaic-settings-folds"
 
 const FEATURES_SINCE_KEY = "mozaic-features-since"
@@ -252,6 +259,12 @@ export const viewerAtom = Atom.family((path: string) =>
 
 const decodeMarker = Schema.decodeUnknownSync(Marker)
 
+export const markerChipsAtom = Atom.make((get): readonly Placed[] =>
+  decodedTables(get(markerTablesAtom), decodeMarker).flatMap(({ pkg, value }) =>
+    value.chip === null ? [] : [{ pkg, query: value.chip, order: 0, stream: pkg, shownWhile: null }],
+  ),
+)
+
 const marksOfAtom = watchingAny(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Mark))))
 
 export const marksAtom = Atom.family((path: string) =>
@@ -271,7 +284,10 @@ export const selectionActionTablesAtom = Atom.make<readonly OfferedContribution[
 const decodeSelectionAction = Schema.decodeUnknownSync(SelectionAction)
 
 export const selectionActionsAtom = Atom.make((get) =>
-  decodedTables(get(selectionActionTablesAtom), decodeSelectionAction),
+  shownActions(
+    decodedTables(get(selectionActionTablesAtom), decodeSelectionAction),
+    answer(get(canvasSettingsAtom))?.hiddenActions ?? [],
+  ),
 )
 
 export const attachedAtom = watchingAny(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(FieldAttachment))))
@@ -344,6 +360,16 @@ const links = watching(LINKS, Schema.decodeUnknownSync(Schema.fromJsonString(Lin
 
 export const linksAtom = links(POOL, toJson(Schema.encodeSync(Links)({})))
 
+const terminalRepos = watching(GIT_CURRENT_REPO, Schema.decodeUnknownSync(Schema.fromJsonString(Schema.NullOr(Repo))))
+
+export const linkedTerminalAtom = Atom.family((panel: string) =>
+  Atom.make((get) => (answer(get(linksAtom)) ?? []).find((link) => link.panel === panel)?.terminal ?? null),
+)
+
+export const terminalRepoAtom = Atom.family((terminal: string) =>
+  Atom.make((get) => answer(get(terminalRepos(terminal, "{}"))) ?? null),
+)
+
 const panelNames = watching(PANEL_NAMES, Schema.decodeUnknownSync(Schema.fromJsonString(PanelNamesReply)))
 
 export const panelNamesAtom = panelNames(POOL, toJson(Schema.encodeSync(PanelNames)({})))
@@ -361,6 +387,10 @@ export const ranAtom = Atom.make<ActionRan | null>(null).pipe(Atom.keepAlive)
 export const panelNoteAtom = Atom.make<PanelNote | null>(null).pipe(Atom.keepAlive)
 
 export const revealAtom = Atom.make<{ readonly panel: string; readonly tab: boolean } | null>(null).pipe(Atom.keepAlive)
+
+export type Keeper = (panel: string, kind: string) => Promise<void>
+
+export const keeperAtom = Atom.make<Keeper | null>(null).pipe(Atom.keepAlive)
 
 export const revealAllAtom = Atom.make<{ readonly panels: readonly string[]; readonly canvas: boolean } | null>(
   null,
@@ -411,6 +441,10 @@ export const dockedAtom = Atom.make((get) => {
 
 export const dockedPanelsAtom = Atom.make((get): readonly DockedPanel[] => answer(get(dockedAtom))?.panels ?? [])
 
+export const filesPanelAtom = Atom.make(
+  (get): string | null => get(dockedPanelsAtom).find(({ kind }) => kind === FILES_PANEL)?.panel ?? null,
+)
+
 export const dockedKnownAtom = Atom.make((get) => answer(get(dockedAtom)) !== undefined)
 
 export type Docking = {
@@ -421,6 +455,8 @@ export type Docking = {
 }
 
 export const dockingAtom = Atom.make<Docking | null>(null).pipe(Atom.keepAlive)
+
+export const dockHoverAtom = Atom.make<DockingSide | null>(null).pipe(Atom.keepAlive)
 
 export const undockedAtom = Atom.make<DockedPanel | null>(null).pipe(Atom.keepAlive)
 
@@ -434,6 +470,22 @@ export const editorTextAtom = Atom.family((_panel: string) =>
 
 export const lineAtom = Atom.family((_panel: string) => Atom.make<number | null>(null).pipe(Atom.keepAlive))
 
+export type Excerpting = { readonly path: string; readonly line: number; readonly whole: boolean }
+
+export const excerptAtom = Atom.family((_panel: string) => Atom.make<Excerpting | null>(null).pipe(Atom.keepAlive))
+
+export const excerptedAtom = Atom.family((panels: string) =>
+  Atom.make(
+    (get) =>
+      new Map(
+        panels.split("\n").flatMap((panel) => {
+          const excerpt = get(excerptAtom(panel))
+          return excerpt === null ? [] : [[panel, excerpt.line] as const]
+        }),
+      ),
+  ),
+)
+
 const answer = <A>(result: AsyncResult.AsyncResult<Answered<A>, unknown>) => {
   const answered = Option.getOrUndefined(AsyncResult.value(result))
   return answered && "value" in answered ? answered.value : undefined
@@ -441,6 +493,16 @@ const answer = <A>(result: AsyncResult.AsyncResult<Answered<A>, unknown>) => {
 
 export const givenNamesAtom = Atom.make(
   (get): ReadonlySet<string> => new Set((answer(get(panelNamesAtom)) ?? []).map(({ panel }) => panel)),
+)
+
+export const panelKindsAtom = Atom.make(
+  (get): ReadonlyMap<string, string> =>
+    new Map(
+      heldWithSheet(
+        [...(answer(get(workspacesAtom)) ?? []).flatMap(({ panels }) => panels), ...get(dockedPanelsAtom)],
+        get(scratchAtom),
+      ).map(({ panel, kind }) => [panel, kind] as const),
+    ),
 )
 
 export const aboutAtom = Atom.make((get): ReadonlyMap<string, About> => {
@@ -463,12 +525,7 @@ export const aboutAtom = Atom.make((get): ReadonlyMap<string, About> => {
     return folder !== null && cwd !== null ? nameOf(cwd) : title
   }
   const given = new Map((answer(get(panelNamesAtom)) ?? []).map(({ panel, name }) => [panel, name] as const))
-  const pooled = new Map(
-    heldWithSheet(
-      [...(answer(get(workspacesAtom)) ?? []).flatMap(({ panels }) => panels), ...get(dockedPanelsAtom)],
-      get(scratchAtom),
-    ).map(({ panel, kind }) => [panel, kind] as const),
-  )
+  const pooled = get(panelKindsAtom)
   const found = [...pooled].map(([panel, kind]) => {
     const cwd = asked(panel, kind, ({ folder }) => folder)
     return { panel, cwd, key: asked(panel, kind, ({ key }) => key), name: given.get(panel) ?? named(panel, kind, cwd) }
@@ -476,6 +533,45 @@ export const aboutAtom = Atom.make((get): ReadonlyMap<string, About> => {
   const names = numbered(found.map(({ panel, name }) => [panel, name] as const))
   return new Map(found.map(({ panel, cwd, key }) => [panel, { cwd, key, name: names.get(panel) ?? null }] as const))
 })
+
+const threadsOn = watching(THREADS, Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Thread))))
+
+export const threadsAtom = (subject: string) => threadsOn(subjectStream(subject), "{}")
+
+const NO_THREADS: readonly Thread[] = []
+
+export const threadsOfAtom = Atom.family((subject: string) =>
+  Atom.make((get): readonly Thread[] => answer(get(threadsAtom(subject))) ?? NO_THREADS),
+)
+
+export type OpenThreads = {
+  readonly panel: string
+  readonly subject: string
+  readonly threads: readonly string[]
+  readonly anchor: Anchor
+  readonly anchorOf?: () => Anchor | undefined
+  readonly inline?: boolean
+}
+
+export type ThreadBlockSlot = { readonly element: HTMLElement; readonly threads: readonly string[] }
+
+export const threadBlocksAtom = Atom.family((_panel: string) =>
+  Atom.make<readonly ThreadBlockSlot[]>([]).pipe(Atom.keepAlive),
+)
+
+export const openThreadsAtom = Atom.make<OpenThreads | null>(null).pipe(Atom.keepAlive)
+
+export const resolvedShownAtom = Atom.family((_panel: string) => Atom.make(false).pipe(Atom.keepAlive))
+
+export const panelSubjectsAtom = Atom.make(
+  (get): ReadonlyMap<string, string> =>
+    new Map(
+      [...get(aboutAtom)].flatMap(([panel, { key }]) => {
+        const kind = get(panelKindsAtom).get(panel)
+        return kind === undefined || key === null ? [] : [[panel, panelSubject(kind, key)] as const]
+      }),
+    ),
+)
 
 export const previewingAtom = Atom.make((get): ReadonlySet<string> => {
   const offered = get(offeredPanelsAtom)
@@ -579,8 +675,9 @@ export const lookAtom = Atom.make((get) => {
   const tuned = answer(get(canvasSettingsAtom))
   return {
     codeColors: tuned?.codeColors ?? "quiet",
+    bracketsByDepth: tuned?.bracketColors === "byDepth",
     diffView: tuned?.diffView ?? "unified",
-    openFiles: tuned?.openFiles ?? { markdownLinks: true, codePaths: true },
+    openFiles: tuned?.openFiles ?? { markdownLinks: true, codePaths: true, several: "menu" },
   } as const
 })
 
@@ -591,6 +688,14 @@ export const selectingAtom = Atom.make((get) => {
 
 export const workspaceViewAtom = Atom.make(
   (get): LayoutView => (answer(get(canvasSettingsAtom))?.workspaceView === "listView" ? "lst" : "canvas"),
+)
+
+export const sidebarLayoutAtom = Atom.make(
+  (get): SidebarLayout => answer(get(canvasSettingsAtom))?.sidebarLayout ?? DEFAULT_LAYOUT,
+)
+
+export const filterStyleAtom = Atom.make(
+  (get): FilterStyle => answer(get(canvasSettingsAtom))?.filterStyle ?? "dropdown",
 )
 
 export const panelSizeAtom = Atom.make((get) => {
@@ -737,6 +842,29 @@ export const sidebarWidthsAtom = persisted<SidebarWidths>(
   (widths) => JSON.stringify(widths),
 )
 
+const PaneRecord = Schema.Struct({
+  shown: Schema.NullOr(Schema.String),
+  split: Schema.NullOr(Schema.String),
+  share: Schema.Number,
+  hidden: Schema.Boolean,
+})
+
+const decodeSidebarState = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ left: PaneRecord, right: PaneRecord, folded: Schema.Array(Schema.String) })),
+)
+
+export const sidebarStateAtom = persisted<SidebarState>(
+  SIDEBAR_STATE_KEY,
+  (stored) => {
+    try {
+      return stored === null ? FRESH_STATE : decodeSidebarState(stored)
+    } catch {
+      return FRESH_STATE
+    }
+  },
+  (state) => JSON.stringify(state),
+)
+
 export const settingsFoldsAtom = persisted<readonly string[]>(
   SETTINGS_FOLDS_KEY,
   (stored) => (stored === null ? [] : decodeSeen(stored)),
@@ -786,6 +914,8 @@ export const featuresSinceAtom = Atom.make(() => {
 }).pipe(Atom.keepAlive)
 
 export const appWantedAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+
+export const revealWantedAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 
 export type SettingsPlace = { readonly tab?: string; readonly query?: string }
 
@@ -893,7 +1023,7 @@ export const choicesAtom = Atom.family((asking: string) =>
 )
 
 export type ScratchState =
-  | { readonly stage: "picking"; readonly start?: string }
+  | { readonly stage: "picking"; readonly start?: string; readonly query?: string }
   | {
       readonly stage: "sheet"
       readonly pkg: string

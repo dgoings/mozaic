@@ -21,6 +21,7 @@ export type Entry = {
   readonly pkg?: string
   readonly alternate?: string
   readonly enter?: string
+  readonly marks?: { readonly label: readonly number[]; readonly detail: readonly number[] }
   readonly run: (alternate: boolean) => unknown
   readonly next?: () => Promise<Step>
 }
@@ -52,6 +53,8 @@ export const commandPayload = (command: Command, here: string, fields: Readonly<
 
 export const ASK_OR_RUN = "Ask or run"
 
+const RUN_KEY = "ask-or-run/run"
+
 export const askingEntries = (
   text: string,
   folder: string,
@@ -68,7 +71,7 @@ export const askingEntries = (
     run: (keeping) => open(askSheet(text, folder), keeping),
   },
   {
-    key: "ask-or-run/run",
+    key: RUN_KEY,
     group: ASK_OR_RUN,
     label: `Run in a shell: ${text}`,
     detail: shown,
@@ -76,6 +79,16 @@ export const askingEntries = (
     run: (keeping) => open(runSheet(text, folder), keeping),
   },
 ]
+
+export const fileQuery = (text: string): string | null => {
+  const said = text.trim()
+  return said.startsWith("/") ? said.slice(1) : null
+}
+
+export const filesWithAsking = (files: readonly Entry[], asking: readonly Entry[], text: string): readonly Entry[] => {
+  const running = text.trim().length > 1 ? asking.filter(({ key }) => key === RUN_KEY) : []
+  return [...files, ...running]
+}
 
 export const matching = (entries: readonly Entry[], query: string) => {
   const wanted = query.trim().toLowerCase()

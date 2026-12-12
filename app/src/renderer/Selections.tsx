@@ -8,17 +8,23 @@ import {
   askBoxAtom,
   copiedAtom,
   panelNoteAtom,
+  panelSubjectsAtom,
   pickedAtom,
   ranAtom,
   selectingAtom,
   selectionActionsAtom,
 } from "./atoms.ts"
 import { useAway } from "./away.ts"
+import { discardPicture } from "./bridge.ts"
 import { ChoiceMenu } from "./ChoiceMenu.tsx"
 import type { Connection } from "./connection.ts"
 import { useEntries } from "./entries.ts"
 import { type Anchor, useAnchored } from "./fitted.ts"
+import { useMenuCommands } from "./menu.ts"
+import { foldingOf } from "./options.ts"
+import { filled, takePicture } from "./panelPicture.ts"
 import { answered, failure, requested } from "./requests.ts"
+import { revealChoice } from "./revealInFiles.ts"
 import { Segment } from "./Segment.tsx"
 import {
   type AskBox,
@@ -29,9 +35,12 @@ import {
   type Picked,
   previewOf,
   targetsOf,
+  threadStarter,
   wholeFile,
 } from "./selections.ts"
 import { grouped, type MenuChoice, selectedInPanel, type TargetText } from "./textMenu.ts"
+import { subjectOf } from "./threads.ts"
+import { useRevealInFiles } from "./useRevealInFiles.ts"
 
 const NOTE_MS = 3000
 const CARD_WIDTH = 420
@@ -41,14 +50,22 @@ const decodeItem = Schema.decodeUnknownOption(Item)
 
 type Point = Picked["at"]
 
-const sentTo = (connection: Connection, { pkg, value }: OfferedAction, selection: Selection, text: string) =>
-  answered(
-    { connection, stream: selection.panel },
-    `${pkg}/${value.request}`,
-    toJson({ selection: encodeSelection(selection), text }),
-  )
+const sentTo = async (connection: Connection, offered: OfferedAction, selection: Selection, text: string) => {
+  const { pkg, value } = offered
+  const picture = value.captures === true ? await takePicture(selection.panel) : null
+  try {
+    return await answered(
+      { connection, stream: selection.panel },
+      `${pkg}/${value.request}`,
+      toJson({ selection: encodeSelection({ ...selection, picture }), text }),
+    )
+  } finally {
+    if (picture !== null) discardPicture(picture)
+  }
+}
 
 const useSend = (connection: Connection) => {
+  const subjects = useAtomValue(panelSubjectsAtom)
   const setNote = useAtomSet(panelNoteAtom)
   const setCopied = useAtomSet(copiedAtom)
   const said = (panel: string, answer: unknown) =>
@@ -59,7 +76,7 @@ const useSend = (connection: Connection) => {
   }
   return (offered: OfferedAction, selection: Selection, text: string) => {
     const { panel } = selection
-    sentTo(connection, offered, selection, text)
+    sentTo(connection, offered, { ...selection, key: subjectOf(selection, subjects.get(panel)) }, text)
       .then((answer) => (offered.value.copies === true ? copied(selection, answer) : said(panel, answer)))
       .catch((error: unknown) => setNote({ panel, text: failure(error) }))
   }
@@ -95,24 +112,30 @@ const targetText = (connection: Connection, panel: string, request: string): Tar
   text: () => targetOf(connection, panel, request).then((item) => item?.text ?? ""),
 })
 
-export const useSelectionMenu = (connection: Connection) => {
+export const useSelectionMenu = (connection: Connection, { reveals = true } = {}) => {
   const offered = useAtomValue(selectionActionsAtom)
   const run = useRun(connection)
-  return (selection: Selection, at: Point): readonly MenuChoice[] =>
-    grouped(
-      offeredFor(offered, selection).map((each) => {
-        const { label, group, icon, description, target } = each.value
-        return {
-          label,
-          group,
-          icon,
-          description,
-          target: target === null ? undefined : targetText(connection, selection.panel, `${each.pkg}/${target}`),
-          run: () => run(each, selection, at),
-        }
-      }),
+  const revealInFiles = useRevealInFiles()
+  return (selection: Selection, at: Point): readonly MenuChoice[] => {
+    const revealing = reveals ? revealChoice(revealInFiles, selection.path) : null
+    return grouped(
+      [
+        ...offeredFor(offered, selection).map((each) => {
+          const { label, group, icon, description, target } = each.value
+          return {
+            label,
+            group,
+            icon,
+            description: description === null ? description : filled(description, selection.title),
+            target: target === null ? undefined : targetText(connection, selection.panel, `${each.pkg}/${target}`),
+            run: () => run(each, selection, at),
+          }
+        }),
+        ...(revealing === null ? [] : [{ ...revealing, group: null }]),
+      ],
       headingOf(selection),
     )
+  }
 }
 
 export function WholeFile({ connection, panel, path }: { connection: Connection; panel: string; path: string }) {
@@ -135,12 +158,32 @@ export function WholeFile({ connection, panel, path }: { connection: Connection;
   ))
 }
 
+const START_THREAD_COMMAND = "start-thread"
+
+const liveSelection = (picked: Picked | null): Picked | null => {
+  const range = getSelection()?.rangeCount ? getSelection()?.getRangeAt(0) : null
+  const node = range?.commonAncestorContainer
+  const target = node instanceof Element ? node : node?.parentElement
+  const live = target ? selectedInPanel(target) : null
+  if (live !== null && range)
+    return { selection: live, at: { x: range.getBoundingClientRect().left, y: range.getBoundingClientRect().top } }
+  return picked
+}
+
 export function SelectionHost({ connection }: { connection: Connection }) {
   const picked = useAtomValue(pickedAtom)
   const setPicked = useAtomSet(pickedAtom)
   const box = useAtomValue(askBoxAtom)
   const { bar } = useAtomValue(selectingAtom)
   const offered = useAtomValue(selectionActionsAtom)
+  const run = useRun(connection)
+
+  useMenuCommands((command) => {
+    if (command !== START_THREAD_COMMAND) return
+    const chosen = liveSelection(picked)
+    const starter = chosen && threadStarter(offered, chosen.selection)
+    if (chosen && starter) run(starter, chosen.selection, chosen.at)
+  })
 
   const pick = useEffectEvent((event: MouseEvent) => {
     if (!(event.target instanceof Element) || event.target.closest(PICKS)) return
@@ -167,7 +210,7 @@ export function SelectionHost({ connection }: { connection: Connection }) {
 
 function SelectionBar({ connection, picked, onDone }: { connection: Connection; picked: Picked; onDone: () => void }) {
   const offered = offeredFor(useAtomValue(selectionActionsAtom), picked.selection)
-  const choices = useSelectionMenu(connection)(picked.selection, picked.at)
+  const choices = useSelectionMenu(connection, { reveals: false })(picked.selection, picked.at)
   const [opened, setOpened] = useState<{ readonly label: string; readonly at: Point }>()
   const bar = useRef<HTMLDivElement>(null)
   useAway(bar, onDone)
@@ -278,6 +321,7 @@ function Target({ connection, panel, pkg, request }: TargetProps) {
     label: entry.label,
     description: entry.description,
     current: entry.current,
+    ...foldingOf(entry),
     run: () => {
       const { does } = entry
       if (does._tag !== "request") return run(entry)
@@ -345,7 +389,7 @@ function AskCard({ connection, box }: { connection: Connection; box: AskBox }) {
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") close()
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
+          if (event.key !== "Enter" || !event.metaKey || event.nativeEvent.isComposing) return
           event.preventDefault()
           sent()
         }}
@@ -353,9 +397,14 @@ function AskCard({ connection, box }: { connection: Connection; box: AskBox }) {
       <div className="ask-card-foot">
         {target && <Target connection={connection} panel={selection.panel} pkg={offered.pkg} request={target} />}
         <span className="grow" />
-        <span className="hint">⇧↩ new line · Esc</span>
+        <span className="hint">↩ new line · Esc</span>
+        {offered.value.button !== null && (
+          <button type="button" className="btn sm" onClick={close}>
+            Cancel
+          </button>
+        )}
         <button type="button" className="btn sm primary" disabled={text.trim() === ""} onClick={sent}>
-          Send ↩
+          {offered.value.button ?? "Send"} ⌘↩
         </button>
       </div>
     </div>,

@@ -27,6 +27,8 @@ interface section {
     detail: option<string>,
     /// A panel the row is about: the window shows its name and opens it when clicked.
     panel: option<string>,
+    /// A moment, in milliseconds since 1970, which the window says as the time of day in your time zone, such as 14:32, after the label.
+    at: option<u64>,
   }
 
   record action {
@@ -140,6 +142,14 @@ interface section {
     sent: sent,
   }
 
+  /// A group of entries in a menu that folds, such as the agents of the other workspaces.
+  record fold-group {
+    /// The heading the group's entries are listed under, which folds and opens them.
+    title: string,
+    /// Starts folded, so its entries show only once the heading is opened.
+    closed: bool,
+  }
+
   /// Something to pick from an item's menu.
   record entry {
     label: string,
@@ -147,6 +157,8 @@ interface section {
     /// Marks the entry in effect now, such as the current branch.
     current: bool,
     does: does,
+    /// Lists the entry under a heading that folds, in any dropdown or menu that shows entries. Entries next to each other with the same title share one heading; entries without a group are listed as before.
+    fold: option<fold-group>,
   }
 
   /// When an item stays out of the terminal's row, leaving it only in the terminal's menu.
@@ -250,12 +262,16 @@ interface section {
     tag: string,
     /// Colors the chip while it matches any row, such as bad for Needs you.
     tone: option<tone>,
+    /// When set, picking the choice sends this request instead of narrowing the rows, and it is listed after the others under a separator, uncounted, such as Store beside the installed choices.
+    sends: option<action>,
   }
 
   /// A search field and chips over the listings after it in the app. Typing keeps the rows whose label or detail has the text; a chip keeps the rows tagged with it. The window counts each chip's rows and adds All.
   record filter {
     placeholder: string,
     chips: list<filter-chip>,
+    /// The label of a chip that sends a request and is the one in force, shown as the picked choice in place of All, which is then left out.
+    current: option<string>,
   }
 
   /// Splits an app into a list and a detail: the blocks before it are the list, and the blocks after it the detail beside it. In a narrow panel or sidebar they take turns, the detail showing while `chosen`, and the detail's `back` block, hidden while the list is beside it, leads back to the list.
@@ -436,7 +452,7 @@ interface section {
   /// Code shown as it is, colored when Mozaic knows its language.
   record code {
     text: string,
-    /// Its language, such as `rust`, `toml`, or `wit`.
+    /// Its language, such as `rust`, `toml`, or `wit`; for a diff, `diff` and then the language of the code in it, such as `diff typescript`, so its lines are colored as that code.
     language: option<string>,
   }
 
@@ -458,6 +474,8 @@ interface section {
     language: option<string>,
     /// Where the rest arrives while it's still being written.
     streaming: option<streaming>,
+    /// A request the window sends when you click a file link or a path written as code, with the path as `text` and the prose's `folder` added to its payload, to find the files it names: it answers a list of full paths, and the window opens the one, or asks Settings → Canvas's choice when there are several. Without it the window looks for the path in `folder` only.
+    opens: option<sent>,
   }
 
   /// A file's changes, a unified diff in Mozaic's content store, shown in one column or side by side as Settings → Canvas says.
@@ -631,6 +649,8 @@ interface section {
     buttons: list<action>,
     /// Buttons greyed while a field holds a value, such as one that can't work for the option picked.
     off: option<list<button-off>>,
+    /// A request the window sends, with every field's value added to its payload, whenever the fields change while a line beside the buttons is open, labelled `label`; its answer, a string, is drawn under the form exactly as it came, such as the text of what the buttons would send.
+    preview: option<action>,
   }
 
   record money {
@@ -738,6 +758,8 @@ interface section {
     columns: list<board-column>,
     /// A request taking `card`, the dragged card's key, `column`, the key of the column it's dropped in, and `before`, the key of the card it now sits above or none at the column's end, sent when you drag a card elsewhere. Without one, cards can't be dragged.
     move: option<string>,
+    /// Draws the board denser when true: tighter cards, titles cut at two lines with the whole title on hover, kind, people, and badges on one line, and narrower columns. Left out, it's drawn as it always was.
+    compact: option<bool>,
   }
 
   /// A piece of a headline's byline.
@@ -1771,6 +1793,8 @@ interface marker {
   record marker {
     /// A query taking `path` and answering `list<mark>`.
     query: query-name,
+    /// A query taking `path` and answering `option<item>`, drawn in the header of an editor showing that file with the item's menu, such as the language server working on it.
+    chip: option<query-name>,
   }
 }
 
@@ -1915,6 +1939,10 @@ interface selection-action {
     entry: option<string>,
     /// The extension that drew it, such as `mozaic:terminal` for a command block, or the panel's for a panel; none for Mozaic's window's own parts, such as its rails.
     about: option<string>,
+    /// What the panel shows, named the same in every panel showing it: the panel's kind and what its kind's `key` says it shows, such as `mozaic:file|/a.rs` for a file or `mozaic:sketch|/a.sketch.json` for a sketch; none when its kind has no key.
+    key: option<string>,
+    /// A picture of the panel the window took, as a file's path, when the action's `captures` asked for one.
+    picture: option<string>,
   }
 
   record selection-action {
@@ -1928,6 +1956,8 @@ interface selection-action {
     request: request-name,
     /// Asks for text first, in a box with this placeholder, sent as `text`; without it, `text` is empty.
     asks: option<string>,
+    /// What the box's main button says, such as Comment; Send when left out. The box gains a Cancel button beside it.
+    button: option<string>,
     /// A request taking `panel` and answering an `item` shown in the bar and the box, such as which terminal Claude answers in.
     target: option<request-name>,
     /// Offers it for the whole file too, as a button in a file panel's header showing this, such as @.
@@ -1938,6 +1968,8 @@ interface selection-action {
     copies: option<bool>,
     /// Offers it with nothing selected too, on anything you right-click, where `selection` names only the panel or workspace, `about`, and `title`.
     bare: option<bool>,
+    /// Has the window take a picture of the panel you right-clicked first and send its file's path as `selection`'s `picture`. Offered only on a panel, never on selected text.
+    captures: option<bool>,
   }
 }
 
@@ -1956,6 +1988,25 @@ interface input-mode {
     key: string,
     /// What its chip says, such as lines 3–9 of app.rs.
     label: string,
+    /// The hash of a picture in Mozaic's content store, drawn as a small thumbnail at the start of the chip, which opens it full size when clicked.
+    image: option<string>,
+  }
+
+  /// One row of an input mode's menu: what you pick, what it takes, and what it does.
+  record menu-entry {
+    /// What picking it puts in the field, such as `/pr-tour`.
+    name: string,
+    /// What it takes, greyed after the cursor in the field once it's picked.
+    hint: option<string>,
+    description: string,
+  }
+
+  /// Rows of an input mode's menu under one heading.
+  record menu-group {
+    title: string,
+    /// Where they live, shown beside the title.
+    detail: option<string>,
+    entries: list<menu-entry>,
   }
 
   /// A character that hands what you type at a terminal's prompt to this extension instead of the shell, written `[[input-mode]]` in its `mozaic.toml`. Typed first at an empty prompt in Mozaic, it opens the extension's field; typed in the shell, what follows is sent as `mozaic:pty`'s `input-sent`, and typed after `|`, as in `make | @ why?`, the command runs and its output and what follows go as `output-piped`; `input-wanted` comes as you start typing it.
@@ -1980,6 +2031,10 @@ interface input-mode {
     attach: option<request-name>,
     /// A request taking `key`, sent when you remove an attachment.
     detach: option<request-name>,
+    /// A request taking `path` and `name`, sent when you paste or drop a picture into the field: a file the window wrote or the one you dropped, scaled down to at most 2,576 pixels on its long side.
+    attach-picture: option<request-name>,
+    /// A request taking `text`, what's typed in the field, and `cwd`, answering `list<menu-group>`: a menu over the field while what's typed starts with `/` and has no space yet, narrowed as you type. ⇥ or ↩ on a row puts its name and a space in the field, with its `hint` greyed after the cursor.
+    menu: option<request-name>,
   }
 }
 

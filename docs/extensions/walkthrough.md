@@ -4,7 +4,7 @@ This makes a new extension and grows it through each layer from [the guide](READ
 
 ## 1. Make it
 
-Check Extensions first: if an installed extension already keeps a log of branch switches, customize that one instead (rule one). Nothing does, so:
+Check Extensions first: if an installed extension already keeps a log of branch switches, change that one instead (rule one). Nothing does, so:
 
 1. Open **Extensions** (the puzzle on the rail) and click **New extension** under the list.
 2. Type `branch-log` as its name, keep **Sidebar app** as what it starts from, and click **Create**.
@@ -137,4 +137,4 @@ A `u64` is written as a string in JSON, so it survives JavaScript. Click **Test*
 
 Save. Within a few seconds the Branch log app has a Clear button. Switch a branch, click Clear, and the log empties; restart Mozaic and it stays empty, because the fact is in the log.
 
-Commit in the extension's folder as you go. It's your extension, so it stays in `~/.config/mozaic/extensions/branch-log/`. Had you customized a shipped extension instead, **Offer it back…** on its page in Extensions would turn your commits into a pull request.
+Commit in the extension's folder as you go. It's your extension, so it stays in `~/.config/mozaic/extensions/branch-log/`. Had you changed one of Mozaic's extensions instead, **Offer it back…** on its page in Extensions would turn your commits into a pull request.

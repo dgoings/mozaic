@@ -13,6 +13,8 @@ fresh() {
   done
 }
 
+[ -d "$stock" ] || node node_modules/electron/install.js
+
 if [ -d "$bundle" ] && fresh; then exit 0; fi
 
 if [ -d "$bundle" ]; then rm -r "$bundle"; fi

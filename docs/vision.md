@@ -14,7 +14,7 @@ The problem it solves: with agents, every developer builds their own tools, and 
 
 Tuning your own copy is how changes reach everyone. Personal tuning and upstream contributions aren't two paths; the first is the way to the second.
 
-- **Tune first.** You change your copy of an extension (Customize…), usually with Claude.
+- **Tune first.** You change your copy of an extension (Change it with your agent…), usually with Claude.
 - **Offer once it proves itself.** After you've kept a change a while, Mozaic quietly offers to send it upstream. Nothing interrupts while you're still tinkering.
 - **Preferences become settings.** A change that's only a preference, such as a color, a default, or a layout, goes upstream as a setting with the default unchanged, and your copy shrinks to your setting's value.
 - **The maintainer sorts.** What's a fix, what's a setting, and what's only yours is decided at review.

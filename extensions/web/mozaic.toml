@@ -1,3 +1,6 @@
+icon = "globe"
+color = "cyan"
+
 [[tool]]
 function = "url"
 

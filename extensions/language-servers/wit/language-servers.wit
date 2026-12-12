@@ -1,0 +1,142 @@
+/// Starts a language server for each language and folder you open files in, and shows the problems it finds as marks in the editor, a chip in the file panel's header, and a tool your agent can call.
+package mozaic:language-servers@0.1.0;
+
+interface types {
+  /// How serious a problem is, as the server says; hints are left out.
+  enum severity {
+    error,
+    warning,
+    information,
+  }
+
+  /// One problem a server found in a file.
+  record problem {
+    severity: severity,
+    /// The line, from 1.
+    line: u32,
+    /// The column, from 1, counted as the editor counts, in UTF-16 code units.
+    column: u32,
+    message: string,
+    /// The server's code for it, such as CS8602.
+    code: option<string>,
+  }
+
+  /// A language server: the command that runs it and the folder it works in.
+  record server {
+    /// Names it, from its command line and its folder.
+    key: string,
+    /// What the setting calls its language, such as rust.
+    language: string,
+    command: string,
+    folder: string,
+    /// How many minutes unused it runs before it stops by itself.
+    idle-minutes: u32,
+  }
+
+  /// Why a server stopped: nobody used it for a while, you stopped or restarted it, or it ended by itself.
+  enum stopped-why {
+    idle,
+    you,
+    exited,
+  }
+
+  /// A file a server was told about, and the server working on it.
+  record document {
+    path: string,
+    /// The `key` of its server.
+    server: string,
+  }
+
+  /// A file's problems, as the server last said them.
+  record reported {
+    path: string,
+    problems: list<problem>,
+  }
+}
+
+interface facts {
+  use types.{server, stopped-why, document, reported};
+
+  /// A language server started, or was started again.
+  record server-started {
+    server: server,
+  }
+
+  /// A language server stopped, and the files it worked on lost their problems.
+  record server-stopped {
+    key: string,
+    why: stopped-why,
+  }
+
+  /// A language server's command wasn't found, with the usual line that installs it when Mozaic knows one. It is said once for each command until you try again.
+  record server-missing {
+    server: server,
+    install: option<string>,
+  }
+
+  /// A file panel opened a file a language server handles.
+  record document-opened {
+    document: document,
+  }
+
+  /// No file panel shows a file any more, so its problems are forgotten.
+  record document-closed {
+    path: string,
+  }
+
+  /// A server said what's wrong in a file, replacing what it said before.
+  record problems-published {
+    reported: reported,
+  }
+
+  /// The extension started again, so no server it started before is still running.
+  record servers-lost {
+    reason: string,
+  }
+}
+
+interface folds {
+  use facts.{server-started, server-stopped, server-missing, document-opened, document-closed, problems-published, servers-lost};
+}
+
+interface reacts {
+  use mozaic:file/facts@0.5.0.{file-opened, file-previewed};
+  use mozaic:workspace/facts@0.9.0.{panel-removed};
+}
+
+interface requests {
+  /// Stops the language server `server` names and starts it again, reading its command from the setting afresh, so a command you installed since is found.
+  restart: func(server: string) -> result<_, string>;
+  /// Stops the language server `server` names, and it stays stopped until you start or restart it.
+  stop: func(server: string) -> result<_, string>;
+  /// Starts the language server `server` names, when it was stopped.
+  start: func(server: string) -> result<_, string>;
+}
+
+interface queries {
+  use mozaic:ui/section@0.1.0.{item, mark};
+
+  /// The problems language servers found in the file at `path`, for its editor to mark.
+  marks: func(path: string) -> list<mark>;
+  /// The language server working on the file at `path`, for its panel's header: what it is, whether it runs, and what you can do with it.
+  chip: func(path: string) -> option<item>;
+}
+
+interface settings {
+  /// Language servers: editor help for your files.
+  record settings {
+    /// Whether opening a file starts a language server for it.
+    enabled: bool,
+    /// What runs for each kind of file, one line each: the language's name, `=`, then the command and its arguments, as in `rust = rust-analyzer`. The names typescript, javascript, angular, csharp, and rust know their files; for another kind, write its file endings in place of the name, as in `.py, .pyi = pylsp`. A server speaks over its standard input and output. One that several lines name starts once for each folder.
+    servers: list<string>,
+    /// How many minutes a server may go unused before it stops. It starts again when you use one of its files.
+    idle-minutes: u32,
+  }
+}
+
+world optional {
+  import mozaic:file/facts@0.5.0;
+  import mozaic:file/queries@0.5.0;
+  import mozaic:workspace/facts@0.9.0;
+  import mozaic:workspace/queries@0.9.0;
+}

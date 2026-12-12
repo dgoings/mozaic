@@ -1,3 +1,6 @@
+icon = "list"
+color = "red"
+
 not-tools = ["seen", "known", "needs", "section"]
 
 [[section]]

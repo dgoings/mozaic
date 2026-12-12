@@ -49,10 +49,12 @@ await Promise.all([
     naming: "renderer.js",
     target: "browser",
     format: "esm",
+    splitting: true,
     plugins: [reactCompiler],
     define: { "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV ?? "development") },
   }),
   copyFile(path.join(src, "renderer/index.html"), path.join(next, "index.html")),
+  cp(path.join(app, "third-party"), path.join(next, "third-party"), { recursive: true }),
   writeFile(path.join(next, "styles.css"), stylesheet()),
   cp(path.join(src, "renderer/fonts"), path.join(next, "fonts"), { recursive: true }),
 ])

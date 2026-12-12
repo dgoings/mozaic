@@ -86,6 +86,19 @@ export const shown = (camera: Camera, rect: Rect, viewport: { readonly w: number
   }
 }
 
+export const shownWith = (
+  camera: Camera,
+  rect: Rect,
+  companions: readonly Rect[],
+  viewport: { readonly w: number; readonly h: number },
+): Camera => {
+  const { left, top, right, bottom } = bounds([rect, ...companions])
+  const together = { x: left, y: top, w: right - left, h: bottom - top }
+  const fits =
+    together.w * camera.zoom <= viewport.w - 2 * MARGIN && together.h * camera.zoom <= viewport.h - 2 * MARGIN
+  return shown(camera, fits ? together : rect, viewport)
+}
+
 const FRAME = { side: 14, top: 40, bottom: 14 }
 export const CHIP = { w: 260, h: 40 }
 
@@ -159,6 +172,36 @@ export type PanelSize = { readonly w: number; readonly h: number }
 
 export const besideOf = (near: Rect | undefined, rects: readonly Rect[], size: PanelSize = PANEL_SIZE): Rect =>
   near ? clearSpot(near, size, [], rects) : nextPlace(rects, size)
+
+export const viewCenter = (camera: Camera, viewport: { readonly w: number; readonly h: number }): Point =>
+  toWorld(camera, { x: viewport.w / 2, y: viewport.h / 2 })
+
+const centeredOn = (middle: Point, size: PanelSize): Rect => ({
+  ...size,
+  x: middle.x - size.w / 2,
+  y: middle.y - size.h / 2,
+})
+
+const aroundRect = (near: Rect, size: PanelSize, middle: Point): readonly Rect[] => {
+  const level = middle.y - size.h / 2
+  const across = middle.x - size.w / 2
+  return [
+    { ...size, x: near.x + near.w + GAP, y: level },
+    { ...size, x: near.x - size.w - GAP, y: level },
+    { ...size, x: across, y: near.y + near.h + GAP },
+    { ...size, x: across, y: near.y - size.h - GAP },
+  ]
+}
+
+const apart = (spot: Rect, middle: Point) => Math.hypot(spot.x + spot.w / 2 - middle.x, spot.y + spot.h / 2 - middle.y)
+
+export const nearestFree = (middle: Point, size: PanelSize, rects: readonly Rect[]): Rect => {
+  const wanted = centeredOn(middle, size)
+  if (clear(wanted, rects)) return wanted
+  const candidates = rects.flatMap((rect) => aroundRect(rect, size, middle)).filter((spot) => clear(spot, rects))
+  const [closest] = candidates.sort((a, b) => apart(a, middle) - apart(b, middle))
+  return closest ?? nextPlace(rects, size)
+}
 
 export const nextPlace = (rects: readonly Rect[], size: PanelSize = PANEL_SIZE): Rect => {
   if (rects.length === 0) return { x: 0, y: 0, ...size }
@@ -267,7 +310,7 @@ const startOf = (rect: Rect, axis: Guide["axis"]) => (axis === "x" ? rect.x : re
 
 const sizeOf = (rect: Rect, axis: Guide["axis"]) => (axis === "x" ? rect.w : rect.h)
 
-const pulled = (
+const nearest = (
   rect: Rect,
   axis: Guide["axis"],
   both: boolean,
@@ -309,11 +352,17 @@ const guideFor = (rect: Rect, axis: Guide["axis"], pull: Pull): Guide => {
   return { axis, at: pull.at, from, to }
 }
 
-export const snapped = (rect: Rect, change: Change, others: readonly Rect[], gap: number, zoom: number): Snapped => {
+export const edgeSnapped = (
+  rect: Rect,
+  change: Change,
+  others: readonly Rect[],
+  gap: number,
+  zoom: number,
+): Snapped => {
   const reach = SNAP_PX / zoom
   const both = change === "move"
-  const across = pulled(rect, "x", both, others, gap, reach)
-  const down = pulled(rect, "y", both, others, gap, reach)
+  const across = nearest(rect, "x", both, others, gap, reach)
+  const down = nearest(rect, "y", both, others, gap, reach)
   if (across === undefined && down === undefined) return { rect, guides: [] }
   const dx = across?.delta ?? 0
   const dy = down?.delta ?? 0
@@ -359,8 +408,33 @@ export const reshaped = (
   const free = change === "move" ? moved(rect, by, zoom) : resized(rect, by, zoom)
   return snapping === undefined
     ? { rect: free, guides: [] }
-    : snapped(free, change, snapping.others, snapping.gap, zoom)
+    : edgeSnapped(free, change, snapping.others, snapping.gap, zoom)
 }
+
+const EDGES = ["top", "right", "bottom", "left", "top-left", "top-right", "bottom-left", "bottom-right"] as const
+
+export type Edge = (typeof EDGES)[number]
+
+export const OTHER_EDGES = EDGES.filter((edge) => edge !== "bottom-right")
+
+const outward = (edge: Edge, towards: string, back: string, by: number) =>
+  edge.includes(towards) ? by : edge.includes(back) ? -by : 0
+
+export const pulled =
+  (edge: Edge) =>
+  (rect: Rect, by: Point, zoom: number): Rect => {
+    const { w, h } = resized(
+      rect,
+      { x: outward(edge, "right", "left", by.x), y: outward(edge, "bottom", "top", by.y) },
+      zoom,
+    )
+    return {
+      x: edge.includes("left") ? rect.x + rect.w - w : rect.x,
+      y: edge.includes("top") ? rect.y + rect.h - h : rect.y,
+      w,
+      h,
+    }
+  }
 
 export const grabbed = (target: EventTarget, handle: Element) => {
   const control = target instanceof Element ? target.closest("button, input") : null
@@ -387,6 +461,23 @@ const TOWARDS: Readonly<Record<Direction, Point>> = {
 export const nudged = (rect: Rect, direction: Direction): Rect => moved(rect, TOWARDS[direction], 1)
 
 export const stretched = (rect: Rect, direction: Direction): Rect => resized(rect, TOWARDS[direction], 1)
+
+const SNAP_GAP = 8
+
+export const snapped = (camera: Camera, viewport: PanelSize, direction: Direction, clearance: number): Rect => {
+  const sideways = direction === "left" || direction === "right"
+  const below = viewport.h - clearance
+  const room = { w: sideways ? viewport.w / 2 : viewport.w, h: sideways ? below : below / 2 }
+  const corner = toWorld(camera, {
+    x: (direction === "right" ? room.w : 0) + SNAP_GAP,
+    y: clearance + (direction === "down" ? room.h : 0) + SNAP_GAP,
+  })
+  return {
+    ...corner,
+    w: Math.max(SMALLEST.w, (room.w - 2 * SNAP_GAP) / camera.zoom),
+    h: Math.max(SMALLEST.h, (room.h - 2 * SNAP_GAP) / camera.zoom),
+  }
+}
 
 export const readingOrder = (rects: ReadonlyMap<string, Rect>): readonly string[] =>
   [...rects].sort(([, a], [, b]) => (Math.abs(a.y - b.y) < ROW_SLACK ? a.x - b.x : a.y - b.y)).map(([panel]) => panel)

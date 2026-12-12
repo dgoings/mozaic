@@ -7,7 +7,7 @@ import type { Diff } from "../generated/mozaic_ui.ts"
 import { lookAtom, textAtom } from "./atoms.ts"
 import { type DiffLine, hunks, type Pair, pairs, shownPath, unchangedBefore } from "./diff.ts"
 import { highlightedHunk } from "./highlighting.ts"
-import { describePath, parserFor, preload } from "./languages.ts"
+import { canColor, describePath, preload } from "./languages.ts"
 import { sanitized } from "./markdown.ts"
 
 type Colored = ReadonlyMap<DiffLine, string> | null
@@ -24,7 +24,7 @@ export function Counts({ added, removed }: { added: number; removed: number }) {
 
 export function DiffView({ diff }: { diff: Diff }) {
   const text = useAtomValue(textAtom(diff.patch))
-  const view = useAtomValue(lookAtom).diffView
+  const { diffView: view, bracketsByDepth } = useAtomValue(lookAtom)
   return (
     <div className="tool-section diff">
       <div className="diff-file">
@@ -38,7 +38,13 @@ export function DiffView({ diff }: { diff: Diff }) {
           value === null ? (
             <p className="tool-label">This was cleared from storage.</p>
           ) : (
-            <Hunks patch={value} exact={diff.exact} view={view} language={describePath(diff.path)?.name ?? null} />
+            <Hunks
+              patch={value}
+              exact={diff.exact}
+              view={view}
+              language={describePath(diff.path)?.name ?? null}
+              brackets={bracketsByDepth}
+            />
           ),
       })}
     </div>
@@ -50,26 +56,28 @@ function Hunks({
   exact,
   view,
   language,
+  brackets,
 }: {
   patch: string
   exact: boolean
   view: Shown
   language: string | null
+  brackets: boolean
 }) {
   const parsed = hunks(patch)
   const [, loaded] = useState(0)
-  const parser = language ? parserFor(language) : null
+  const ready = language ? canColor(language) : false
   useEffect(() => {
-    if (language && !parser)
+    if (language && !ready)
       void preload([language]).then(
         () => loaded((count) => count + 1),
         () => undefined,
       )
-  }, [language, parser])
+  }, [language, ready])
   return (
     <div className={`diff-body ${view}`}>
       {parsed.map((hunk, index) => {
-        const colored = parser ? highlightedHunk(hunk.lines, parser) : null
+        const colored = language ? highlightedHunk(hunk.lines, language, brackets) : null
         const unchanged = exact ? unchangedBefore(parsed, index) : 0
         return (
           <Fragment key={`${hunk.oldStart}:${hunk.newStart}`}>

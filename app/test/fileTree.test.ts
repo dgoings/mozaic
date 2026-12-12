@@ -6,6 +6,7 @@ import {
   closedGone,
   collapsed,
   everyFolderAgain,
+  folderToAdd,
   foldingFor,
   goneFrom,
   inside,
@@ -159,5 +160,24 @@ describe("revealing a file", () => {
     expect(within(roots, "/elsewhere/a.rs")).toBe(false)
     expect(within(roots, "/notes/today.md")).toBe(true)
     expect(within(roots, "/repository/a.rs")).toBe(false)
+  })
+})
+
+describe("the folder Files offers for a file it doesn't show", () => {
+  it("is the repository the file is in", () => {
+    expect(folderToAdd("/Users/me/other/src/lib.rs", "/Users/me/other")).toBe("/Users/me/other")
+  })
+
+  it("is the file's own folder when it is in no repository", () => {
+    expect(folderToAdd("/Users/me/Notes/today.md", null)).toBe("/Users/me/Notes")
+    expect(folderToAdd("/todo.md", null)).toBe("/")
+  })
+
+  it("ignores a repository that doesn't hold the file", () => {
+    expect(folderToAdd("/Users/me/Notes/today.md", "/Users/me/web")).toBe("/Users/me/Notes")
+  })
+
+  it("is the folder itself when a folder is revealed", () => {
+    expect(folderToAdd("/Users/me/other", "/Users/me/other")).toBe("/Users/me/other")
   })
 })

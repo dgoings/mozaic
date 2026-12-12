@@ -3,27 +3,32 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::mozaic_agent::{
-    Adapter, Answer, AnswerChanged, Ask, AskOption, AskedQuestionReply, AttachedExcerpt,
-    AttachedExcerptsReply, AttachedReply, Attachment, AttachmentsSent, AutomaticPicked,
+    Adapter, Answer, AnswerChanged, AnswerDueReply, AnswerHeard, AnswerMoved, Ask, AskOption,
+    AskedQuestionReply, AttachedExcerpt, AttachedExcerptsReply, AttachedPicture,
+    AttachedPicturesReply, AttachedReply, Attachment, AttachmentsSent, AutomaticPicked,
     AutomaticProviderReply, BusyReply, CarryOnCancelled, CarryOnDismissed, CarryOnPlanned,
     CarryOnSent, CarryingOnReply, ChosenProviderReply, ClaudeStateReply, ClaudeUsageReply,
-    CommandFinished, CommandStarted, CommandsRunningReply, ConfigChoice, ConfigOption,
-    ConfigSelect, ConfigValue, ContentRef, Cost, CurrentProviderReply, CurrentSessionReply,
-    DefaultProvider, Excerpt, ExcerptAttached, ExcerptDetached, FieldAttachment, Fold, ItemsReply,
-    LastTurnsReply, LatestSaidReply, LimitRead, LimitReset, ModeChanged, OpenedSeen,
-    OptionsChanged, PanelOpened, Part, PermissionAnswered, PermissionAsked, PlanReply, PlanUpdated,
+    CommandFinished, CommandStarted, CommandsOffered, CommandsRunningReply, ConfigChoice,
+    ConfigOption, ConfigSelect, ConfigValue, ContentRef, Cost, CurrentProviderReply,
+    CurrentSessionReply, DefaultProvider, Excerpt, ExcerptAttached, ExcerptDetached,
+    FieldAttachment, Fold, ItemsReply, LastTurnsReply, LatestSaidReply, LimitRead, LimitReset,
+    MessageAnswered, MessageReceived, MessageSent, ModeChanged, OfferedCommand,
+    OfferedCommandsReply, OpenedSeen, OptionsChanged, OwedAnswer, PanelOpened, Part,
+    PermissionAnswered, PermissionAsked, PictureAttached, PicturesSent, PlanReply, PlanUpdated,
     Prompt, PromptQueued, PromptsReply, Provider, ProviderChanged, ProviderChosen, ProviderPick,
     ProviderReady, ProviderState, ProviderStatus, ProviderStatusesReply, ProviderWanted,
     ProvidersListed, ProvidersReply, QuestionAnswer, QuestionAnswered, QuestionAsked,
-    QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, Session, SessionBarReply,
-    SessionDown, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
-    SessionRestarted, SessionRow, SessionStarted, SessionState, SessionStopped, SessionsReply,
-    Steered, StoppedSessionReply, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged,
+    QueuedPromptsReply, RunStepsReply, RunningReply, Said, SaidAtReply, SendCardKeyReply,
+    SendCardReply, SendDone, SendOpened, SendPicked, Session, SessionBarReply, SessionDown,
+    SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta, SessionRestarted,
+    SessionRow, SessionStarted, SessionState, SessionStopped, SessionsReply, Steered,
+    StoppedSessionReply, StreamProviderReply, Subagent, SubagentBegan, SubagentChanged,
     SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, SubagentsReply, TextAdded,
-    ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Turn, TurnFinished,
-    TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted, TurnStatus, Upcasters, Usage,
-    UsageChanged, UsageLimitsReply, UsageStatusReply, Variable, WouldCutOffReply, v0_1_0, v0_2_0,
-    v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0, v0_11_0, v0_13_0,
+    ThoughtHeard, Tool, ToolCall, ToolCalled, ToolLinesReply, ToolUpdated, Touched, Turn,
+    TurnFilesReply, TurnFinished, TurnInterrupted, TurnOpened, TurnQuestion, TurnStarted,
+    TurnStatus, Upcasters, Usage, UsageChanged, UsageLimitsReply, UsageStatusReply, Variable,
+    WouldCutOffReply, v0_1_0, v0_2_0, v0_3_0, v0_4_0, v0_5_0, v0_7_0, v0_8_0, v0_9_0, v0_10_0,
+    v0_11_0, v0_13_0,
 };
 use mozaic_ui::Progress;
 use mozaic_wit_json::{Event, U64};
@@ -32,14 +37,18 @@ use serde::{Deserialize, Serialize};
 use crate::cost::Costs;
 use crate::marks::{Mark, Restarts, Told};
 use crate::opened::{self, Opened};
+use crate::paths::without_line;
 use crate::progress::{Pulse, Standing};
 use crate::roster::Roster;
 use crate::running::{Ran, Shown};
 use crate::runs::{Counted, Kept};
+use crate::send::{Earlier, Sending};
 use crate::stream::StartFailure;
-use crate::{bar, excerpt, questions, rail, stream};
+use crate::{bar, excerpt, lines, names, pictures, questions, rail, send, stream};
 
 const REMEMBERED: usize = 50;
+const TOUCHED: usize = 200;
+const UNTOUCHING: [&str; 3] = ["execute", "fetch", "think"];
 const RESTARTED: &str = "its agent session started again before it finished";
 
 #[derive(Default, Serialize, Deserialize)]
@@ -53,6 +62,8 @@ pub struct Agent {
     turns: Vec<Turn>,
     #[serde(default)]
     attached: Vec<AttachedExcerpt>,
+    #[serde(default)]
+    pictures: Vec<AttachedPicture>,
     #[serde(default)]
     queued: Vec<String>,
     #[serde(default)]
@@ -97,7 +108,17 @@ pub struct Agent {
     listed_automatic: Option<String>,
     #[serde(default)]
     stopped: Option<String>,
+    #[serde(default)]
+    commands: Vec<OfferedCommand>,
+    #[serde(default)]
+    moved: Option<u32>,
     changed: stream::Changed,
+    #[serde(default)]
+    sending: Option<Sending>,
+    #[serde(default)]
+    due: HashMap<u32, OwedAnswer>,
+    #[serde(default)]
+    sent: Vec<Earlier>,
 }
 
 const UNSEEN_TOOL: &str = "Tool";
@@ -127,6 +148,8 @@ fn begun(turn: u32, event: &Event<impl Sized>, cwd: String) -> Turn {
         context_note: None,
         attachment: None,
         excerpts: Vec::new(),
+        pictures: Vec::new(),
+        sent_by: None,
         parts: Vec::new(),
         tools: Vec::new(),
         asking: Vec::new(),
@@ -548,6 +571,11 @@ impl Fold for Agent {
         Ok(())
     }
 
+    fn commands_offered(&mut self, event: Event<CommandsOffered>) -> Result<(), String> {
+        self.commands = event.payload.commands;
+        Ok(())
+    }
+
     fn usage_changed(&mut self, event: Event<UsageChanged>) -> Result<(), String> {
         let changed = event.payload.usage;
         if let Some(cost) = &changed.cost {
@@ -599,6 +627,127 @@ impl Fold for Agent {
             ..turn
         });
         Ok(())
+    }
+
+    fn message_received(&mut self, event: Event<MessageReceived>) -> Result<(), String> {
+        let MessageReceived {
+            turn,
+            request,
+            terminal,
+            name,
+            reply,
+        } = event.payload;
+        let Some(started) = self.turn(turn) else {
+            return Ok(());
+        };
+        started.sent_by = Some(names::sender_signed(&terminal, &name));
+        let (seq, started_at) = (started.seq, started.started_at);
+        if reply {
+            self.due.insert(
+                turn,
+                OwedAnswer {
+                    terminal,
+                    name,
+                    seq,
+                    request,
+                    started_at,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn message_sent(&mut self, event: Event<MessageSent>) -> Result<(), String> {
+        let MessageSent {
+            turn,
+            request,
+            asked,
+            ..
+        } = event.payload;
+        self.sent.push(Earlier {
+            turn,
+            request,
+            asked,
+        });
+        if self.sent.len() > REMEMBERED {
+            self.sent.remove(0);
+        }
+        Ok(())
+    }
+
+    fn answer_heard(&mut self, event: Event<AnswerHeard>) -> Result<(), String> {
+        let AnswerHeard {
+            request,
+            name,
+            took_ms,
+        } = event.payload;
+        let Some(at) = self.sent.iter().position(|sent| sent.request == request) else {
+            return Ok(());
+        };
+        let sent = self.sent.remove(at);
+        let titles = [
+            names::sent_to_title(&sent.asked, true),
+            names::sent_to_title(&sent.asked, false),
+        ];
+        let sending = self.turn(sent.turn).and_then(|turn| {
+            turn.tools.iter_mut().rev().find(|tool| {
+                tool.explanation
+                    .as_ref()
+                    .is_some_and(|said| titles.contains(said))
+            })
+        });
+        if let Some(tool) = sending {
+            tool.explanation = Some(send::answered_title(&sent.asked, &name, took_ms.0));
+        }
+        Ok(())
+    }
+
+    fn message_answered(&mut self, event: Event<MessageAnswered>) -> Result<(), String> {
+        self.due.remove(&event.payload.turn);
+        Ok(())
+    }
+
+    fn send_opened(&mut self, event: Event<SendOpened>) -> Result<(), String> {
+        let SendOpened {
+            excerpt,
+            origin,
+            agents,
+            picked,
+        } = event.payload;
+        self.sending = Some(Sending {
+            excerpt,
+            from: origin,
+            agents,
+            picked,
+            done: None,
+        });
+        Ok(())
+    }
+
+    fn send_done(&mut self, event: Event<SendDone>) -> Result<(), String> {
+        if let Some(sending) = &mut self.sending {
+            sending.done = Some(event.payload.text);
+        }
+        Ok(())
+    }
+
+    fn send_picked(&mut self, event: Event<SendPicked>) -> Result<(), String> {
+        if let Some(sending) = &mut self.sending {
+            sending.pick(&event.payload.terminal);
+        }
+        Ok(())
+    }
+
+    fn send_card(&self) -> SendCardReply {
+        send::card(self.sending.as_ref())
+    }
+
+    fn send_card_key(&self) -> SendCardKeyReply {
+        self.sending.as_ref().map(|_| names::CARD_KEY.to_owned())
+    }
+
+    fn answer_due(&self, turn: u32) -> AnswerDueReply {
+        self.due.get(&turn).cloned()
     }
 
     fn turn_opened(&mut self, event: Event<TurnOpened>) -> Result<(), String> {
@@ -906,8 +1055,24 @@ impl Fold for Agent {
         let Some(turn) = self.turns.last() else {
             return Ok(());
         };
-        let tool = turn.tools.last().map(|tool| tool.id.clone());
+        let moved = self.moved.take_if(|moved| *moved == turn.turn);
+        let tool = turn
+            .tools
+            .last()
+            .filter(|_| moved.is_none())
+            .map(|tool| tool.id.clone());
         self.opened.land(event.payload.panel, turn.turn, tool);
+        Ok(())
+    }
+
+    fn answer_moved(&mut self, event: Event<AnswerMoved>) -> Result<(), String> {
+        let moved = event.payload;
+        if let Some(Part::Text { value }) =
+            self.turn(moved.turn).and_then(|turn| turn.parts.last_mut())
+        {
+            *value = lines::first_line(value).to_owned();
+        }
+        self.moved = Some(moved.turn);
         Ok(())
     }
 
@@ -952,14 +1117,32 @@ impl Fold for Agent {
         Ok(())
     }
 
+    fn picture_attached(&mut self, event: Event<PictureAttached>) -> Result<(), String> {
+        let attached = event.payload.attached;
+        if self.pictures.iter().all(|each| each.key != attached.key) {
+            self.pictures.push(attached);
+        }
+        Ok(())
+    }
+
+    fn pictures_sent(&mut self, event: Event<PicturesSent>) -> Result<(), String> {
+        let PicturesSent { turn, pictures } = event.payload;
+        if let Some(found) = self.turns.iter_mut().rev().find(|found| found.turn == turn) {
+            found.pictures.extend(pictures);
+        }
+        Ok(())
+    }
+
     fn excerpt_detached(&mut self, event: Event<ExcerptDetached>) -> Result<(), String> {
         self.attached.retain(|each| each.key != event.payload.key);
+        self.pictures.retain(|each| each.key != event.payload.key);
         Ok(())
     }
 
     fn attachments_sent(&mut self, event: Event<AttachmentsSent>) -> Result<(), String> {
         let sent = event.payload.keys;
         self.attached.retain(|each| !sent.contains(&each.key));
+        self.pictures.retain(|each| !sent.contains(&each.key));
         Ok(())
     }
 
@@ -995,6 +1178,10 @@ impl Fold for Agent {
 
     fn current_session(&self) -> CurrentSessionReply {
         self.session.clone()
+    }
+
+    fn offered_commands(&self) -> OfferedCommandsReply {
+        self.commands.clone()
     }
 
     fn last_turns(&self, count: u32) -> LastTurnsReply {
@@ -1102,21 +1289,43 @@ impl Fold for Agent {
     }
 
     fn attached(&self) -> AttachedReply {
-        self.attached
-            .iter()
-            .map(|each| FieldAttachment {
-                key: each.key.clone(),
-                label: excerpt::excerpt_label(&each.excerpt),
-            })
-            .collect()
+        let excerpts = self.attached.iter().map(|each| FieldAttachment {
+            key: each.key.clone(),
+            label: excerpt::excerpt_label(&each.excerpt),
+            image: None,
+        });
+        let pictures = self.pictures.iter().map(|each| FieldAttachment {
+            key: each.key.clone(),
+            label: pictures::chip_label(each),
+            image: Some(each.picture.image.hash.clone()),
+        });
+        excerpts.chain(pictures).collect()
     }
 
     fn attached_excerpts(&self) -> AttachedExcerptsReply {
         self.attached.clone()
     }
 
+    fn attached_pictures(&self) -> AttachedPicturesReply {
+        self.pictures.clone()
+    }
+
     fn latest_said(&self) -> LatestSaidReply {
         self.turns.last().map(said)
+    }
+
+    fn turn_files(&self, turn: u32) -> TurnFilesReply {
+        self.turns
+            .iter()
+            .rev()
+            .find(|found| found.turn == turn)
+            .map_or_else(
+                || Touched {
+                    paths: Vec::new(),
+                    inputs: Vec::new(),
+                },
+                touched,
+            )
     }
 
     fn said_at(&self, seq: U64) -> SaidAtReply {
@@ -1189,6 +1398,33 @@ impl Fold for Agent {
         }
         asked
     }
+}
+
+fn touched(turn: &Turn) -> Touched {
+    let mut touched = Touched {
+        paths: Vec::new(),
+        inputs: Vec::new(),
+    };
+    for tool in &turn.tools {
+        let named: Vec<&String> = tool
+            .locations
+            .iter()
+            .chain(tool.changes.iter().map(|change| &change.path))
+            .collect();
+        if named.is_empty() && !UNTOUCHING.contains(&tool.kind.as_str()) {
+            touched.inputs.extend(tool.input.clone());
+        }
+        for path in named {
+            let path = without_line(path);
+            if path.starts_with('/') && !touched.paths.iter().any(|seen| seen == path) {
+                touched.paths.push(path.to_owned());
+            }
+        }
+        if touched.paths.len() + touched.inputs.len() >= TOUCHED {
+            break;
+        }
+    }
+    touched
 }
 
 fn said(turn: &Turn) -> Said {
@@ -2430,8 +2666,8 @@ mod tests {
         assert_eq!(
             folded.ask("attached", json!({})),
             json!([
-                {"key": "a", "label": "lines 3–9 of app.rs"},
-                {"key": "b", "label": "selected text"},
+                {"key": "a", "label": "lines 3–9 of app.rs", "image": null},
+                {"key": "b", "label": "selected text", "image": null},
             ])
         );
         folded.fold("excerpt-detached", json!({"key": "b"}));
@@ -2440,6 +2676,110 @@ mod tests {
         let left = folded.ask("attached-excerpts", json!({}));
         assert_eq!(left.as_array().map(Vec::len), Some(1));
         assert_eq!(left[0]["key"], "c");
+    }
+
+    fn picture_json(name: &str, hash: &str) -> Value {
+        json!({"name": name, "mime": "image/png", "image": {"hash": hash, "bytes": "9"}})
+    }
+
+    fn attach_picture(folded: &mut Folded<Agent>, name: &str, hash: &str) {
+        folded.fold(
+            "picture-attached",
+            json!({"attached": {"key": format!("picture:{hash}"), "picture": picture_json(name, hash)}}),
+        );
+    }
+
+    #[test]
+    fn a_picture_sits_in_the_field_as_a_chip_with_its_thumbnail_after_the_excerpts() {
+        let mut folded = folded();
+        attach_picture(&mut folded, "Screenshot of Extensions", "h1");
+        folded.fold(
+            "excerpt-attached",
+            json!({"attached": {"key": "a", "excerpt": {"path": "/repo/src/app.rs", "firstLine": 3, "lastLine": 9, "text": null}}}),
+        );
+        assert_eq!(
+            folded.ask("attached", json!({})),
+            json!([
+                {"key": "a", "label": "lines 3–9 of app.rs", "image": null},
+                {"key": "picture:h1", "label": "Screenshot of Extensions", "image": "h1"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_picture_attached_twice_is_one_chip() {
+        let mut folded = folded();
+        attach_picture(&mut folded, "Pasted picture", "h1");
+        attach_picture(&mut folded, "Pasted picture", "h1");
+        attach_picture(&mut folded, "bug.png", "h2");
+        let held = folded.ask("attached-pictures", json!({}));
+        assert_eq!(held.as_array().map(Vec::len), Some(2));
+        assert_eq!(held[1]["picture"]["name"], "bug.png");
+    }
+
+    #[test]
+    fn removing_a_picture_takes_it_out_of_the_field() {
+        let mut folded = folded();
+        attach_picture(&mut folded, "Pasted picture", "h1");
+        attach_picture(&mut folded, "bug.png", "h2");
+        folded.fold("excerpt-detached", json!({"key": "picture:h1"}));
+        let held = folded.ask("attached-pictures", json!({}));
+        assert_eq!(held.as_array().map(Vec::len), Some(1));
+        assert_eq!(held[0]["key"], "picture:h2");
+    }
+
+    #[test]
+    fn pictures_go_with_the_prompt_once() {
+        let mut folded = folded();
+        attach_picture(&mut folded, "Pasted picture", "h1");
+        attach_picture(&mut folded, "bug.png", "h2");
+        folded.fold("attachments-sent", json!({"keys": ["picture:h1"]}));
+        let held = folded.ask("attached-pictures", json!({}));
+        assert_eq!(held.as_array().map(Vec::len), Some(1));
+        assert_eq!(held[0]["key"], "picture:h2");
+    }
+
+    #[test]
+    fn a_turn_keeps_the_pictures_it_was_shown_and_draws_them_before_the_answer() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        folded.fold(
+            "pictures-sent",
+            json!({"turn": 1, "pictures": [picture_json("Screenshot of Extensions", "h1")]}),
+        );
+        folded.fold("text-added", json!({"turn": 1, "text": "The test failed."}));
+        let turns = folded.ask("last-turns", json!({"count": 1}));
+        assert_eq!(turns[0]["pictures"][0]["name"], "Screenshot of Extensions");
+        let entry = &folded.ask("items", json!({"count": 1}))[0];
+        assert_eq!(
+            entry["about"],
+            json!(["showed the agent: a screenshot of Extensions"])
+        );
+        assert_eq!(entry["body"][0]["_tag"], "image");
+        assert_eq!(entry["body"][0]["content"], "h1");
+        assert_eq!(entry["body"][0]["format"], "png");
+        assert_eq!(entry["body"][0]["width"], 220);
+        assert_eq!(entry["body"][1]["_tag"], "prose");
+    }
+
+    #[test]
+    fn excerpts_and_pictures_are_named_together_under_a_turn() {
+        let mut folded = folded();
+        folded.fold(
+            "turn-started",
+            json!({"turn": 1, "prompt": "why?", "cwd": "/repo", "contextNote": null,
+                   "attachment": null,
+                   "excerpts": [{"path": "/repo/src/app.rs", "firstLine": 3, "lastLine": 9, "text": null, "source": null}]}),
+        );
+        folded.fold(
+            "pictures-sent",
+            json!({"turn": 1, "pictures": [picture_json("Pasted picture", "h1"), picture_json("bug.png", "h2")]}),
+        );
+        let entry = &folded.ask("items", json!({"count": 1}))[0];
+        assert_eq!(
+            entry["about"],
+            json!(["showed the agent: lines 3–9 of app.rs, a pasted picture, bug.png"])
+        );
     }
 
     #[test]
@@ -2903,6 +3243,52 @@ mod tests {
     }
 
     #[test]
+    fn the_commands_claude_last_offered_are_kept_as_listed() {
+        let mut folded = folded();
+        assert_eq!(folded.ask("offered-commands", json!({})), json!([]));
+        folded.fold(
+            "commands-offered",
+            json!({"commands": [
+                {"name": "compact", "description": "Free up context", "hint": null},
+                {"name": "pr-tour", "description": "Explain a pull request", "hint": "[PR]"},
+            ]}),
+        );
+        folded.fold(
+            "commands-offered",
+            json!({"commands": [{"name": "init", "description": "Write a CLAUDE.md", "hint": null}]}),
+        );
+        assert_eq!(
+            folded.ask("offered-commands", json!({})),
+            json!([{"name": "init", "description": "Write a CLAUDE.md", "hint": null}])
+        );
+    }
+
+    #[test]
+    fn a_moved_answer_leaves_its_first_line_and_a_notice_after_it() {
+        let mut folded = folded();
+        session_started(&mut folded);
+        folded.start_turn(1);
+        folded.call_tool(1, "read");
+        folded.fold(
+            "text-added",
+            json!({"turn": 1, "text": "Seven changes this week.\n- one\n- two"}),
+        );
+        folded.fold(
+            "answer-moved",
+            json!({"turn": 1, "lines": 46, "path": "/cache/release-notes.md"}),
+        );
+        open_panel(&mut folded, "panel:notes");
+        let turn = folded.last_turn();
+        assert_eq!(
+            turn["parts"].as_array().and_then(|parts| parts.last()),
+            Some(&json!({"_tag": "text", "value": "Seven changes this week."}))
+        );
+        let body = folded.ask("items", json!({"count": 1}))[0]["body"].clone();
+        assert_eq!(body[0]["items"][0]["opened"], json!(null));
+        assert_eq!(notices(&folded).len(), 1);
+    }
+
+    #[test]
     fn a_turn_knows_where_it_started_in_the_log() {
         let mut folded = folded();
         folded.fold("mode-changed", json!({"mode": "auto"}));
@@ -3156,6 +3542,52 @@ mod tests {
             json!({"text": "why?", "cwd": "/repo", "attachment": null, "excerpts": [excerpt]}),
         );
         assert_eq!(prompt["excerpts"], json!([sourced]));
+    }
+
+    #[test]
+    fn a_turns_files_are_the_full_paths_its_tool_calls_touched_once_each() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        folded.start_turn(2);
+        for (turn, id, location) in [
+            (1, "a", "/tmp/mozaic-wt-x/src/a.rs:12"),
+            (1, "b", "/tmp/mozaic-wt-x/src/a.rs"),
+            (1, "c", "src/relative.rs"),
+            (2, "d", "/repo/other.rs"),
+        ] {
+            folded.fold(
+                "tool-called",
+                json!({"turn": turn, "tool": {
+                    "id": id, "title": "Edit", "kind": "edit", "status": "pending",
+                    "locations": [location], "input": null, "explanation": null,
+                    "changes": [],
+                }}),
+            );
+        }
+        let files = |turn: u32| folded.ask("turn-files", json!({"turn": turn}))["paths"].clone();
+        assert_eq!(files(1), json!(["/tmp/mozaic-wt-x/src/a.rs"]));
+        assert_eq!(files(2), json!(["/repo/other.rs"]));
+        assert_eq!(files(9), json!([]));
+    }
+
+    #[test]
+    fn a_call_that_names_no_path_offers_its_input_unless_it_ran_a_command() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        let input = json!({"hash": "h", "bytes": "4"});
+        for (id, kind) in [("a", "read"), ("b", "execute")] {
+            folded.fold(
+                "tool-called",
+                json!({"turn": 1, "tool": {
+                    "id": id, "title": "T", "kind": kind, "status": "pending",
+                    "locations": [], "input": input, "explanation": null,
+                    "changes": [],
+                }}),
+            );
+        }
+        let touched = folded.ask("turn-files", json!({"turn": 1}));
+        assert_eq!(touched["inputs"], json!([input]));
+        assert_eq!(touched["paths"], json!([]));
     }
 
     #[test]
@@ -4509,5 +4941,177 @@ mod tests {
         assert_eq!(rows.len(), crate::roster::KEPT);
         assert!(rows.iter().any(|row| row["strm"] == "terminal:live"));
         assert!(rows.iter().all(|row| row["strm"] != "terminal:0"));
+    }
+
+    fn agent_listed(terminal: &str, name: &str, here: bool, state: &str) -> Value {
+        json!({"terminal": terminal, "name": name, "folder": format!("/work/{name}"),
+               "workspace": if here { "w:m" } else { "w:jis" },
+               "workspaceName": if here { "Mozaic" } else { "JIS" },
+               "here": here, "state": state})
+    }
+
+    fn send_opened(folded: &mut Folded<Agent>) {
+        folded.fold(
+            "send-opened",
+            json!({"excerpt": {"path": "", "firstLine": null, "lastLine": null, "text": null,
+                               "source": "Claude's answer in mozaic"},
+                   "origin": "t:mozaic",
+                   "agents": [agent_listed("t:mozaic", "mozaic", true, "Idle"),
+                              agent_listed("t:explorer", "explorer", true, "Working"),
+                              agent_listed("t:finance", "finance-ui", false, "Idle")],
+                   "picked": "t:explorer"}),
+        );
+    }
+
+    #[test]
+    fn a_send_card_is_empty_until_it_opens_then_lists_agents_and_keeps_the_pick() {
+        let mut folded = folded();
+        assert_eq!(folded.ask("send-card-key", json!({})), Value::Null);
+        assert_eq!(folded.ask("send-card", json!({}))[0]["value"], "Opening…");
+        send_opened(&mut folded);
+        assert_eq!(folded.ask("send-card-key", json!({})), json!("send-to"));
+        let blocks = folded.ask("send-card", json!({}));
+        let here: Vec<&Value> = blocks[1]["picks"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        assert_eq!(here.len(), 1);
+        assert_eq!(here[0]["value"], "t:explorer");
+        assert_eq!(blocks[1]["chosen"], json!(["t:explorer"]));
+        folded.fold("send-picked", json!({"terminal": "t:finance"}));
+        let blocks = folded.ask("send-card", json!({}));
+        assert_eq!(blocks[1]["chosen"], json!([]));
+        assert_eq!(blocks[3]["chosen"], json!(["t:finance"]));
+        let form = blocks.as_array().unwrap().last().unwrap();
+        assert_eq!(form["fields"][0]["input"]["_tag"], "removable");
+        assert_eq!(form["fields"][0]["value"], "Claude's answer in mozaic");
+        assert_eq!(form["buttons"][0]["label"], "Send to finance-ui");
+        folded.fold("send-picked", json!({"terminal": "t:mozaic"}));
+        assert_eq!(
+            folded.ask("send-card", json!({}))[3]["chosen"],
+            json!(["t:finance"])
+        );
+    }
+
+    #[test]
+    fn a_turn_another_claude_started_is_signed_with_its_name_and_owes_an_answer_only_when_asked() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        folded.fold(
+            "message-received",
+            json!({"turn": 1, "request": "r1", "terminal": "t:mozaic", "name": "mozaic",
+                   "reply": true}),
+        );
+        assert_eq!(folded.last_turn()["sentBy"], "Claude in mozaic");
+        let items = stream_items(&folded);
+        assert_eq!(items[0]["sign"], "mozaic");
+        assert_eq!(items[0]["title"], "fix it");
+        assert_eq!(items[0]["about"][0], "from Claude in mozaic");
+        assert_eq!(items[0]["menu"], json!([]));
+        let owed = folded.ask("answer-due", json!({"turn": 1}));
+        assert_eq!(owed["terminal"], "t:mozaic");
+        assert_eq!(owed["request"], "r1");
+        folded.fold("message-answered", json!({"turn": 1}));
+        assert_eq!(folded.ask("answer-due", json!({"turn": 1})), Value::Null);
+        folded.start_turn(2);
+        folded.fold(
+            "message-received",
+            json!({"turn": 2, "request": "r2", "terminal": "t:mozaic", "name": "mozaic",
+                   "reply": false}),
+        );
+        assert_eq!(folded.ask("answer-due", json!({"turn": 2})), Value::Null);
+        assert_eq!(stream_items(&folded)[1]["sign"], "mozaic");
+    }
+
+    #[test]
+    fn a_turn_a_thread_started_is_signed_with_who_said_it_and_owes_its_answer_to_the_thread() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        folded.fold(
+            "message-received",
+            json!({"turn": 1, "request": "thread1", "terminal": "thread:mozaic:file|/a.rs",
+                   "name": "Autumn", "reply": true}),
+        );
+        assert_eq!(folded.last_turn()["sentBy"], "Autumn");
+        assert_eq!(stream_items(&folded)[0]["sign"], "Autumn");
+        let owed = folded.ask("answer-due", json!({"turn": 1}));
+        assert_eq!(owed["terminal"], "thread:mozaic:file|/a.rs");
+        assert_eq!(owed["request"], "thread1");
+    }
+
+    #[test]
+    fn a_turn_you_typed_is_signed_as_you_and_owes_no_answer() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        assert_eq!(folded.last_turn()["sentBy"], Value::Null);
+        assert_eq!(stream_items(&folded)[0]["sign"], "@");
+        assert_eq!(folded.ask("answer-due", json!({"turn": 1})), Value::Null);
+    }
+
+    fn call_send_to(folded: &mut Folded<Agent>, turn: u32, id: &str, done: bool) {
+        folded.fold(
+            "tool-called",
+            json!({"turn": turn, "tool": {
+                "id": id, "title": "mcp__mozaic-act__agent_send_to", "kind": "other",
+                "status": "pending", "locations": [], "input": null,
+                "explanation": "Send to Claude in explorer", "changes": [],
+            }}),
+        );
+        if done {
+            folded.fold(
+                "tool-updated",
+                json!({"turn": turn, "id": id, "title": null, "status": "completed",
+                       "input": null, "output": null,
+                       "explanation": "Sent to Claude in explorer", "changes": null}),
+            );
+        }
+    }
+
+    #[test]
+    fn the_senders_tool_row_gains_who_answered_and_how_long_it_took_once_the_answer_comes() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        call_send_to(&mut folded, 1, "t1", true);
+        folded.fold(
+            "message-sent",
+            json!({"turn": 1, "request": "r1", "asked": "explorer", "terminal": "t:explorer",
+                   "name": "explorer", "reply": true}),
+        );
+        assert_eq!(
+            folded.last_turn()["tools"][0]["explanation"],
+            "Sent to Claude in explorer"
+        );
+        folded.fold(
+            "answer-heard",
+            json!({"request": "r1", "name": "explorer", "tookMs": "130000"}),
+        );
+        assert_eq!(
+            folded.last_turn()["tools"][0]["explanation"],
+            "Sent to Claude in explorer · explorer answered · 2m 10s"
+        );
+        folded.fold(
+            "answer-heard",
+            json!({"request": "r1", "name": "explorer", "tookMs": "5000"}),
+        );
+        assert_eq!(
+            folded.last_turn()["tools"][0]["explanation"],
+            "Sent to Claude in explorer · explorer answered · 2m 10s"
+        );
+    }
+
+    #[test]
+    fn an_answer_for_a_message_nobody_remembers_changes_nothing() {
+        let mut folded = folded();
+        folded.start_turn(1);
+        call_send_to(&mut folded, 1, "t1", true);
+        folded.fold(
+            "answer-heard",
+            json!({"request": "nope", "name": "explorer", "tookMs": "1000"}),
+        );
+        assert_eq!(
+            folded.last_turn()["tools"][0]["explanation"],
+            "Sent to Claude in explorer"
+        );
     }
 }

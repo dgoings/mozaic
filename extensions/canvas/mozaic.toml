@@ -1,3 +1,6 @@
+icon = "sidebar"
+color = "blue"
+
 [[tool]]
 function = "layout"
 
@@ -21,14 +24,18 @@ theme = "frappe"
 light-theme = "latte"
 dark-theme = "frappe"
 code-colors = "quiet"
+bracket-colors = "quiet"
 diff-view = "unified"
 workspace-view = "canvas"
+sidebar-layout = "tabs"
+filter-style = "dropdown"
 tile-gap = 10
 main-share = 60
 panel-width = 720
 panel-height = 460
 canvas-snap = "off"
 hidden-apps = []
+hidden-actions = []
 left-rail = []
 top-rail = []
 right-rail = []
@@ -40,6 +47,7 @@ popover-apps = []
 [settings.open-files]
 markdown-links = true
 code-paths = true
+several = "menu"
 
 [settings.selection]
 bar = false
@@ -404,12 +412,12 @@ when = "system"
 
 [[setting-group]]
 title = "Code and changes"
-settings = ["code-colors", "diff-view"]
+settings = ["code-colors", "bracket-colors", "diff-view"]
 order = 20
 
 [[setting-group]]
 title = "Selection"
-settings = ["selection"]
+settings = ["selection", "hidden-actions"]
 order = 30
 
 [[setting-group]]
@@ -427,6 +435,18 @@ doc = "How wide and tall a new panel is on the canvas."
 settings = ["canvas-snap"]
 label = "Snap"
 doc = "Whether a panel you move or resize on the canvas lines up with its neighbours' edges. Hold ⌥ while dragging to skip it."
+
+[[setting-group]]
+title = "Sidebars"
+settings = ["sidebar-layout"]
+order = 35
+on = "mozaic:workspace"
+
+[[setting-group]]
+title = "Lists"
+settings = ["filter-style"]
+order = 36
+on = "mozaic:workspace"
 
 [[setting-group]]
 title = "Rails and where apps open"

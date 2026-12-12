@@ -18,6 +18,7 @@ fn copying(text: String) -> Entry {
         description: Some("Copy".to_owned()),
         current: false,
         does: Does::Copy { value: text },
+        fold: None,
     }
 }
 

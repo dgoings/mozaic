@@ -1,3 +1,6 @@
+icon = "list"
+color = "yellow"
+
 not-tools = ["tick", "panel", "badge", "change", "remove", "reopen", "ask-agent", "find", "same-as", "standing", "checked-ranking"]
 
 [[tool]]

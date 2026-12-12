@@ -3,24 +3,26 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use mozaic_agent::{Prompt, PromptReply, Prompted};
 use mozaic_reactor::{FolderWatch, Restarted, Showing, Watch};
 use mozaic_terminal::Cwd;
 use mozaic_ui::{Block, Does, Entry, Sent};
-use mozaic_wit_json::{Answer, Event};
-use mozaic_workspace::Workspaces;
+use mozaic_wit_json::{Answer, Event, U64, WitResult};
+use mozaic_workspace::{RemovePanel, RemovePanelReply, Workspaces};
 use serde_json::{Value, json};
 
 use crate::banner::banner;
 use crate::expand::{Context, Terminal, expand, note_key, unreadable_pictures};
 use crate::mozaic_sketch::{
-    Blocks, BlocksReply, Choose, ChooseReply, Close, CloseReply, ContentRef, Drawing, Drawn, Home,
-    Keep, KeepReply, Key, LetGo, LetGoReply, Look, LookReply, Maker, Note, NoteReply, Open,
-    OpenReply, PACKAGE, Pick, PickReply, Reactor, Recent, RecentMenu, RecentMenuReply,
-    RecentSketch, Remembered, Settings, Show, ShowReply, Shown, SketchDrawn, SketchFile,
-    SketchKept, SketchLetGo, SketchMade, SketchMoved, SketchOpened, SketchesListed, StateChanged,
-    StateValue, Sweep, SweepReply,
+    Blocks, BlocksReply, Choose, ChooseReply, Close, CloseReply, ContentRef, Decisions, Drawing,
+    Drawn, Home, Keep, KeepReply, Key, LetGo, LetGoReply, Look, LookReply, Maker, Note, NoteReply,
+    Open, OpenReply, PACKAGE, Pick, PickReply, PicksSent, Reactor, Recent, RecentMenu,
+    RecentMenuReply, RecentSketch, Remembered, Send as SendPicks, SendReply, Sent as SentBefore,
+    SentPicks, Settings, Show, ShowReply, ShowUnanswered, ShowUnansweredReply, Shown, SketchDrawn,
+    SketchFile, SketchKept, SketchLetGo, SketchMade, SketchMoved, SketchOpened, SketchesListed,
+    StateChanged, StateValue, Step, StepReply, Sweep, SweepReply, Taken,
 };
 use crate::names::last_name;
 use crate::paths::cleaned;
@@ -28,6 +30,8 @@ use crate::picks;
 use crate::pictures::Pictures;
 use crate::reader::{self, Binding, Read};
 use crate::shape::shapes;
+use crate::steps;
+use crate::waiting;
 use crate::{LARGEST, MOST_BLOCKS, MOST_KEPT, NO_BLOCKS};
 
 const DRAWING: &str = "sketch-drawing";
@@ -49,6 +53,7 @@ const HOUR_MS: u64 = 3_600_000;
 const TERMINALS_EVERY_MS: u32 = 2_000;
 const MOST_TERMINALS: usize = 32;
 const LONGEST_NOTE: usize = 2_000;
+const SEND_WITHIN: Duration = Duration::from_secs(120);
 
 thread_local! {
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -67,11 +72,13 @@ struct Watched {
 
 type Panels = Rc<RefCell<HashMap<String, Watched>>>;
 type Kept = Rc<RefCell<HashMap<String, BTreeMap<String, String>>>>;
+type Delivered = Rc<RefCell<HashMap<String, Option<SentPicks>>>>;
 
 #[derive(Clone, Default)]
 struct Sketches {
     panels: Panels,
     kept: Kept,
+    delivered: Delivered,
 }
 
 #[derive(Default)]
@@ -99,6 +106,8 @@ struct Setting<'s> {
     terminals: &'s [Terminal],
     home: Home,
     maker: Option<Terminal>,
+    in_steps: bool,
+    sent: Option<SentPicks>,
 }
 
 struct Loaded {
@@ -162,6 +171,12 @@ fn made_in(maker: &str) -> Option<String> {
         .ok()
         .flatten()
         .and_then(|folder| repo_of_folder(&folder))
+}
+
+fn maker_asked(stream: &str, path: &str) -> Option<String> {
+    (stream != PACKAGE)
+        .then(|| stream.to_owned())
+        .or_else(|| recent_entry(path).and_then(|recent| recent.maker))
 }
 
 fn maker_terminal(maker: &str) -> Option<Terminal> {
@@ -409,9 +424,15 @@ fn drawn(
             let sending = setting
                 .maker
                 .as_ref()
-                .map(|maker| picks::send(&title, &blocks, &context, maker));
-            let (mut blocks, unresolved) = expand(blocks, &context);
-            blocks.extend(sending.into_iter().flatten());
+                .map(|maker| picks::send(&blocks, &context, maker, setting.sent.as_ref()))
+                .unwrap_or_default();
+            let (blocks, unresolved) = if setting.in_steps {
+                steps::expand_in_steps(blocks, &context, sending)
+            } else {
+                let (mut blocks, unresolved) = expand(blocks, &context);
+                blocks.extend(sending);
+                (blocks, unresolved)
+            };
             problems.extend(unresolved);
             let bytes = serde_json::to_vec(&blocks).map_err(|error| error.to_string())?;
             (kept(&bytes)?, title)
@@ -578,6 +599,122 @@ impl Sketches {
         kept
     }
 
+    fn sent_of(&self, path: &str) -> Option<SentPicks> {
+        if let Some(sent) = self.delivered.borrow().get(path) {
+            return sent.clone();
+        }
+        let sent = mozaic_reactor::query(
+            PACKAGE,
+            &SentBefore {
+                path: path.to_owned(),
+            },
+        )
+        .unwrap_or_default();
+        self.delivered
+            .borrow_mut()
+            .insert(path.to_owned(), sent.clone());
+        sent
+    }
+
+    fn picks_of(&self, path: &str) -> Result<(String, Vec<picks::Pick>), String> {
+        let read = loaded(path)?.read;
+        let remembered = self.remembered(path);
+        let pictures = pictures_of(path);
+        let context = Context {
+            pictures: &|written| pictures.fetch(written),
+            initial: &read.state,
+            remembered: &remembered,
+            terminals: &[],
+            home: None,
+            confirms: false,
+            notes: true,
+        };
+        let title = read
+            .title
+            .clone()
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| named_after(path));
+        let picks = picks::walked(&read.blocks.unwrap_or_default(), &context);
+        Ok((title, picks))
+    }
+
+    async fn deliver(&self, id: &str, panel: &str, close: bool) -> Result<(), String> {
+        let path = self.path_of(panel)?;
+        let maker = self
+            .panels
+            .borrow()
+            .get(panel)
+            .and_then(|watched| watched.maker.clone())
+            .and_then(|maker| maker_terminal(&maker))
+            .ok_or_else(|| {
+                "this sketch wasn't made in a terminal to send its picks to".to_owned()
+            })?;
+        let (title, picks) = self.picks_of(&path)?;
+        let before = self.sent_of(&path);
+        let sending = picks::sending(&title, &picks, before.as_ref())
+            .ok_or_else(|| "there's nothing new to send".to_owned())?;
+        let took = prompted(&maker, sending.text).await?;
+        let sent = SentPicks {
+            terminal: maker.panel,
+            at: U64(now_ms()),
+            took,
+            picks: sending.picks,
+            notes: sending.notes,
+            standing: sending.standing,
+        };
+        mozaic_reactor::emit(
+            PACKAGE,
+            &PicksSent {
+                path: path.clone(),
+                sent: sent.clone(),
+            },
+            Some(id),
+        )?;
+        self.delivered.borrow_mut().insert(path.clone(), Some(sent));
+        waiting::clear(&path).await;
+        for shown in self.showing(&path) {
+            if let Err(reason) = self.redraw(&shown) {
+                eprintln!("drawing {shown}'s sketch after its picks were sent: {reason}");
+            }
+        }
+        if close {
+            closed(panel).await?;
+        }
+        Ok(())
+    }
+
+    fn announce(&self, path: &str, maker: Option<&str>, revive: bool) {
+        let Some(maker) = maker.filter(|maker| maker_terminal(maker).is_some()) else {
+            return;
+        };
+        if self.sent_of(path).is_some() {
+            return;
+        }
+        let earlier = waiting::showing(path);
+        if earlier.is_none() && !revive {
+            return;
+        }
+        let Ok(Loaded { read, .. }) = loaded(path) else {
+            return;
+        };
+        let asking = steps::asking(&read.blocks.unwrap_or_default(), &self.remembered(path));
+        if asking.total == 0 {
+            if earlier.is_some() {
+                waiting::clear_later(path);
+            }
+            return;
+        }
+        let sketch = read
+            .title
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| named_after(path));
+        let title = waiting::title(&sketch, &asking);
+        if earlier.is_some_and(|earlier| earlier.title == title) {
+            return;
+        }
+        waiting::send(waiting::raise(path, maker, title));
+    }
+
     fn showing(&self, path: &str) -> Vec<String> {
         let mut shown: Vec<String> = self
             .panels
@@ -608,6 +745,7 @@ impl Sketches {
         let maker = maker
             .filter(|_| !loaded.read.bindings.is_empty())
             .and_then(maker_terminal);
+        let sent = maker.as_ref().and_then(|_| self.sent_of(path));
         let home = home_of(
             Path::new(path),
             recent_folder().ok().as_deref(),
@@ -622,6 +760,8 @@ impl Sketches {
                 terminals: &terminals,
                 home,
                 maker,
+                in_steps: settings().decisions == Decisions::OneAtATime,
+                sent,
             },
         )?;
         Ok(Seen {
@@ -677,6 +817,7 @@ impl Sketches {
         if let Some(watched) = self.panels.borrow_mut().get_mut(panel) {
             watched.drawn = Some(drawing);
         }
+        self.announce(&path, maker.as_deref(), false);
         Ok(())
     }
 
@@ -699,33 +840,40 @@ impl Sketches {
         mozaic_reactor::spawn(watching(self.clone(), panel.to_owned(), watch));
     }
 
+    fn path_of(&self, panel: &str) -> Result<String, String> {
+        self.panels
+            .borrow()
+            .get(panel)
+            .map(|watched| watched.path.clone())
+            .ok_or_else(|| "this panel isn't showing a sketch".to_owned())
+    }
+
     fn remember(
         &self,
         id: &str,
         panel: &str,
         key: &str,
         under: &str,
-        value: &Value,
-        accepts: impl Fn(&Binding) -> bool,
+        remembers: impl Fn(&Binding) -> Option<Value>,
     ) -> Result<(), String> {
-        let path = self
-            .panels
-            .borrow()
-            .get(panel)
-            .map(|watched| watched.path.clone())
-            .ok_or_else(|| "this panel isn't showing a sketch".to_owned())?;
+        let path = self.path_of(panel)?;
         let read = loaded(&path)?.read;
-        if !read
+        let value = read
             .bindings
             .iter()
-            .any(|binding| binding.key == key && accepts(binding))
-        {
-            return Err(format!(
-                "the sketch doesn't remember `{key}` as that, or it doesn't have what you picked"
-            ));
-        }
+            .filter(|binding| binding.key == key)
+            .find_map(remembers)
+            .ok_or_else(|| {
+                format!(
+                    "the sketch doesn't remember `{key}` as that, or it doesn't have what you picked"
+                )
+            })?;
+        self.keep_under(id, &path, under, &value)
+    }
+
+    fn keep_under(&self, id: &str, path: &str, under: &str, value: &Value) -> Result<(), String> {
         let value = value.to_string();
-        let before = self.remembered(&path);
+        let before = self.remembered(path);
         if before.get(under) == Some(&value) {
             return Ok(());
         }
@@ -735,7 +883,7 @@ impl Sketches {
         mozaic_reactor::emit(
             PACKAGE,
             &StateChanged {
-                path: path.clone(),
+                path: path.to_owned(),
                 state: StateValue {
                     key: under.to_owned(),
                     value: value.clone(),
@@ -745,10 +893,10 @@ impl Sketches {
         )?;
         self.kept
             .borrow_mut()
-            .entry(path.clone())
+            .entry(path.to_owned())
             .or_default()
             .insert(under.to_owned(), value);
-        for shown in self.showing(&path) {
+        for shown in self.showing(path) {
             if let Err(reason) = self.redraw(&shown) {
                 eprintln!("drawing {shown}'s sketch after {under} changed: {reason}");
             }
@@ -828,6 +976,39 @@ impl Sketches {
         self.watch(stream, &path, Some(drawing), sender);
         self.settled(stream, wants_terminals, terminals);
         Ok(())
+    }
+}
+
+async fn prompted(maker: &Terminal, text: String) -> Result<Taken, String> {
+    let prompt = Prompt {
+        text,
+        cwd: maker.folder.clone(),
+        attachment: None,
+        excerpts: Vec::new(),
+    };
+    match mozaic_reactor::request(&maker.panel, &prompt).await? {
+        PromptReply::Ok { value } => Ok(match value {
+            Prompted::Started => Taken::Started,
+            Prompted::Steered => Taken::Steered,
+            Prompted::Queued => Taken::Queued,
+        }),
+        PromptReply::Err { value } => Err(value),
+    }
+}
+
+async fn closed(panel: &str) -> Result<(), String> {
+    let workspace = mozaic_reactor::query(mozaic_workspace::PACKAGE, &Workspaces {})?
+        .into_iter()
+        .find(|workspace| workspace.panels.iter().any(|each| each.panel == panel))
+        .map(|workspace| workspace.workspace)
+        .ok_or_else(|| "this panel isn't in a workspace".to_owned())?;
+    let removed = RemovePanel {
+        workspace,
+        panel: panel.to_owned(),
+    };
+    match mozaic_reactor::request(mozaic_workspace::PACKAGE, &removed).await? {
+        RemovePanelReply::Ok { .. } => Ok(()),
+        RemovePanelReply::Err { value } => Err(value),
     }
 }
 
@@ -1014,6 +1195,9 @@ fn keeping(
     let folder = project_sketches(&project)?;
     let name = last_name(&from);
     let to = folder.join(name);
+    let waiting_for = waiting::showing(&from)
+        .and_then(|_| recent_entry(&from))
+        .and_then(|recent| recent.maker);
     if to.exists() {
         return Err(format!(
             "{} already has a sketch called {name}, so this one stays in Recent sketches",
@@ -1033,6 +1217,10 @@ fn keeping(
         None,
     )?;
     sketches.follow_move(&from, &to)?;
+    if let Some(maker) = waiting_for {
+        waiting::clear_later(&from);
+        sketches.announce(&to, Some(&maker), true);
+    }
     list_folder(listings, &folder, Home::Project, Some(&project))?;
     Ok(to)
 }
@@ -1045,6 +1233,7 @@ fn letting_go(path: &str) -> Result<(), String> {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(format!("removing {path}: {error}")),
     }
+    waiting::clear_later(&path);
     mozaic_reactor::emit(PACKAGE, &SketchLetGo { path }, None)
 }
 
@@ -1073,6 +1262,7 @@ fn sweeping(listings: &Listed) -> Result<(), String> {
     for recent in &known {
         let path = &recent.file.path;
         if !seen.contains(path) && !Path::new(path).exists() {
+            waiting::clear_later(path);
             mozaic_reactor::emit(PACKAGE, &SketchLetGo { path: path.clone() }, None)?;
         }
     }
@@ -1103,6 +1293,7 @@ fn recent_entries() -> Result<Vec<Entry>, String> {
                 request: "show".to_owned(),
                 payload: json!({ "path": recent.file.path }).to_string(),
             }),
+            fold: None,
         })
         .collect())
 }
@@ -1113,6 +1304,7 @@ impl Restarted for Sketcher {
             watched.watch.stop();
         }
         self.sketches.kept.borrow_mut().clear();
+        self.sketches.delivered.borrow_mut().clear();
         let Ok(workspaces) = mozaic_reactor::query(mozaic_workspace::PACKAGE, &Workspaces {})
         else {
             return Ok(());
@@ -1145,8 +1337,35 @@ impl Reactor for Sketcher {
             beside,
         } = payload;
         Ok(Answer::Now(match shown(&stream, path, sketch, beside) {
-            Ok(value) => ShowReply::Ok { value },
+            Ok(value) => {
+                let maker = maker_asked(&stream, &value.path);
+                self.sketches.announce(&value.path, maker.as_deref(), true);
+                ShowReply::Ok { value }
+            }
             Err(value) => ShowReply::Err { value },
+        }))
+    }
+
+    fn show_unanswered(
+        &mut self,
+        event: Event<ShowUnanswered>,
+    ) -> Result<Answer<ShowUnansweredReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let shown = located_here(&payload.path).and_then(|path| {
+            let blocks = loaded(&path)?.read.blocks.unwrap_or_default();
+            let step = steps::first_unanswered(&blocks, &self.sketches.remembered(&path));
+            self.sketches
+                .keep_under(&id, &path, steps::STEP_KEY, &json!(step))?;
+            shown(&stream, Some(path), None, None)
+        });
+        Ok(Answer::Now(match shown {
+            Ok(value) => ShowUnansweredReply::Ok { value },
+            Err(value) => ShowUnansweredReply::Err { value },
         }))
     }
 
@@ -1232,11 +1451,9 @@ impl Reactor for Sketcher {
             ..
         } = event;
         let Pick { key, values } = payload;
-        let remembered =
-            self.sketches
-                .remember(&id, &stream, &key, &key, &json!(values), |binding| {
-                    binding.accepts_picks(&values)
-                });
+        let remembered = self
+            .sketches
+            .remember(&id, &stream, &key, &key, |binding| binding.picked(&values));
         Ok(Answer::Now(match remembered {
             Ok(()) => PickReply::Ok { value: () },
             Err(value) => PickReply::Err { value },
@@ -1251,11 +1468,9 @@ impl Reactor for Sketcher {
             ..
         } = event;
         let Choose { key, chosen } = payload;
-        let remembered =
-            self.sketches
-                .remember(&id, &stream, &key, &key, &json!(chosen), |binding| {
-                    binding.accepts_choice(&chosen)
-                });
+        let remembered = self.sketches.remember(&id, &stream, &key, &key, |binding| {
+            binding.accepts_choice(&chosen).then(|| json!(chosen))
+        });
         Ok(Answer::Now(match remembered {
             Ok(()) => ChooseReply::Ok { value: () },
             Err(value) => ChooseReply::Err { value },
@@ -1275,11 +1490,50 @@ impl Reactor for Sketcher {
             Err(format!("a note can be at most {LONGEST_NOTE} characters"))
         } else {
             self.sketches
-                .remember(&id, &stream, &key, &note_key(&key), &json!(text), |_| true)
+                .remember(&id, &stream, &key, &note_key(&key), |_| Some(json!(text)))
         };
         Ok(Answer::Now(match remembered {
             Ok(()) => NoteReply::Ok { value: () },
             Err(value) => NoteReply::Err { value },
+        }))
+    }
+
+    fn send(&mut self, event: Event<SendPicks>) -> Result<Answer<SendReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let sketches = self.sketches.clone();
+        mozaic_reactor::spawn(async move {
+            let reply = WitResult::from(sketches.deliver(&id, &stream, payload.close).await);
+            if let Err(reason) = mozaic_reactor::reply::<SendPicks>(&id, &reply) {
+                eprintln!("couldn't answer {id}: {reason}");
+            }
+        });
+        Ok(Answer::Later(SEND_WITHIN))
+    }
+
+    fn step(&mut self, event: Event<Step>) -> Result<Answer<StepReply>, String> {
+        let Event {
+            id,
+            stream,
+            payload,
+            ..
+        } = event;
+        let Step { chosen } = payload;
+        let moved = self.sketches.path_of(&stream).and_then(|path| {
+            let blocks = loaded(&path)?.read.blocks.unwrap_or_default();
+            if !steps::is_step(&chosen, &blocks) {
+                return Err(format!("the sketch has no step named `{chosen}`"));
+            }
+            self.sketches
+                .keep_under(&id, &path, steps::STEP_KEY, &json!(chosen))
+        });
+        Ok(Answer::Now(match moved {
+            Ok(()) => StepReply::Ok { value: () },
+            Err(value) => StepReply::Err { value },
         }))
     }
 }

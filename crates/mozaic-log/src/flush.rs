@@ -38,3 +38,19 @@ impl Flusher {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flush_is_due_within_the_interval_of_the_first_commit_and_not_moved_by_a_later_one() {
+        let mut flusher = Flusher::new(PathBuf::new());
+        assert_eq!(flusher.due_in(), None);
+        flusher.schedule();
+        let first = flusher.due.unwrap();
+        assert!(flusher.due_in().unwrap() <= FLUSH_INTERVAL);
+        flusher.schedule();
+        assert_eq!(flusher.due, Some(first));
+    }
+}

@@ -1,0 +1,70 @@
+icon = "explain"
+color = "purple"
+
+not-tools = ["claude-target", "link-terminal", "reopen-thread", "reply-thread", "resolve-thread", "see-thread", "start-thread", "thread-card", "threads"]
+
+[[selection-action]]
+label = "Start a thread…"
+icon = "explain"
+description = "A conversation with {target} on these words"
+request = "start-thread"
+target = "claude-target"
+asks = "Write a comment"
+button = "Comment"
+group = "Agent"
+bare = true
+
+[settings]
+your-name = "You"
+inbox = false
+agents = "this-workspace"
+
+[[feature]]
+id = "threads"
+date = "2026-12-07"
+title = "Start a thread on any words"
+how = "Select words in a file, a sketch, or Claude's answer, right-click, and choose Agent ▸ Start a thread…: the words are tinted, a count after them opens the conversation in place, and Resolve folds it away."
+
+[[settings-tab]]
+title = "Threads"
+order = 45
+
+[[setting-group]]
+title = "Your name"
+settings = ["your-name"]
+order = 10
+
+[[setting-group]]
+title = "Answers"
+settings = ["inbox", "agents"]
+order = 20
+
+[[feature]]
+id = "threads-answers"
+date = "2026-12-07"
+title = "Your agent answers in the thread"
+how = "Start a thread and the popover names the agent that answers, such as Claude in home; its answer comes into the thread, and the panel's title bar says answering… and then answered ● until you open it."
+
+[[feature]]
+id = "threads-agents"
+date = "2026-12-08"
+title = "Put a thread to any agent"
+how = "In Settings ▸ Threads, set Agents to every agent: the popover for a new thread then lists each agent with its state and folder, as Send to… does, and the agents of other workspaces fold under a heading."
+
+[[feature]]
+id = "threads-everywhere"
+date = "2026-12-07"
+title = "Threads on web pages, command output, and Claude's answers"
+how = "Select words on a web page, in a command's output, or in one of Claude's answers, right-click, and choose Agent ▸ Start a thread…: a page's words are tinted inside it and its threads are listed on the panel, and a block's thread shows a count at its words."
+
+[[feature]]
+id = "threads-output"
+date = "2026-12-08"
+title = "A thread on command output tints the output"
+how = "Start a thread on words that are in both a command and what it printed: the tint and count now sit on the output, and on the command only when the output lacks the words."
+
+[[feature]]
+id = "threads-key"
+date = "2026-12-08"
+title = "⌥⌘M starts a thread, and a file's thread opens between the lines"
+how = "Select words and press ⌥⌘M, from the Agent menu, to start a thread. In a file, click a thread's mark in the gutter and the conversation opens as a block under its line; click the mark again, press Escape, or use × to close it."

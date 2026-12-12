@@ -58,6 +58,34 @@ interface types {
     value: string,
   }
 
+  /// What the agent did with picks sent to it.
+  enum taken {
+    /// It started a turn on them.
+    started,
+    /// It added them to the turn it was in.
+    steered,
+    /// It will read them after the turn it's in.
+    queued,
+  }
+
+  /// One pick as it was sent: the `state` it was made under, the question it answered, what was picked, and the note beside it.
+  record sent-pick {
+    key: string,
+    question: string,
+    answer: string,
+    note: option<string>,
+  }
+
+  /// What was sent to the terminal's agent from a sketch, last: the terminal, when in milliseconds since 1970, what the agent did with it, how many picks and notes that message held, and every pick as it stood, so a later send can say what changed.
+  record sent-picks {
+    terminal: string,
+    at: u64,
+    took: taken,
+    picks: u32,
+    notes: u32,
+    standing: list<sent-pick>,
+  }
+
   /// A sketch shown in a panel: its path and what's wrong with it.
   record shown {
     path: string,
@@ -66,7 +94,7 @@ interface types {
 }
 
 interface facts {
-  use types.{sketch-file, drawing, home, state-value};
+  use types.{sketch-file, drawing, home, state-value, sent-picks};
 
   /// A panel opened on a sketch, made by Claude in the terminal `maker` when it was, and showing only the variant `pinned` when spread out.
   record sketch-opened {
@@ -111,6 +139,12 @@ interface facts {
     files: list<sketch-file>,
   }
 
+  /// The picks of the sketch file at `path` were sent to the terminal's agent, which took them as `sent` says. On `mozaic:sketch`, so what was sent survives a restart.
+  record picks-sent {
+    path: string,
+    sent: sent-picks,
+  }
+
   /// A value a sketch remembers changed: the file's `path` and the value's `key` in its `state` with the new value as JSON. On `mozaic:sketch`, since every panel showing that file shares it.
   record state-changed {
     path: string,
@@ -119,7 +153,7 @@ interface facts {
 }
 
 interface folds {
-  use facts.{sketch-opened, sketch-drawn, sketch-moved, sketch-made, sketch-kept, sketch-let-go, sketches-listed, state-changed};
+  use facts.{sketch-opened, sketch-drawn, sketch-moved, sketch-made, sketch-kept, sketch-let-go, sketches-listed, state-changed, picks-sent};
 }
 
 interface requests {
@@ -128,6 +162,8 @@ interface requests {
 
   /// Shows a sketch in a panel beside the panel it's asked on, such as Claude's terminal, or beside the panel `beside` names: the sketch file at the absolute `path`, or `sketch`, a sketch's JSON, saved first as a recent sketch. A panel already showing it comes in front, and it draws again each time the file is saved. Answers the file's path and what's wrong with it, each at its place in the file, so you can fix the file with your own edits and watch it draw. Read `format` before you write one.
   show: func(path: option<string>, sketch: option<string>, beside: option<string>) -> result<shown, string>;
+  /// Shows a sketch like `show` does, at its first question you haven't answered, or at its review when you've answered them all, beside the terminal the request is asked on: the button on a sketch's question waiting in the Inbox sends it.
+  show-unanswered: func(path: string) -> result<shown, string>;
   /// Starts a sketch panel on the file at `path`, made by Claude in the terminal `maker` when it was; the window sends it on a new panel's stream before the panel shows.
   open: func(path: string, maker: option<string>, pinned: option<string>) -> result<_, string>;
   /// Stops drawing the panel's sketch again when its file changes; the window sends it as the panel closes.
@@ -150,10 +186,14 @@ interface requests {
   choose: func(key: string, chosen: string) -> result<_, string>;
   /// Remembers the `text` you wrote as the note under the pick `key` names in the panel's sketch, one a note button drawn under every dropdown, tabs, and checklist sends, and draws it under the pick. Blank text takes the note away. Refused when the file has no such pick, or the note is over 2,000 characters.
   note: func(key: string, text: string) -> result<_, string>;
+  /// Remembers which step the panel's sketch shows when it asks one question at a time: the number of a question counted from 0, or `review`, as the row of questions over it and its Back and Next send. The sketch draws that step, and draws it again after a restart. Refused when the sketch has no such step.
+  step: func(chosen: string) -> result<_, string>;
+  /// Sends the panel's picks and notes to the terminal that made its sketch, as agent's `prompt` does, once its Send my picks or Send and close is pressed: all of them the first time, and afterwards only what changed since, each with its earlier pick. Remembers what was sent and what the agent did with it, and draws that where the button was. With `close`, closes the panel once it's sent; when sending fails, the panel stays open and the problem is the answer.
+  send: func(close: bool) -> result<_, string>;
 }
 
 interface queries {
-  use types.{drawing, recent-sketch, state-value};
+  use types.{drawing, recent-sketch, state-value, sent-picks};
   use mozaic:ui/section@0.1.0.{block, here};
 
   /// A sketch panel's body: its blocks, under a banner naming what's wrong with the file when something is.
@@ -174,22 +214,37 @@ interface queries {
   recent: func() -> list<recent-sketch>;
   /// What the sketch file at `path` remembers: the value of each state key you've changed, asked on `mozaic:sketch`.
   remembered: func(path: string) -> list<state-value>;
+  /// What was last sent to the agent from the sketch file at `path`, asked on `mozaic:sketch`.
+  sent: func(path: string) -> option<sent-picks>;
   /// How to write a sketch file: its keys, every block and what each field holds, the fields that can be left out, and an example.
   format: func() -> string;
 }
 
-/// Sketch asks a terminal for its folder, to find the project Keep moves a sketch into.
+/// Sketch asks a terminal for its folder, to find the project Keep moves a sketch into, and raises a signal in the Inbox while a prototype's questions wait.
 world optional {
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:attention/requests@0.1.0;
+  import mozaic:workspace/requests@0.9.0;
   import mozaic:terminal/queries@0.6.0;
   import mozaic:workspace/queries@0.9.0;
 }
 
 interface settings {
+  /// How a prototype is shown: a sketch with a `picks`, `choice`, or `tabs` that names a `state`. A sketch with none is a panel, and is always drawn as a page.
+  enum decisions {
+    /// One question at a time, under a row of questions you can jump between, with Back, Next, and a last step that reviews your picks.
+    one-at-a-time,
+    /// Every question at once, top to bottom, as a panel is.
+    all-at-once,
+  }
+
   /// Sketches.
   record settings {
     /// Where a project keeps its sketches, from the repo's folder.
     project-folder: string,
     /// Days a recent sketch you didn't keep stays under Recent sketches.
     recent-days: u32,
+    /// How a prototype is shown.
+    decisions: decisions,
   }
 }

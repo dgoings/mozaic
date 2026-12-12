@@ -170,9 +170,24 @@ export const labelOf = (target: Element) =>
 
 const tabOf = (target: Element) => target.closest<HTMLElement>("[data-tab]")?.dataset.tab ?? null
 
+const pathOf = (target: Element) =>
+  (
+    target.closest<HTMLElement>("[data-path]") ??
+    target.closest("[data-panel]")?.querySelector<HTMLElement>("[data-path]")
+  )?.dataset.path ?? null
+
+const threadKeyOf = (target: Element) => target.closest<HTMLElement>("[data-thread]")?.dataset.thread ?? null
+
 export const clickedSelection = (target: Element, workspace: string | null): Selection | null => {
   const panel = panelOf(target) ?? tabOf(target) ?? workspace
-  return panel === null ? null : { ...bareSelection(panel, aboutOf(target)), title: labelOf(target) }
+  return panel === null
+    ? null
+    : {
+        ...bareSelection(panel, aboutOf(target)),
+        path: pathOf(target),
+        title: labelOf(target),
+        key: threadKeyOf(target),
+      }
 }
 
 export const notOffered = (clicked: readonly MenuChoice[], offered: readonly MenuChoice[]) =>
@@ -182,7 +197,7 @@ export const selectedInPanel = (target: Element): Selection | null => {
   const panel = panelOf(target)
   const text = getSelection()?.toString() ?? ""
   if (panel === null || target.closest(EDITABLE) || text.trim() === "") return null
-  return { ...bareSelection(panel, aboutOf(target)), text }
+  return { ...bareSelection(panel, aboutOf(target)), text, key: threadKeyOf(target) }
 }
 
 type ActionsFor = (selection: Selection) => readonly MenuChoice[]

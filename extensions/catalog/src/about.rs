@@ -34,6 +34,16 @@ pub fn read(pkg: &str, folder: &str, markdown: &str) -> AboutRead {
     }
 }
 
+pub fn first_sentence(text: &str) -> Option<String> {
+    let paragraph = text
+        .split("\n\n")
+        .map(str::trim)
+        .find(|paragraph| !paragraph.is_empty())?;
+    let flat = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    let ends = flat.match_indices(". ").map(|(at, _)| at + 1).next();
+    Some(flat[..ends.unwrap_or(flat.len())].to_owned())
+}
+
 pub fn shown(path: &str) -> bool {
     let path = std::path::Path::new(path);
     let in_pictures = path
@@ -72,6 +82,27 @@ mod tests {
             Some("The branch chip")
         );
         assert_eq!(about.pictures[1].caption, None);
+    }
+
+    #[test]
+    fn the_first_sentence_is_the_text_up_to_its_first_full_stop() {
+        assert_eq!(
+            first_sentence("Runs your agent. You talk to it.\n\nMore."),
+            Some("Runs your agent.".to_owned())
+        );
+        assert_eq!(
+            first_sentence("Lays out\nyour workspace: panels, and rails. It also owns looks."),
+            Some("Lays out your workspace: panels, and rails.".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_text_with_one_sentence_or_none_gives_that_sentence_or_nothing() {
+        assert_eq!(
+            first_sentence("\n\nConnects Claude Code to Mozaic"),
+            Some("Connects Claude Code to Mozaic".to_owned())
+        );
+        assert_eq!(first_sentence("  \n "), None);
     }
 
     #[test]

@@ -79,6 +79,7 @@ fn moved(order: &[&str], at: usize, to: usize) -> Entry {
             request: "arrange-workspaces".to_owned(),
             payload: json!({ "order": moved }).to_string(),
         }),
+        fold: None,
     }
 }
 
@@ -99,6 +100,7 @@ impl Pool {
                 description: None,
                 current: false,
                 does: Does::CloseWorkspace { value: id.clone() },
+                fold: None,
             });
         }
         ListEntry {
@@ -107,6 +109,7 @@ impl Pool {
                 label: workspace.name.clone(),
                 detail: None,
                 panel: None,
+                at: None,
             },
             actions: Vec::new(),
             key: Some(id.clone()),
@@ -306,6 +309,7 @@ impl Fold for Pool {
                     field: "name".to_owned(),
                     placeholder: "Name".to_owned(),
                 }),
+                fold: None,
             }],
             more: Some("template-menu".to_owned()),
             placing: None,

@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use mozaic_ui::{Badge, Block, Editor, FileTree, Here, NearbyPanel, TextView, TreeRoot};
+use mozaic_ui::{Badge, Block, Editor, FileTree, Here, Image, NearbyPanel, TextView, TreeRoot};
 use mozaic_wit_json::Event;
 use serde::{Deserialize, Serialize};
 
-use crate::TEXT;
 use crate::browse::{branch, inside};
+use crate::{TEXT, is_image};
 
 use crate::mozaic_file::{
     ExplorerReply, FileKept, FileOpened, FilePreviewed, FileReply, FileSaved, Fold, OpenPath,
@@ -26,6 +26,29 @@ const CHANGED: &str = "folders-changed";
 
 fn named(name: &str) -> Option<String> {
     Some(name.to_owned())
+}
+
+fn shown(file: &OpenedFile) -> Block {
+    if is_image(&file.path) {
+        Block::Image(picture(file))
+    } else {
+        Block::Editor(editor(file))
+    }
+}
+
+fn picture(file: &OpenedFile) -> Image {
+    Image {
+        alt: Path::new(&file.path).file_name().map_or_else(
+            || file.path.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
+        caption: None,
+        width: None,
+        content: None,
+        format: None,
+        path: Some(file.path.clone()),
+        load: named("image"),
+    }
 }
 
 fn editor(file: &OpenedFile) -> Editor {
@@ -201,10 +224,7 @@ impl Fold for FilePanel {
     }
 
     fn panel(&self) -> PanelReply {
-        self.file
-            .iter()
-            .map(|file| Block::Editor(editor(file)))
-            .collect()
+        self.file.iter().map(shown).collect()
     }
 
     fn explorer(&self, here: Here) -> ExplorerReply {
@@ -417,6 +437,22 @@ mod tests {
             .try_fold("view-changed", json!({"view": "edit"}))
             .unwrap();
         assert_eq!(folded.ask("panel", json!({}))[0]["view"], "edit");
+    }
+
+    #[test]
+    fn a_picture_file_is_shown_as_its_picture_rather_than_in_the_editor() {
+        let mut folded = folded();
+        folded
+            .try_fold(
+                "file-opened",
+                json!({"file": {"path": "/tmp/trip/Beach.JPG", "view": "read"}}),
+            )
+            .unwrap();
+        let shown = folded.ask("panel", json!({}));
+        assert_eq!(shown[0]["_tag"], "image");
+        assert_eq!(shown[0]["path"], "/tmp/trip/Beach.JPG");
+        assert_eq!(shown[0]["load"], "image");
+        assert_eq!(shown[0]["alt"], "Beach.JPG");
     }
 
     #[test]

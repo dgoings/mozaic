@@ -177,6 +177,7 @@ impl Usage {
                 label: capitalized(named(passed.window)),
                 detail: Some(passed_at(passed)),
                 panel: None,
+                at: None,
             })
         });
         let latest = self.limits.iter().max_by_key(|limit| limit.read_at.0);
@@ -186,6 +187,7 @@ impl Usage {
                 label: format!("Read at {}", latest.read),
                 detail: None,
                 panel: Some(latest.terminal.clone()),
+                at: None,
             }),
             None if self.passed.is_empty() => Block::Text {
                 value: "No reading yet.".to_owned(),

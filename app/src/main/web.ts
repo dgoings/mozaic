@@ -4,6 +4,12 @@ import { opensOutside } from "./links.ts"
 
 export const WEB_SESSION = "persist:web"
 
+const RESTORING = "about:blank#"
+
+export const restoringSrc = (key: string) => `${RESTORING}${key}`
+
+export const restoringKey = (src: string) => (src.startsWith(RESTORING) ? src.slice(RESTORING.length) : undefined)
+
 export const STEPPING_WORLD = 1000
 
 export const STEPPING = `addEventListener("mouseup", (event) => {

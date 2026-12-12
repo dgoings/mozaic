@@ -38,6 +38,7 @@ export function GraphView({ graph, onAct }: Props) {
     if (!at) return null
     const style: CSSProperties = { left: at.x, top: at.y, width: NODE.w, height: NODE.h }
     const className = `graph-node${shown.tone ? ` ${shown.tone}` : ""}`
+    const title = shown.detail ? `${shown.label}: ${shown.detail}` : shown.label
     const content = (
       <>
         <span className="graph-label">{shown.label}</span>
@@ -47,7 +48,7 @@ export function GraphView({ graph, onAct }: Props) {
     const { action } = shown
     if (!action) {
       return (
-        <div key={shown.id} className={className} style={style}>
+        <div key={shown.id} className={className} style={style} title={title}>
           {content}
         </div>
       )
@@ -58,6 +59,7 @@ export function GraphView({ graph, onAct }: Props) {
         type="button"
         className={className}
         style={style}
+        title={title}
         aria-label={action.label}
         onClick={() => onAct(action)}
         onMouseEnter={() => setHovered(shown.id)}

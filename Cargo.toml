@@ -37,6 +37,7 @@ mozaic-schedules = { path = "crates/mozaic-schedules" }
 mozaic-sketch = { path = "crates/mozaic-sketch" }
 mozaic-terminal = { path = "crates/mozaic-terminal" }
 mozaic-test = { path = "crates/mozaic-test" }
+mozaic-threads = { path = "crates/mozaic-threads" }
 mozaic-testing = { path = "crates/mozaic-testing" }
 mozaic-todo = { path = "crates/mozaic-todo" }
 mozaic-ui = { path = "crates/mozaic-ui" }

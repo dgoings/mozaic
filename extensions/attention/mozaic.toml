@@ -1,3 +1,6 @@
+icon = "bell"
+color = "red"
+
 not-tools = ["clear", "dismiss", "run-finished"]
 
 [[tool]]

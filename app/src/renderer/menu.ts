@@ -40,6 +40,11 @@ export const splitCommand = (command: string, shown: boolean): SplitCommand | nu
   return { kind: arranging.resize ? "step" : "focus", direction: arranging.direction }
 }
 
+export const panelSnapped = (command: string) => {
+  const direction = /^snap-(left|right|up|down)$/.exec(command)?.[1]
+  return isDirection(direction) ? direction : null
+}
+
 export const workspaceNumbered = (command: string) => {
   const number = /^workspace-([1-9])$/.exec(command)?.[1]
   return number === undefined ? null : Number(number) - 1

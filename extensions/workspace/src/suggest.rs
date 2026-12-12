@@ -58,7 +58,9 @@ pub fn suggestion(
     let loose: Vec<(&str, &str)> = workspace
         .panels
         .iter()
-        .filter(|panel| !grouped.contains(panel.panel.as_str()))
+        .filter(|panel| {
+            !grouped.contains(panel.panel.as_str()) && !dismissed.contains(&panel.panel)
+        })
         .map(|panel| (panel.panel.as_str(), panel.kind.as_str()))
         .collect();
     let index: HashMap<&str, usize> = loose
@@ -276,6 +278,15 @@ mod tests {
         assert_eq!(why(&linked), "Opened from that terminal.");
         assert!(suggestion(&apart, &links(), &here(true), &[linked.key]).is_none());
         assert!(suggestion(&workspace(json!([])), &[], &here(false), &[]).is_none());
+    }
+
+    #[test]
+    fn a_panel_dismissed_on_its_own_stands_alone() {
+        let plain = workspace(json!([]));
+        let alone = suggestion(&plain, &[], &here(true), &["terminal:ui".to_owned()]);
+        assert!(alone.is_none());
+        let found = suggestion(&plain, &links(), &here(true), &["terminal:ui".to_owned()]).unwrap();
+        assert_eq!(found.panels, ["terminal:api", "file:plan"]);
     }
 
     #[test]

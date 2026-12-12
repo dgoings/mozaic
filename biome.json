@@ -8,6 +8,7 @@
       "!prototypes",
       "!**/generated",
       "!**/fixtures",
+      "!**/grammars",
       "!**/*.md",
       "!extensions/ds9/link",
       "!packages/ds9-carrier/runtime/package-lock.json"

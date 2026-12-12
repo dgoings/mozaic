@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 import type { Action, Block, Card, Choice, SectionHeading, Sent } from "../generated/mozaic_ui.ts"
 import { ActivityView } from "./ActivityView.tsx"
 import { AskButton, BUSY } from "./AskButton.tsx"
@@ -31,6 +31,7 @@ import { BannerView, FactsView, HeaderView, HeadlineView } from "./KitPage.tsx"
 import { CodeView, MarkdownView, ProseView, TableView } from "./KitProse.tsx"
 import { ListingView } from "./ListingView.tsx"
 import { MadeBarView } from "./MadeBar.tsx"
+import { pageLanguage } from "./markdown.ts"
 import { OpenedView } from "./OpenedView.tsx"
 import { OutputView } from "./OutputView.tsx"
 import { PagesView } from "./PagesView.tsx"
@@ -41,7 +42,9 @@ import { Problem } from "./Problem.tsx"
 import { ProgressView } from "./ProgressView.tsx"
 import { pageSpans } from "./pages.ts"
 import { merged, type Placed } from "./places.ts"
+import { isProseField } from "./prose.ts"
 import { argued, requested } from "./requests.ts"
+import { labelAt } from "./rowTime.ts"
 import { SectionView } from "./SectionView.tsx"
 import { StepsView } from "./StepsView.tsx"
 import { StoredBlocks } from "./StoredBlocks.tsx"
@@ -64,6 +67,7 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
   const [problem, setProblem] = useState<string>()
   const [pending, setPending] = useState<string>()
   const [narrowing, setNarrowing] = useState<Narrowing>(EVERYTHING)
+  const language = useMemo(() => pageLanguage(blocks), [blocks])
   const filterAt = blocks.findIndex((block) => block._tag === "filter")
   const narrowed = (at: number) => filterAt >= 0 && at > filterAt
   const filtered = blocks.flatMap((block, at) => {
@@ -112,13 +116,15 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
         />
       )
     if (block._tag === "heading") return <h3 key={key}>{block.value}</h3>
-    if (block._tag === "markdown") return <MarkdownView key={key} text={block.value} />
+    if (block._tag === "markdown") return <MarkdownView key={key} text={block.value} language={language} />
     if (block._tag === "code") return <CodeView key={key} code={block} />
     if (block._tag === "tabs") return <TabsView key={key} tabs={block} onChoose={chooser(block)} />
     if (block._tag === "table") return <TableView key={key} table={block} />
     if (block._tag === "output") return <OutputView key={key} output={block} />
     if (block._tag === "prose")
-      return <ProseView key={key} connection={connection} stream={stream} pkg={pkg} prose={block} />
+      return (
+        <ProseView key={key} connection={connection} stream={stream} pkg={pkg} prose={block} onProblem={setProblem} />
+      )
     if (block._tag === "diff") return <DiffView key={key} diff={block} />
     if (block._tag === "steps")
       return <StepsView key={key} connection={connection} stream={stream} pkg={pkg} steps={block} />
@@ -137,7 +143,7 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
     if (block._tag === "web")
       return (
         <div key={key} className="kit-web">
-          <WebView connection={connection} stream={stream} pkg={pkg} page={block} />
+          <WebView connection={connection} stream={stream} pkg={pkg} page={block} block={key} />
         </div>
       )
     if (block._tag === "activity")
@@ -160,7 +166,7 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
       return (
         <div key={key} className="offered-row">
           <span className={`dot ${block.tone ?? "idle"}`} aria-hidden="true" />
-          <span className="grow">{block.label}</span>
+          <span className="grow">{labelAt(block.label, block.at)}</span>
           {block.detail && <span className="hint">{block.detail}</span>}
           {block.panel && <PanelChip connection={connection} panel={block.panel} onProblem={setProblem} />}
         </div>
@@ -174,6 +180,7 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
           chips={counted(block, filtered, narrowing.text)}
           narrowing={narrowing}
           onNarrow={setNarrowing}
+          onSend={act}
         />
       )
     if (block._tag === "listing")
@@ -208,7 +215,16 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
       return <FileTreeView key={key} connection={connection} stream={stream} pkg={pkg} tree={block} />
     if (block._tag === "choice") return <ChoiceView key={key} choice={block} onChoose={chooser(block)} />
     if (block._tag === "form")
-      return <FormView key={key} draft={draftKey(stream, key, block)} form={block} pending={pending} onAct={act} />
+      return (
+        <FormView
+          key={key}
+          draft={draftKey(stream, key, block)}
+          form={block}
+          pending={pending}
+          onAct={act}
+          answering={{ connection, stream }}
+        />
+      )
     if (block._tag === "menu")
       return (
         <span key={key} className="kit-menu">
@@ -315,6 +331,7 @@ export function KitBlocks({ connection, stream, pkg, blocks, className = "offere
           label={block.label}
           placeholder={placeholder}
           busy={pending === block.label}
+          lines={isProseField(field)}
           onSend={(text) =>
             act({ label: block.label, request, payload: merged(payload, field, text), strm: block.strm, confirm: null })
           }

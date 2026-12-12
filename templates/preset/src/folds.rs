@@ -18,6 +18,7 @@ fn row(logged: &CommandNoted) -> Block {
         label: logged.command.clone(),
         detail: Some(logged.folder.clone()),
         panel: None,
+        at: None,
     })
 }
 

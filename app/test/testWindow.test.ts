@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  daemonWaitAttempts,
   isTestWindow,
   leftBehind,
   parseProcesses,
@@ -20,6 +21,16 @@ describe("a test window", () => {
   it("isn't one without the test flag", () => {
     expect(isTestWindow({ MOZAIC_DATA_DIR: "/tmp/mz-see/data" })).toBe(false)
     expect(isTestWindow({ [TEST_WINDOW]: "0", MOZAIC_DATA_DIR: "/tmp/mz-see/data" })).toBe(false)
+  })
+})
+
+describe("how long a window waits for its daemon to answer", () => {
+  it("is two minutes for a test window, whose daemon may start slowly on the efficiency cores", () => {
+    expect(daemonWaitAttempts(true) * 50).toBe(120_000)
+  })
+
+  it("stays ten seconds for a window you use", () => {
+    expect(daemonWaitAttempts(false) * 50).toBe(10_000)
   })
 })
 

@@ -20,6 +20,7 @@ pub fn branch_entries(branches: &[Branch]) -> Vec<Entry> {
                 request: SWITCH.to_owned(),
                 payload: json!({"name": branch.name, "create": false}).to_string(),
             }),
+            fold: None,
         })
         .chain([Entry {
             label: "New branch…".to_owned(),
@@ -31,6 +32,7 @@ pub fn branch_entries(branches: &[Branch]) -> Vec<Entry> {
                 field: "name".to_owned(),
                 placeholder: "New branch name".to_owned(),
             }),
+            fold: None,
         }])
         .collect()
 }

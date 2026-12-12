@@ -21,6 +21,15 @@ interface types {
     source: option<string>,
   }
 
+  /// A picture shown to the agent with a prompt, kept in Mozaic's content store.
+  record picture {
+    /// What it's called, such as Screenshot of Extensions, Pasted picture, or a dropped file's name.
+    name: string,
+    /// Its kind, such as `image/png`.
+    mime: string,
+    image: content-ref,
+  }
+
   record config-choice {
     value: string,
     name: string,
@@ -357,6 +366,74 @@ interface types {
     send-at: option<u64>,
   }
 
+  /// The files a turn touched.
+  record touched {
+    paths: list<string>,
+    inputs: list<content-ref>,
+  }
+
+  /// An agent you can hand something to: a terminal, its folder, the workspace it's in, and how its Claude stands.
+  record agent-listed {
+    terminal: string,
+    /// The terminal as Claude in `name` says it, its folder's name.
+    name: string,
+    folder: string,
+    workspace: string,
+    workspace-name: string,
+    /// Whether it's in the workspace of whoever asked.
+    here: bool,
+    /// How it stands in words, such as Working, Waiting on you, Idle, or Stopped; No session when no Claude has started there.
+    state: string,
+  }
+
+  /// What a thread asks an agent: who said it and what, with the words the thread is on and where they are.
+  record thread-question {
+    /// The thread, as its extension knows it.
+    thread: string,
+    /// The stream the thread is on, which the answer goes back to.
+    strm: string,
+    /// Who said it, as the turn is signed.
+    author: string,
+    /// Where the words are, such as a file and line, or a page's name.
+    place: string,
+    /// The words the thread is on.
+    quote: string,
+    /// What was said.
+    text: string,
+    /// Said as a reply in a thread that already has comments.
+    reply: bool,
+  }
+
+  /// The agent a thread's question went to.
+  record thread-agent {
+    terminal: string,
+    /// Who it signs its answers as, such as Claude in explorer.
+    name: string,
+    /// The folder it works in.
+    folder: string,
+  }
+
+  /// Who a turn's message came from, when its answer is wanted back when the turn ends.
+  record owed-answer {
+    terminal: string,
+    name: string,
+    /// Where the turn started in the log, so what it said can be read.
+    seq: u64,
+    /// The request that sent the message, which the answer is caused by.
+    request: string,
+    /// When the turn started, in milliseconds since 1970.
+    started-at: u64,
+  }
+
+  /// A command Claude Code offers in a session: a skill, or one of its own.
+  record offered-command {
+    /// Without the leading `/`, such as `pr-tour` or `ao-sdlc:plan`.
+    name: string,
+    description: string,
+    /// What it takes, such as `[PR number or URL]`.
+    hint: option<string>,
+  }
+
   record turn {
     turn: u32,
     seq: u64,
@@ -365,6 +442,10 @@ interface types {
     context-note: option<string>,
     attachment: option<attachment>,
     excerpts: list<excerpt>,
+    /// The pictures that went with it, in the order they were attached.
+    pictures: list<picture>,
+    /// Who sent the message that started it, such as Claude in explorer, when another Claude did.
+    sent-by: option<string>,
     parts: list<part>,
     tools: list<tool>,
     asking: list<ask>,
@@ -391,6 +472,12 @@ interface types {
   record attached-excerpt {
     key: string,
     excerpt: excerpt,
+  }
+
+  /// A picture attached to the terminal's Claude field, by its key.
+  record attached-picture {
+    key: string,
+    picture: picture,
   }
 
   enum prompted {
@@ -456,7 +543,7 @@ interface types {
 }
 
 interface facts {
-  use types.{attachment, excerpt, config-option, content-ref, file-change, tool-call, provider, provider-pick, provider-status, usage, cost, ask, attached-excerpt, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry, session-down-how};
+  use types.{offered-command, attachment, excerpt, picture, config-option, content-ref, file-change, tool-call, provider, provider-status, usage, cost, ask, attached-excerpt, attached-picture, question, question-answer, question-reply, subagent-state, usage-limit, limit-window, plan-entry, agent-listed, provider-pick, session-down-how};
 
   /// An agent provider was offered, such as Claude, with how to start it.
   record provider-ready {
@@ -531,6 +618,11 @@ interface facts {
     reason: string,
   }
 
+  /// A session announced the commands it offers, again whenever they change.
+  record commands-offered {
+    commands: list<offered-command>,
+  }
+
   /// A session moved to another mode, such as one that asks before each edit or one that plans first.
   record mode-changed {
     mode: string,
@@ -599,6 +691,64 @@ interface facts {
 
   /// You sent `text` while a turn was running, and it waits for that turn to end, since the agent couldn't take it into the turn, such as a prompt with a command's output attached: it starts the next turn, whose `turn-started` the same request causes.
   record prompt-queued {
+    text: string,
+  }
+
+  /// A Send to card opened on its own stream, about what you picked, with the agents it could go to and the one picked at first.
+  record send-opened {
+    excerpt: option<excerpt>,
+    /// The terminal the selection came from, which the card leaves out of its list.
+    origin: option<string>,
+    agents: list<agent-listed>,
+    picked: option<string>,
+  }
+
+  /// What a Send to card sent went to `text`, such as Claude in explorer, so the card says so instead of offering to send again.
+  record send-done {
+    text: string,
+  }
+
+  /// You picked the agent a Send to card sends to.
+  record send-picked {
+    terminal: string,
+  }
+
+  /// This terminal's Claude, in turn `turn`, sent a message to the agent in terminal `terminal`, by `request`, naming it `asked` as it did and `name` as Claude in `name` says it; `reply` says it wants the answer back.
+  record message-sent {
+    turn: u32,
+    request: string,
+    asked: string,
+    terminal: string,
+    name: string,
+    reply: bool,
+  }
+
+  /// The answer to the message sent by `request` came back from Claude in `name`, `took-ms` after it was sent.
+  record answer-heard {
+    request: string,
+    name: string,
+    took-ms: u64,
+  }
+
+  /// Turn `turn` began with a message another Claude sent, by `request`: the turn is signed with `name`, and `reply` says whether its answer goes back when the turn ends.
+  record message-received {
+    turn: u32,
+    request: string,
+    terminal: string,
+    name: string,
+    reply: bool,
+  }
+
+  /// Turn `turn`'s answer went back to the Claude that sent the message it answers.
+  record message-answered {
+    turn: u32,
+  }
+
+  /// The turn a thread's question began ended, and its last message, `text`, is the answer of `name`, such as Claude in explorer, to thread `thread` on `stream`.
+  record thread-answered {
+    thread: string,
+    strm: string,
+    name: string,
     text: string,
   }
 
@@ -671,6 +821,17 @@ interface facts {
     attached: attached-excerpt,
   }
 
+  /// A picture was attached to the terminal's Claude field, sent with the next prompt. Removing it sends `excerpt-detached` with its key.
+  record picture-attached {
+    attached: attached-picture,
+  }
+
+  /// These pictures went with the prompt or steering of turn `turn`, after its text.
+  record pictures-sent {
+    turn: u32,
+    pictures: list<picture>,
+  }
+
   /// An excerpt was removed from the terminal's Claude field before it was sent.
   record excerpt-detached {
     key: string,
@@ -719,6 +880,13 @@ interface facts {
   /// Claude opened panel `panel` beside this terminal, as the window tells it once the panel is placed.
   record panel-opened {
     panel: string,
+  }
+
+  /// Turn `turn`'s answer, a skill's, ran to `lines` lines, so it was written to `path` and opened in a panel beside the terminal, and the turn keeps its first line.
+  record answer-moved {
+    turn: u32,
+    lines: u32,
+    path: string,
   }
 
   /// You saw the panels `panels` Claude opened, by clicking their notice or dismissing it.
@@ -797,10 +965,12 @@ interface live {
 }
 
 interface requests {
-  use types.{attachment, content-ref, excerpt, config-set, prompted, tool-part, subagent-part, memory-reading};
+  use types.{attachment, content-ref, excerpt, config-set, prompted, tool-part, subagent-part, agent-listed, thread-question, thread-agent, memory-reading};
   use mozaic:ui/section@0.1.0.{entry, choice-option, item};
   use mozaic:ui/selection-action@0.1.0.{selection};
+  use mozaic:ui/section@0.1.0.{here};
   use mozaic:ui/shell-command@0.1.0.{printed};
+  use mozaic:ui/input-mode@0.1.0.{menu-group};
 
   /// Wants the terminal's agent session started in the folder `cwd`, so it's ready before you send a prompt.
   agent-wanted: func(cwd: string) -> result<_, string>;
@@ -822,6 +992,10 @@ interface requests {
   attach: func(selection: selection) -> result<_, string>;
   /// Removes an attachment from this terminal's Claude field.
   detach: func(key: string) -> result<_, string>;
+  /// Attaches the picture in the file at `path`, such as one pasted or dropped into Claude's field, to this terminal's field, sent with your next prompt. `name` is what it's called, or its file's name when left out. It reads the file and keeps the picture in Mozaic's store.
+  attach-picture: func(path: string, name: option<string>) -> result<_, string>;
+  /// Attaches the picture the window took of a panel, `selection`'s `picture`, to the Claude field of the terminal its panel goes with, as Screenshot of its title, answering where it went.
+  attach-capture: func(selection: selection, text: string) -> result<string, string>;
   /// Tells Claude `text` about what you selected, in the terminal its panel goes with, answering where it went.
   tell-claude: func(selection: selection, text: string) -> result<string, string>;
   /// Asks Claude your quick question about what you selected, in the terminal its panel goes with.
@@ -830,8 +1004,26 @@ interface requests {
   add-to-prompt: func(selection: selection, text: string) -> result<string, string>;
   /// What you selected or right-clicked as Claude gets it, for the clipboard: where it's from, then its text in a code fence, or a whole file's path. A command brings its output and one of Claude's turns its whole reply.
   copy-as-context: func(selection: selection, text: string) -> result<string, string>;
+  /// Opens the Send to card about what you selected or right-clicked, `selection`, listing every agent you can hand it to.
+  send-to-about: func(selection: selection, text: string) -> result<string, string>;
+  /// Opens the Send to card about the panel in front of you in `here`.
+  open-send-to: func(here: option<here>) -> result<_, string>;
+  /// Starts a Send to card on a new panel's stream, about `excerpt` from panel `near`, listing the agents it could go to, those in `near`'s workspace first and `near` itself left out when it's a terminal.
+  start-send-to: func(excerpt: option<excerpt>, near: option<string>) -> result<_, string>;
+  /// Picks the agent a Send to card sends to, from the list's `values`.
+  pick-send-to: func(values: list<string>) -> result<_, string>;
+  /// Sends `excerpt`, unless `context` is empty because you took it out, with your note `text`, to terminal `to`'s agent, and answers where it went.
+  send-from-card: func(to: string, excerpt: option<excerpt>, text: string, context: string) -> result<string, string>;
+  /// Hands a message to Claude in another terminal, which reads it as from the Claude that sent it. `to` is a terminal's id or its name as agent_agents lists it, `text` is what to say, `quote` is text to hand over with it, shown as a quote, and `reply` true hears the other's answer back, handed to you when its turn ends, so say so only when you need it. A message to a Claude mid-turn waits for that turn to end. At most 10 messages go in one turn.
+  send-to: func(to: string, text: string, quote: option<string>, reply: option<bool>) -> result<string, string>;
+  /// Every agent you can hand something to: each terminal in every workspace, with its folder and how its Claude stands, those in this terminal's workspace first. A terminal with no Claude yet is listed as No session.
+  agents: func() -> result<list<agent-listed>, string>;
+  /// Asks Claude about the words a thread is on, as that thread's question: in the terminal `to`, or else the one panel `near` goes with. The turn is signed with whoever said it, and when it ends its last message comes back as `thread-answered` on this terminal's stream. A Claude mid-turn takes it after that turn.
+  ask-in-thread: func(question: thread-question, near: option<string>, to: option<string>) -> result<thread-agent, string>;
   /// The terminal a panel's selections go to, as an item whose menu switches it to another in the workspace.
   claude-target: func(panel: string) -> result<item, string>;
+  /// The terminal a panel's threads are put to, as an item whose menu switches it to another: this workspace's terminals, or with `everyone` every agent with its state and folder, the agents of other workspaces under a heading that folds. A thread honors a terminal in another workspace that `link-terminal` made the panel's.
+  thread-target: func(panel: string, everyone: bool) -> result<item, string>;
   /// Makes `terminal` the one panel `panel`'s selections go to.
   link-terminal: func(panel: string, terminal: string) -> result<_, string>;
   /// Asks Claude to carry on turn `turn`, a restart cut off, right now: Send now on the countdown, or Continue.
@@ -864,6 +1056,10 @@ interface requests {
   provider-choices: func() -> result<list<choice-option>, string>;
   /// The providers you can run this terminal's agent with, each a menu entry that chooses it in the terminal, marking the one in use: the session bar's provider menu and ⌘P's Use a provider in this terminal.
   provider-picks: func() -> result<list<entry>, string>;
+  /// The files `text`, a path or a file name from a reply of turn `turn`, names, as full paths, best match first. It looks first at the files the turn read, edited, or wrote that end with it, then in `folder`, then in the folder's git repository for files that end with it, nearest `folder` first, and for a full path that is gone, such as a removed worktree's, the repository's file at the end of it. Only the first of those that finds any answers; none found answers an empty list.
+  resolve-path: func(text: string, folder: string, turn: u32) -> result<list<string>, string>;
+  /// The menu over Claude's field while you type `/`: the commands Claude Code offers in the terminal's session whose name or description holds `text` after its `/`, grouped by where each lives: This project (a skill in a `.claude/skills` or `.claude/commands` folder at or above `cwd`), Yours (in `~/.claude`), Plugins (named `plugin:skill`), and Claude Code's own, leaving out those Mozaic has a control for. Groups with nothing in them are left out.
+  skill-menu: func(text: string, cwd: string) -> result<list<menu-group>, string>;
   /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
   /// `mozaic sessions`: lists each agent session on its own line with its panel, provider, state, and when that last changed, or as JSON with `--json`.
@@ -878,19 +1074,19 @@ interface requests {
 
 interface folds {
   use facts.{
-    provider-ready, provider-changed, session-started, session-ended, mode-changed, options-changed, usage-changed,
+    provider-ready, provider-changed, session-started, session-ended, mode-changed, commands-offered, options-changed, usage-changed,
     session-failed, session-restarted, session-lost, carry-on-planned, carry-on-cancelled, carry-on-sent, carry-on-dismissed,
     turn-started, turn-opened, text-added, steered, prompt-queued, tool-called, tool-updated,
     permission-asked, permission-answered, question-asked, question-answered, answer-changed, turn-finished, turn-interrupted,
-    excerpt-attached, excerpt-detached, attachments-sent,
-    subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, opened-seen,
+    excerpt-attached, picture-attached, pictures-sent, excerpt-detached, attachments-sent, send-opened, send-picked, send-done, message-received, message-sent, answer-heard, message-answered,
+    subagent-started, subagent-changed, subagent-progressed, subagent-began, plan-updated, thought-heard, panel-opened, answer-moved, opened-seen,
     command-started, command-finished, limit-read, limit-reset, subagent-cost, provider-chosen, default-provider, automatic-picked, providers-listed,
     session-live, session-down, session-stopped
   };
 }
 
 interface queries {
-  use types.{attached-excerpt, carry-on, mid-work, provider, provider-status, said, session, session-row, subagent, turn, turn-question, usage-limit};
+  use types.{attached-excerpt, attached-picture, offered-command, carry-on, mid-work, provider, provider-status, said, session, subagent, touched, turn, turn-question, usage-limit, owed-answer, session-row};
   use mozaic:ui/streams@0.1.0.{stream-item};
   use mozaic:ui/section@0.1.0.{step};
   use mozaic:ui/input-mode@0.1.0.{field-attachment, bar-item};
@@ -913,8 +1109,12 @@ interface queries {
   current-session: func() -> option<session>;
   /// Why the terminal's agent session was stopped, while its process is gone and its conversation waits to resume when you next type to it. Nothing while it runs, once it ends, or before one has started.
   stopped-session: func() -> option<string>;
+  /// The commands Claude Code last offered in this terminal's session, in the order it listed them.
+  offered-commands: func() -> list<offered-command>;
   /// The latest `count` turns of the terminal's session, oldest first, each with its prompt, text, tool calls, and status.
   last-turns: func(count: u32) -> list<turn>;
+  /// The files turn `turn` read, edited, or wrote, in the order it first touched them, at most 200: the full paths its tool calls and changes name, and the inputs of the calls that name none, since a call's path often arrives with its input.
+  turn-files: func(turn: u32) -> touched;
   /// The latest `count` turns as entries in the terminal's stream, oldest first. A run of tool calls is one line saying what it did, with only the calls waiting on you or still running, so a turn costs the same to draw however many tool calls it holds.
   items: func(count: u32) -> list<stream-item>;
   /// Every tool call in the `run`th run of the turn that started at `seq` in the log, counted from 0, drawn as steps, at most its latest 100: what a run shows once you open it.
@@ -925,6 +1125,8 @@ interface queries {
   attached: func() -> list<field-attachment>;
   /// The same, with each excerpt, as the next prompt sends them.
   attached-excerpts: func() -> list<attached-excerpt>;
+  /// The pictures attached to this terminal's Claude field, as the next prompt sends them.
+  attached-pictures: func() -> list<attached-picture>;
   /// What you asked Claude in this terminal, newest first, the same question asked twice in a row once: Claude's field's history.
   prompts: func() -> list<string>;
   /// Whether the agent is working on a turn in this terminal, or a turn holding its subagents is still open, so closing the terminal asks first.
@@ -939,6 +1141,12 @@ interface queries {
   subagents: func() -> list<subagent>;
   /// The turn a restart cut off that still waits to be carried on, with what Claude would be told and whether Mozaic may carry on by itself at `now`, in milliseconds since 1970. Nothing once it's carried on, dismissed, or another turn started.
   carrying-on: func(now: u64) -> option<carry-on>;
+  /// The Send to card's body: the agents to pick from, then your note.
+  send-card: func() -> list<block>;
+  /// What the Send to card is about, so opening one again brings it in front. Nothing before it's started.
+  send-card-key: func() -> option<string>;
+  /// Who sent the message that started turn `turn`, when they want its answer back and it hasn't gone yet. Nothing otherwise.
+  answer-due: func(turn: u32) -> option<owed-answer>;
   /// The prompts that waited behind the turn a restart cut off, which go after it once the session is back. Nothing otherwise.
   queued-prompts: func() -> list<string>;
   /// How Claude stands in this terminal, for the line above its field and the dot on its title bar and tab: working, waiting on you, idle, or stopped, with when its turn began, what it's doing, when it last said anything, and which step of its own plan it's on. Nothing before a session.
@@ -1003,6 +1211,11 @@ interface settings {
     critical,
   }
 
+  enum long-skill-answers {
+    in-a-panel,
+    in-the-turn,
+  }
+
   /// Claude in your terminals: which provider runs it, its session bar, how its turns show, and what it's asked about selected text.
   record settings {
     /// The provider that runs the agent, with how each is doing. Automatic takes the one offered last.
@@ -1025,6 +1238,10 @@ interface settings {
     mozaic-tools: bool,
     /// Let Claude use Mozaic's read-only tools, like reading what a terminal ran, without asking each time. Tools that change something still ask. Starts with the next session.
     quiet-reads: bool,
+    /// Have Claude rename each panel it opens to a short title that says what the panel shows for the task at hand, and let it rename those without asking. Starts with the next session.
+    name-opened-panels: bool,
+    /// Once Claude's answer ends, open each place in the code it names, a path and line, as an excerpt beside the terminal. Clicking a path and line in an answer opens one either way.
+    open-excerpts: bool,
     /// Run Claude inside a terminal's container when the terminal runs in Docker, so its commands run there too. Sign in once by running claude in a container terminal.
     inside-containers: bool,
     /// Tell Claude when a command it ran in one of your terminals finishes, with how it ended and how long it took: into the turn it's working on, or starting one when it's idle.
@@ -1034,6 +1251,8 @@ interface settings {
     no-activity-after: seconds,
     /// How a panel Claude opens beside a terminal is announced: as a line in the turn under the call that opened it, or as a chip floating above the prompt. It stays until your next prompt.
     opened-notice: opened-notice,
+    /// Where a skill's answer longer than 40 lines shows: written to a file and opened in a panel beside the terminal, with the turn keeping its first line, or in the turn as any answer is.
+    long-skill-answers: long-skill-answers,
     /// When a restart cuts a turn off, ask Claude to carry on after a few seconds, unless you cancel. Off, the turn offers Continue instead.
     carry-on-a-cut-off-turn: bool,
     /// How long to wait, after a restart cuts a turn off, before asking Claude to carry on, so you can cancel first.
@@ -1050,7 +1269,7 @@ interface settings {
 }
 
 interface reacts {
-  use facts.{provider-ready, provider-wanted};
+  use facts.{provider-ready, turn-finished, turn-interrupted, provider-wanted};
   use mozaic:terminal/facts@0.6.0.{
     session-started as terminal-session-started, session-ended as terminal-session-ended, block-started, block-finished
   };

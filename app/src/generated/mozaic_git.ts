@@ -51,6 +51,14 @@ export type SwitchBranch = typeof SwitchBranch.Type
 export const SwitchBranchReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Null }), Schema.TaggedStruct("err", { value: WitString })])
 export type SwitchBranchReply = typeof SwitchBranchReply.Type
 
+export const RepoOf = Schema.Struct({
+  path: WitString,
+})
+export type RepoOf = typeof RepoOf.Type
+
+export const RepoOfReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.NullOr(Repo) }), Schema.TaggedStruct("err", { value: WitString })])
+export type RepoOfReply = typeof RepoOfReply.Type
+
 export const BranchMenu = Schema.Struct({})
 export type BranchMenu = typeof BranchMenu.Type
 
@@ -78,6 +86,7 @@ export const facts = {
 export const requests = {
   "mozaic:git/branches": { payload: Branches, reply: BranchesReply },
   "mozaic:git/switch-branch": { payload: SwitchBranch, reply: SwitchBranchReply },
+  "mozaic:git/repo-of": { payload: RepoOf, reply: RepoOfReply },
   "mozaic:git/branch-menu": { payload: BranchMenu, reply: BranchMenuReply },
 } as const
 

@@ -361,6 +361,8 @@ mod tests {
             context_note: None,
             attachment: None,
             excerpts: Vec::new(),
+            pictures: Vec::new(),
+            sent_by: None,
             parts,
             tools,
             asking: Vec::new(),

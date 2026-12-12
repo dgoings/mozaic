@@ -19,6 +19,7 @@ import {
   AddPanel,
   ColorGroup,
   CreateWorkspace,
+  DismissSuggestion,
   JoinGroup,
   LeaveGroup,
   type Link,
@@ -57,6 +58,7 @@ import {
   CLOSE_WORKSPACE,
   COLOR_GROUP,
   CREATE_WORKSPACE,
+  DISMISS_SUGGESTION,
   JOIN_GROUP,
   LEAVE_GROUP,
   LINK_PANEL,
@@ -69,7 +71,7 @@ import {
   RENAME_PANEL,
   UNLINK_GROUP,
 } from "./hosts.ts"
-import { APP, TERMINAL } from "./kinds.ts"
+import { APP, SKETCH, TERMINAL } from "./kinds.ts"
 import { ownPanels } from "./pool.ts"
 import { answered } from "./requests.ts"
 import { members, opened, preferred, type TabState } from "./tabs.ts"
@@ -205,6 +207,13 @@ export const colorGroup = (connection: Connection, workspace: string, group: str
 export const linkPanel = (connection: Connection, panel: string, terminal: string) =>
   answered(pool(connection), LINK_PANEL, toJson(Schema.encodeSync(LinkPanel)({ panel, terminal })))
 
+export const standAlone = (connection: Connection, workspace: string, panel: string) =>
+  answered(
+    pool(connection),
+    DISMISS_SUGGESTION,
+    toJson(Schema.encodeSync(DismissSuggestion)({ workspace, key: panel })),
+  )
+
 export const unlinkGroup = (connection: Connection, workspace: string, group: string) =>
   answered(pool(connection), UNLINK_GROUP, toJson(Schema.encodeSync(UnlinkGroup)({ workspace, group })))
 
@@ -302,7 +311,7 @@ export const newOfferedPanel = async (
 
 export type WantedPanel = PanelWanted & { readonly second: boolean; readonly claude: boolean }
 
-export type Batch = Spread & { readonly group: Promise<string | undefined> }
+export type Batch = Spread & { readonly group: Promise<string | undefined>; readonly preview?: boolean }
 
 export type Spreads = Map<string, Batch>
 
@@ -327,6 +336,14 @@ const decodePreview = Schema.decodeUnknownOption(
 const asksPreview = (args: string) => Option.isSome(decodePreview(args))
 
 const previewable = ({ panel }: OfferedPanel) => panel.preview !== null && panel.open !== null
+
+const keptArgs = (args: string) => (asksPreview(args) ? JSON.stringify({ ...JSON.parse(args), preview: false }) : args)
+
+const continued = (batch: Batch | undefined, present: readonly Rect[], now: number) => {
+  if (batch === undefined || freshSpread(batch, now)) return batch
+  const rects = batch.rects.filter((rect) => present.some((each) => sameRect(each, rect)))
+  return rects.length === 0 ? undefined : { ...batch, rects }
+}
 
 export const keepPreview = (connection: Connection, { pkg, panel }: OfferedPanel, preview: string) =>
   panel.keep === null ? Promise.resolve() : answered({ connection, stream: preview }, `${pkg}/${panel.keep}`, "{}")
@@ -380,44 +397,64 @@ export const placeWanted = async (
   placing: Placing,
   { workspace, placed, tabs }: Into,
   kept: OfferedPanel,
-  { args, key, beside, second, claude }: WantedPanel,
+  wanted: WantedPanel,
 ) => {
+  const { key, beside, second, claude } = wanted
   const { laying, keys, links, size, spreads, now, previewing } = placing
   const showing = workspace.panels.filter(
     (panel) => panel.kind === kept.kind && key !== null && keys.get(panel.panel) === key,
   )
-  const existing = second ? undefined : preferred(tabs, showing)
   const kinds = new Map(workspace.panels.map(({ panel, kind }) => [panel, kind]))
   const owns = (panel: string) => kinds.get(panel) === TERMINAL
-  const owner = ownerOf(beside, owns, links)
+  const terminal = ownerOf(beside, owns, links)
+  const sketch = beside !== null && kinds.get(beside) === SKETCH ? beside : undefined
+  const owner = sketch ?? (claude ? terminal : undefined)
+  const args = sketch === undefined ? wanted.args : keptArgs(wanted.args)
   const sharing = previewable(kept)
   const wantsPreview = sharing && asksPreview(args)
+  const continuing =
+    wantsPreview && claude && terminal !== undefined && freshSpread(spreads.get(terminal), now())?.preview === true
+  const existing = second || continuing ? undefined : preferred(tabs, showing)
   if (existing) {
     if (sharing && !wantsPreview && previewing.has(existing.panel))
       await keepPreview(laying.connection, kept, existing.panel)
-    if (claude && owner) await noteOpened(laying.connection, owner, existing.panel)
+    if (claude && terminal && sketch === undefined) await noteOpened(laying.connection, terminal, existing.panel)
     return existing.panel
   }
-  const replaced = wantsPreview
-    ? workspace.panels.find(({ panel, kind }) => kind === kept.kind && previewing.has(panel))
-    : undefined
+  const rects = arranged([...kinds.keys()], placed)
+  const [replaced, ...extras] =
+    wantsPreview && !continuing
+      ? workspace.panels.filter(({ panel, kind }) => kind === kept.kind && previewing.has(panel))
+      : []
   if (replaced) {
     await reopenPreview(laying.connection, kept, replaced.panel, args)
-    if (claude && owner) await noteOpened(laying.connection, owner, replaced.panel)
+    for (const extra of extras) await closePanel(laying.connection, workspace.workspace, extra.panel, undefined)
+    const rect = rects.get(replaced.panel)
+    if (claude && terminal) {
+      if (rect)
+        spreads.set(terminal, {
+          origin: rect,
+          rects: [rect],
+          at: now(),
+          group: Promise.resolve(workspace.groups.find((each) => each.panels.includes(replaced.panel))?.group),
+          preview: true,
+        })
+      await noteOpened(laying.connection, terminal, replaced.panel)
+    }
     return replaced.panel
   }
-  const rects = arranged([...kinds.keys()], placed)
   const near = beside === null ? undefined : rects.get(beside)
-  if (!claude || owner === undefined) {
+  if (owner === undefined) {
     const place = besideOf(near, [...rects.values()], size)
     const panel = await newOfferedPanel(laying, workspace.workspace, kept, args, place)
-    if (owner) await linkPanel(laying.connection, panel, owner)
+    if (terminal) await linkPanel(laying.connection, panel, terminal)
     return panel
   }
   const ownerRect = rects.get(owner)
   const group = workspace.groups.find((each) => each.panels.includes(owner))
   const joined = new Set(group?.panels ?? [owner])
-  const batch = freshSpread(spreads.get(owner), now())
+  const earlier = spreads.get(owner)
+  const batch = sketch === undefined ? freshSpread(earlier, now()) : continued(earlier, [...rects.values()], now())
   const reserved = batch?.rects ?? []
   const members = [...[...joined].flatMap((panel) => rects.get(panel) ?? []), ...reserved]
   const others = [...rects]
@@ -426,17 +463,18 @@ export const placeWanted = async (
   const place = ownerRect
     ? spreadSpot(ownerRect, size, members, others, batch)
     : besideOf(near, [...rects.values()], size)
-  const joins = joining(batch, group?.group)
+  const joins = joining(freshSpread(batch, now()), group?.group)
   spreads.set(owner, {
     origin: batch?.origin ?? place,
     rects: [...reserved, place],
     at: now(),
     group: joins.ready,
+    preview: wantsPreview,
   })
   const panel = await newOfferedPanel(laying, workspace.workspace, kept, args, place)
-  await linkPanel(laying.connection, panel, owner)
+  if (terminal) await linkPanel(laying.connection, panel, terminal)
   await groupFor(placing, workspace.workspace, owner, panel, joins)
-  await noteOpened(laying.connection, owner, panel)
+  if (sketch === undefined) await noteOpened(laying.connection, owner, panel)
   return panel
 }
 

@@ -1,11 +1,12 @@
 import { Dropdown } from "./Dropdown.tsx"
+import type { Folding } from "./options.ts"
 
 export type Choice = {
   readonly label: string
   readonly description?: string | null
   readonly current: boolean
   readonly run: () => void
-}
+} & Partial<Folding>
 
 type Props = {
   readonly text: string
@@ -40,7 +41,8 @@ export function Segment({ text, detail, title, name, tone, choices, onOpen }: Pr
         value: String(index),
         name: choice.label,
         description: choice.description ?? null,
-        group: null,
+        group: choice.group ?? null,
+        fold: choice.fold,
       }))}
       className={className}
       title={title}

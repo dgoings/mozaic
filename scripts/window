@@ -1,5 +1,5 @@
 #!/bin/sh
 set -e
 here="$(dirname "$0")"
-bun "$here/../app/scripts/build.ts" > /dev/null
-exec bun "$here/../app/e2e/window.ts" "$@" < /dev/null
+"$here/heavy" bun "$here/../app/scripts/build.ts" > /dev/null
+exec taskpolicy -c background bun "$here/../app/e2e/window.ts" "$@" < /dev/null

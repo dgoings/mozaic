@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   CLOSE,
   panelArranged,
+  panelSnapped,
   splitCommand,
   useCloses,
   useClosesFirst,
@@ -90,6 +91,13 @@ describe("menu commands", () => {
     expect(panelArranged("resize-down")).toEqual({ resize: true, direction: "down" })
     expect(panelArranged("move-sideways")).toBeNull()
     expect(panelArranged("next-panel")).toBeNull()
+  })
+
+  it("snap the panel you're in to a half of the view", () => {
+    expect(panelSnapped("snap-left")).toBe("left")
+    expect(panelSnapped("snap-down")).toBe("down")
+    expect(panelSnapped("snap-sideways")).toBeNull()
+    expect(panelSnapped("move-left")).toBeNull()
   })
 })
 

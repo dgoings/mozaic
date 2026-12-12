@@ -267,15 +267,17 @@ interface requests {
   add-extension: func(url: string) -> result<string, string>;
   /// Builds your extension `name` and runs its tests with mozaic test. Answers with cargo's summary.
   run-tests: func(name: string) -> result<string, string>;
-  /// Asks Claude to review your changes to the shipped extension `name` and offer them upstream as a pull request that carries the review, in a terminal in the copy's folder, opening its workspace when none has one. Answers with where it went; the pull request is recorded when Claude has opened it.
+  /// Asks your agent to review your changes to your copy of Mozaic's extension `name` and offer them back as a pull request that carries the review, in a terminal in the copy's folder, opening its workspace when none has one. Answers with where it went; the pull request is recorded when your agent has opened it.
   offer-upstream: func(name: string) -> result<string, string>;
   /// Moves your copy of the shipped extension `name` to the Trash, so the shipped one runs again. Answers with what the CLI said.
   reset: func(name: string) -> result<string, string>;
-  /// Asks Claude to merge Mozaic's newer shipped `name` into your copy, in a terminal in the copy's folder, opening its workspace when none has one. Answers with where it went.
+  /// Asks your agent to merge Mozaic's newer `name` into your copy, in a terminal in the copy's folder, opening its workspace when none has one. Answers with where it went.
   merge: func(name: string) -> result<string, string>;
   /// Opens the workspace of your copy `name`, or makes it when there is none, so your agent changes the copy in its terminal. Answers with where it went.
   change-copy: func(name: string) -> result<string, string>;
-  /// Asks Claude to fix what your extension `name`'s last build or test run found, in a terminal in its folder, opening its workspace when none has one. Answers with where it went.
+  /// Asks your agent to change Mozaic's extension `name` in a new branch of Mozaic's checkout, as Core changes says, in a terminal in its folder there, opening a workspace for it when none has one, and makes no copy. Refuses when Core changes says your own copy. Answers with where it went.
+  change-core: func(name: string) -> result<string, string>;
+  /// Asks your agent to fix what your extension `name`'s last build or test run found, in a terminal in its folder, opening its workspace when none has one. Answers with where it went.
   fix: func(name: string) -> result<string, string>;
   /// Opens the Send feedback panel, about the extension of the panel in front of you in `here`.
   open-feedback: func(here: option<here>) -> result<_, string>;
@@ -285,6 +287,8 @@ interface requests {
   start-feedback: func(about: option<string>, here: option<here>, context: option<string>) -> result<_, string>;
   /// Sends `text` to Mozaic's GitHub as an issue about `about`, an extension's name or `window`, with `context` below a rule, your Mozaic's version, and your extensions. Takes `terminal` as `change-with-claude` does, since the Send feedback panel sends both the same fields, and leaves it out. Answers with its address.
   send-feedback: func(text: string, about: string, context: option<string>, terminal: option<string>) -> result<string, string>;
+  /// Answers with the exact text `send-feedback` would send as an issue for these fields, built by the same code, sending nothing, so the Send feedback panel can show what's sent before you send it.
+  preview-feedback: func(text: string, about: string, context: option<string>, terminal: option<string>) -> result<string, string>;
   /// Sends `text` as `send-feedback` does, then asks Claude to make the change in your copy of the extension `about`, with `context`, customizing it first when you have none, so offering the copy upstream fixes the issue. Claude works in a terminal in the copy's folder, opening the copy's workspace when none has one, or, when `terminal` names a terminal Claude is running in, there, told the copy's folder. Answers with where Claude is working.
   change-with-claude: func(text: string, about: string, context: option<string>, terminal: option<string>) -> result<string, string>;
   /// Asks a deploy that is holding something back to install it now, without waiting for Claude to be quiet. Restarts every Claude when it holds agent.
@@ -343,7 +347,7 @@ interface settings {
     build: string,
     /// The repository Offer it back… sends your changes to, as a git URL. Empty means Mozaic's own, autumn-air/mozaic.
     upstream: string,
-    /// Where Change it with your agent changes a core extension: your own Customize… copy, or Mozaic's checkout itself, on a branch.
+    /// Where your agent changes one of Mozaic's extensions: in your own copy of it, or in Mozaic's checkout itself, on a branch.
     core-changes: core-changes,
   }
 }

@@ -4,7 +4,7 @@ import { isNested, opensSection } from "../src/renderer/nested.ts"
 
 const request = { _tag: "request", request: "set-option", payload: "{}" } as const
 
-const entry = (does: Entry["does"]): Entry => ({ label: "Entry", description: null, current: false, does })
+const entry = (does: Entry["does"]): Entry => ({ label: "Entry", description: null, current: false, does, fold: null })
 
 const item = (...menu: Entry[]): Item => ({
   text: "Accept edits",

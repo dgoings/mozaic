@@ -1,3 +1,6 @@
+icon = "agent"
+color = "green"
+
 [[tool]]
 function = "current-status"
 stream = "mozaic:codex"

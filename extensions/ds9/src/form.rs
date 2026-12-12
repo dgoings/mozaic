@@ -35,6 +35,7 @@ fn row(tone: Tone, label: String, detail: Option<String>) -> Block {
         label,
         detail,
         panel: None,
+        at: None,
     })
 }
 
@@ -195,6 +196,7 @@ pub fn blocks(form: &Form) -> Vec<Block> {
             fields: fields(opened),
             buttons: vec![make_button(opened)],
             off: None,
+            preview: None,
         }),
         network_line(opened),
     ]

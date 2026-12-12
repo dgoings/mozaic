@@ -1,3 +1,6 @@
+icon = "folder"
+color = "teal"
+
 not-tools = [
   "arrange-workspaces",
   "close-workspace",

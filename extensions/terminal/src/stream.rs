@@ -16,6 +16,7 @@ fn entry(label: &str, does: Does) -> Entry {
         description: None,
         current: false,
         does,
+        fold: None,
     }
 }
 

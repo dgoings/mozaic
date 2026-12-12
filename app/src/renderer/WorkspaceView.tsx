@@ -4,16 +4,19 @@ import { AsyncResult } from "effect/reactivity"
 import { type CSSProperties, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { LayoutView as Shown, TabSplit } from "../generated/mozaic_ui.ts"
 import type { Workspace } from "../generated/mozaic_workspace.ts"
-import { appPanel, dockingSide, WELCOME, WORKSPACE_ZONE } from "./apps.ts"
+import { appPanel, dockHoverOf, dockingSide, WELCOME, WORKSPACE_ZONE } from "./apps.ts"
 import {
   aboutAtom,
   appPanelAtom,
   arrangementOf,
   composerAtom,
+  dockHoverAtom,
   dockingAtom,
+  excerptAtom,
   firstLaunchAtom,
   focusedPanelAtom,
   groupColorsAtom,
+  keeperAtom,
   keysAtom,
   layoutAtom,
   lineAtom,
@@ -33,13 +36,15 @@ import {
   undockedAtom,
   workspaceViewAtom,
 } from "./atoms.ts"
-import { Canvas } from "./Canvas.tsx"
-import { arranged, besideOf, type Point } from "./canvas.ts"
+import { BranchChip } from "./BranchChip.tsx"
+import { Canvas, type Focusing } from "./Canvas.tsx"
+import { ChoiceMenu } from "./ChoiceMenu.tsx"
+import { arranged, besideOf, nearestFree, type Point, restored, viewCenter } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
 import { focusFront } from "./focus.ts"
 import { heldElsewhere } from "./grouping.ts"
 import { useHeld } from "./held.ts"
-import { APP, TERMINAL, WORKSPACE } from "./kinds.ts"
+import { APP, SKETCH, TERMINAL, WORKSPACE } from "./kinds.ts"
 import { ListView } from "./ListView.tsx"
 import { MenuBox } from "./MenuBox.tsx"
 import { type SplitCommand, splitCommand, useCloses, useMenuCommands } from "./menu.ts"
@@ -64,6 +69,7 @@ import {
   setSplit,
   setTabs,
   showAs,
+  standAlone,
   useLaying,
   type WantedPanel,
 } from "./panels.ts"
@@ -88,6 +94,8 @@ import {
   splitPane,
   synced,
 } from "./split.ts"
+import { TextSizeChip } from "./TextSizeChip.tsx"
+import { ThreadChip } from "./Threads.tsx"
 import { closed, members, NO_TABS, only, opened, stepped, type TabState, TILINGS, tiled } from "./tabs.ts"
 import { RULE } from "./textMenu.ts"
 import { useHere } from "./useHere.ts"
@@ -106,7 +114,8 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const [tools, setTools] = useState<HTMLElement | null>(null)
   const [choosing, setChoosing] = useState(false)
   const body = useRef<HTMLDivElement>(null)
-  const [focusing, setFocusing] = useState<{ readonly panel: string; readonly fit?: readonly string[] }>()
+  const shell = useRef<HTMLDivElement>(null)
+  const [focusing, setFocusing] = useState<Focusing>()
   const spreads = useRef<Spreads>(new Map())
   const previewOpening = useRef<{ readonly path: string; readonly panel: Promise<string | undefined> }>(undefined)
   const [shownAs, setShownAs] = useState<Shown>()
@@ -263,7 +272,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     const offered = offeredPanels.get(TERMINAL)
     if (!offered) return setProblem(`No installed extension draws ${TERMINAL} panels`)
     newOfferedPanel(laying, id, offered, openPayload(offered, null, hereFor(offered, where)), nextPlace())
-      .then((panel) => show(panel, null))
+      .then((panel) => show(panel))
       .catch(failed)
   }
 
@@ -276,11 +285,27 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     if (keyed) splitKeyed(keyed)
   })
 
-  const show = (panel: string, line: number | null) => {
-    if (line !== null) registry.set(lineAtom(panel), line)
-    if (tabs.active === null && view === "canvas") setFocusing({ panel })
+  const show = (panel: string, alongside?: readonly string[]) => {
+    if (tabs.active === null && view === "canvas") setFocusing({ panel, alongside })
     else openTab(panel)
   }
+
+  const keepAnswer = async (panel: string, kind: string) => {
+    const laid = await arrangementOf(registry, id)
+    const box = (body.current ?? shell.current)?.getBoundingClientRect()
+    const middle = viewCenter(restored(laid.camera), { w: box?.width ?? 0, h: box?.height ?? 0 })
+    const place = nearestFree(middle, panelSize, [...arranged(panels, laid.panels).values()])
+    await standAlone(laying.connection, id, panel)
+    await includeAt(laying, id, panel, kind, place)
+    if (view === "lst") shownAsChanged("canvas")
+    if (tabs.active !== null) change({ ...tabs, active: null })
+    setFocusing({ panel })
+  }
+
+  useEffect(() => {
+    registry.set(keeperAtom, keepAnswer)
+  })
+  useEffect(() => () => registry.set(keeperAtom, null), [registry])
 
   const newPanel = useNewPanel({
     connection,
@@ -293,7 +318,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     onMade: (panel) => {
       const at = filling.current
       filling.current = undefined
-      if (at === undefined) show(panel, null)
+      if (at === undefined) show(panel)
       else madeInPane(at, panel)
     },
     onProblem: setProblem,
@@ -345,18 +370,27 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     previewing,
   }
 
+  const pointAt = (panel: string, { key, line }: WantedPanel, wasThere: boolean) => {
+    if (line === null) return
+    registry.set(lineAtom(panel), line)
+    if (key === null) return
+    const excerpt = registry.get(excerptAtom(panel))
+    if (!wasThere || previewing.has(panel) || excerpt?.path === key)
+      registry.set(excerptAtom(panel), { path: key, line, whole: false })
+  }
+
   const placedBehind = async (behind: Workspace, offered: OfferedPanel, wanted: WantedPanel) => {
     const laid = await arrangementOf(registry, behind.workspace)
     const panel = await placeBehind(placing, behind, laid, offered, wanted)
-    if (wanted.line !== null) registry.set(lineAtom(panel), wanted.line)
-  }
-
-  const noted = (panel: string, line: number | null) => {
-    if (line !== null) registry.set(lineAtom(panel), line)
+    pointAt(
+      panel,
+      wanted,
+      behind.panels.some((held) => held.panel === panel),
+    )
   }
 
   const showWanted = async (wanted: WantedPanel): Promise<string | undefined> => {
-    const { kind, args, beside, line } = wanted
+    const { kind, args, beside } = wanted
     const offered = offeredPanels.get(kind)
     if (!offered) return void setProblem(`No installed extension draws ${kind} panels`)
     if (offered.panel.sheet === true) return void openPanelSheet(connection, registry, offered, args, beside)
@@ -364,8 +398,13 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     try {
       if (behind) return void (await placedBehind(behind, offered, wanted))
       const panel = await placeWanted(placing, { workspace, placed: arrangement?.panels ?? [], tabs }, offered, wanted)
-      if (wanted.claude && beside != null) noted(panel, line)
-      else show(panel, line)
+      pointAt(
+        panel,
+        wanted,
+        workspace.panels.some((held) => held.panel === panel),
+      )
+      if (beside != null && kinds.get(beside) === SKETCH) show(panel, [beside])
+      else if (!(wanted.claude && beside != null)) show(panel)
       return panel
     } catch (error) {
       failed(error)
@@ -377,8 +416,9 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const openBeside = (
     path: string,
     beside: string | null,
-    { line = null, second = false, preview = false }: Opening = {},
+    { line = null, second = false, preview: asked = false }: Opening = {},
   ) => {
+    const preview = asked || (line !== null && !second)
     if (!opener) return setProblem("No installed extension opens files")
     const settling = previewOpening.current
     if (settling?.path === path && !preview) {
@@ -406,11 +446,11 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     registry.set(appPanelAtom, null)
     const panel = appPanel(app)
     if (panels.includes(panel)) {
-      show(panel, null)
+      show(panel)
       return
     }
     includeAt(laying, id, panel, APP, nextPlace())
-      .then(() => show(panel, null))
+      .then(() => show(panel))
       .catch(failed)
   })
 
@@ -443,7 +483,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
   const onUndocked = useEffectEvent(({ panel, kind }: { panel: string; kind: string }) => {
     registry.set(undockedAtom, null)
     includeAt(laying, id, panel, kind, nextPlace())
-      .then(() => show(panel, null))
+      .then(() => show(panel))
       .catch(failed)
   })
 
@@ -458,6 +498,13 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     const kind = kinds.get(panel)
     if (side && kind) setDocking({ panel, kind, side, before })
   })
+
+  const setDockHover = useAtomSet(dockHoverAtom)
+  const hoveredSide = dockHoverOf(sorting.hovering)
+  useEffect(() => {
+    setDockHover(hoveredSide)
+    return () => setDockHover(null)
+  }, [hoveredSide, setDockHover])
 
   const wantedPath = useAtomValue(pathWantedAtom)
   const onWantedPath = useEffectEvent(({ path, beside = null, opening }: PathWanted) => {
@@ -474,7 +521,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     registry.set(revealAtom, null)
     if (!panels.includes(panel)) return
     if (tab) openTab(panel)
-    else show(panel, null)
+    else show(panel)
   })
 
   useEffect(() => {
@@ -536,7 +583,7 @@ export function WorkspaceView({ connection, workspace, workspaces }: Props) {
     <Here value={workspace}>
       <OpenBeside value={openBeside}>
         <KeepPreview value={keepPanel}>
-          <div className="workspace" data-zone={WORKSPACE_ZONE} data-axis="x">
+          <div ref={shell} className="workspace" data-zone={WORKSPACE_ZONE} data-axis="x">
             <TabStrip
               connection={connection}
               tabs={tabs}
@@ -666,6 +713,8 @@ function TabStrip({
             <PanelDot panel={panel} kind={kinds.get(panel) ?? ""} />
             <TabName kinds={kinds} panel={panel} />
             <Edited panel={panel} />
+            <BranchChip connection={connection} panel={panel} kind={kinds.get(panel) ?? ""} />
+            <ThreadChip panel={panel} />
           </Tab>
         ))}
       </div>
@@ -894,6 +943,9 @@ function Tiles({ connection, tabs, kinds, onChange }: TilesProps) {
                 <span className="grow">
                   <PanelDot panel={cell.panel} kind={kinds.get(cell.panel) ?? ""} />
                   <TabName kinds={kinds} panel={cell.panel} />
+                  <BranchChip connection={connection} panel={cell.panel} kind={kinds.get(cell.panel) ?? ""} />
+                  <ThreadChip panel={cell.panel} />
+                  <TextSizeChip panel={cell.panel} />
                 </span>
                 <PanelTools kinds={kinds} connection={connection} panel={cell.panel} />
                 <button

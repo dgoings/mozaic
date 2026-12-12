@@ -17,7 +17,7 @@ Your agent finds the extension that already does the job, or starts a new one fr
 
 ## Build on what's there
 
-- If an extension already does the job, change it with Customize… rather than starting a new one.
+- If an extension already does the job, change it with Change it with your agent… rather than starting a new one.
 - To make it work differently, add a setting for your way and keep today's behavior as the default. Two people who want different things get one extension with a setting, not two.
 - A new extension is for a job no extension does yet.
 
@@ -28,9 +28,9 @@ Extensions in the window, or `mozaic ext list`, shows what each installed extens
 | To | Do this |
 |---|---|
 | See what an extension does | Open **Extensions** in the right sidebar and pick it; **For extension authors ›** has what others can build on |
-| Change a built-in | **Customize…** on its page, then **Change it with your agent…** |
+| Change a built-in | **Change it with your agent…** on its page |
 | Make a new one | **New extension** under the list |
-| Use someone else's | **Add from a git URL…** under the list; the [store](store.md) lists shared ones |
+| Use someone else's | **Store** in the Show dropdown at the top of Extensions lists shared ones, each with **Add…**; **Add from a git URL…** under the list takes any link; the [store](store.md) says how to get yours listed |
 | Undo your change | **Undo your changes…** under ⋯ on its page |
 | Send your change back | **Offer it back…** on its page; after you've kept a change for a week, Mozaic quietly suggests it in the Inbox |
 
@@ -46,7 +46,7 @@ An extension is a folder with up to three layers. Many need only the first.
 
 Each layer in full: [reference](reference.md#what-an-extension-is-made-of).
 
-Give your extension an `ABOUT.md` beside its `mozaic.toml`: two to four plain sentences on what it does for someone deciding whether to use it. Extensions shows them first on its page, under What it does, with any pictures you add in a `screenshots/` folder. [How](reference.md#its-description-and-pictures).
+Give your extension an `ABOUT.md` beside its `mozaic.toml`: two to four plain sentences on what it does for someone deciding whether to use it. Extensions shows its first sentence under the name in its list, and all of it first on its page, above What it adds and any pictures you add in a `screenshots/` folder. [How](reference.md#its-description-and-pictures).
 
 ## Templates
 

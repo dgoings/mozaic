@@ -3,7 +3,7 @@ import { type CSSProperties, useState } from "react"
 import type { Action, Asked, Block, Board, BoardCard, BoardColumn } from "../generated/mozaic_ui.ts"
 import { Content } from "../generated/mozaic_ui.ts"
 import { badgesOf } from "./Badges.tsx"
-import { counted, initials, moved, personColor, staysPut } from "./board.ts"
+import { boardClass, counted, initials, laid, moved, personColor, staysPut } from "./board.ts"
 import { type Choice, ChoiceMenu } from "./ChoiceMenu.tsx"
 import type { Point } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
@@ -52,14 +52,15 @@ function People({ people }: { people: readonly string[] }) {
   )
 }
 
-type CardProps = Shared & { card: BoardCard; sort?: Sort; onPop: (card: BoardCard) => void }
+type CardProps = Shared & { card: BoardCard; compact: boolean; sort?: Sort; onPop: (card: BoardCard) => void }
 
-function CardView({ connection, stream, pkg, card, sort, onAct, onPop, onProblem }: CardProps) {
+function CardView({ connection, stream, pkg, card, compact, sort, onAct, onPop, onProblem }: CardProps) {
   const [menu, setMenu] = useState<Menu>()
   const [asking, setAsking] = useState<Asked | null>(null)
   const { run, answer } = useEntries({ connection, stream, pkg, onProblem, onAsk: setAsking })
   const choices: Choice[] = card.menu.map((each) => ({ label: each.label, run: () => run(each) }))
   const said = [card.kind, card.title, ...card.badges.map(({ text }) => text)].filter(Boolean).join(", ")
+  const { top, topBadges, metaBadges } = laid(card, compact)
   const { "data-sort": sorted, "data-before": before, ...dragging } = sort ?? {}
   const opened = () => {
     if (card.popup) onPop(card)
@@ -97,18 +98,21 @@ function CardView({ connection, stream, pkg, card, sort, onAct, onPop, onProblem
           }}
           {...dragging}
         >
-          {(card.kind || card.people.length > 0) && (
+          {top && (
             <span className="board-card-top">
               <span className="board-card-kind">{card.kind}</span>
+              {topBadges.length > 0 && <span className="board-card-badges">{badgesOf(topBadges)}</span>}
               <People people={card.people} />
             </span>
           )}
-          <span className="board-card-title">{card.title}</span>
+          <span className="board-card-title" title={compact ? card.title : undefined}>
+            {card.title}
+          </span>
         </button>
       )}
-      {(card.badges.length > 0 || card.links.length > 0) && (
+      {(metaBadges.length > 0 || card.links.length > 0) && (
         <div className="board-card-meta">
-          {badgesOf(card.badges)}
+          {badgesOf(metaBadges)}
           {card.links.map((link) => (
             <ItemView
               key={`${link.text}/${link.detail}`}
@@ -142,6 +146,7 @@ function CardView({ connection, stream, pkg, card, sort, onAct, onPop, onProblem
 }
 
 type CellProps = Shared & {
+  compact: boolean
   column: BoardColumn
   cards: readonly BoardCard[]
   sorting?: Sorting
@@ -189,11 +194,18 @@ export function BoardView({ board, keep, ...shared }: Props) {
   }
   return (
     <>
-      <section className="kit-board" aria-label={board.label}>
+      <section className={boardClass(board)} aria-label={board.label}>
         {board.columns.map((column) => (
           <section key={column.key} className="board-column" aria-label={column.title}>
             <Head column={column} />
-            <Cell {...shared} column={column} cards={shown(column)} sorting={dragged} onPop={pop} />
+            <Cell
+              {...shared}
+              compact={board.compact === true}
+              column={column}
+              cards={shown(column)}
+              sorting={dragged}
+              onPop={pop}
+            />
           </section>
         ))}
       </section>

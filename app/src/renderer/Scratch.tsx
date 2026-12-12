@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react"
 import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
@@ -16,7 +16,7 @@ import { CommandPalette } from "./CommandPalette.tsx"
 import type { Connection } from "./connection.ts"
 import { useReturnsFocus } from "./focus.ts"
 import { home } from "./home.ts"
-import { useClosesFirst } from "./menu.ts"
+import { useClosesFirst, useMenuCommands } from "./menu.ts"
 import { tilde } from "./output.ts"
 import { Problem } from "./Problem.tsx"
 import { Here } from "./panel.ts"
@@ -68,9 +68,9 @@ const useWindowHooks = (connection: Connection, seat: string) => {
   }, [connection, folderChanged, seat])
 }
 
-type HostProps = { connection: Connection; onToggleApp: (app: string) => void }
+type HostProps = { connection: Connection; onShowApp: (app: string) => void }
 
-export function ScratchHost({ connection, onToggleApp }: HostProps) {
+export function ScratchHost({ connection, onShowApp }: HostProps) {
   const state = useAtomValue(scratchAtom)
   const setState = useAtomSet(scratchAtom)
   const cwd = useHereCwd()
@@ -93,9 +93,22 @@ export function ScratchHost({ connection, onToggleApp }: HostProps) {
     return () => removeEventListener("keydown", summoned, true)
   }, [setState])
 
+  useMenuCommands((command) => {
+    if (command === "open-file") setState({ stage: "picking", query: "/" })
+  })
+
   if (state === null) return null
   if (state.stage === "picking")
-    return <CommandPalette connection={connection} onToggleApp={onToggleApp} folder={seat} start={state.start} />
+    return (
+      <CommandPalette
+        key={state.query ?? ""}
+        connection={connection}
+        onShowApp={onShowApp}
+        folder={seat}
+        start={state.start}
+        query={state.query}
+      />
+    )
   if (state.stage === "note") return <NoteSheet connection={connection} title={state.title} />
   return <SheetView connection={connection} shown={state} />
 }
@@ -105,6 +118,7 @@ type SheetProps = { connection: Connection; shown: Shown }
 function SheetView({ connection, shown }: SheetProps) {
   const setState = useAtomSet(scratchAtom)
   const workspace = useContext(Here)
+  const registry = useContext(RegistryContext)
   const [problem, setProblem] = useState(shown.problem)
   const { pkg, sheet, panel } = shown
   const offered = useAtomValue(offeredPanelsAtom).get(sheet.panel)
@@ -115,7 +129,7 @@ function SheetView({ connection, shown }: SheetProps) {
   }
 
   const keep = (panel: string) =>
-    keepSheet(connection, pkg, sheet, panel, workspace?.workspace).then(
+    keepSheet(connection, registry, pkg, sheet, panel, workspace?.workspace).then(
       () => setState(null),
       (error: unknown) => setProblem(failure(error)),
     )

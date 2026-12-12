@@ -1,3 +1,6 @@
+icon = "flag"
+color = "blue"
+
 not-tools = ["panel", "accept", "dismiss", "drawn", "events-of", "suggestions", "find-suggestion", "files-kept", "same-suggestion", "standing-after"]
 
 [settings]

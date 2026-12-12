@@ -1,0 +1,46 @@
+icon = "sliders"
+color = "teal"
+
+not-tools = ["review-now", "accept", "accept-in", "accept-with-comments", "request-changes", "not-yet", "deny", "undo", "app", "open", "digest", "tune-up", "last-review"]
+
+[settings]
+enabled = true
+model = "opus"
+effort = "high"
+daily-review = true
+
+[[section]]
+id = "tune-ups"
+title = "Tune-ups"
+icon = "sliders"
+query = "app"
+opens = "sidebar"
+badge = "open"
+
+[[feature]]
+id = "tune-ups"
+date = "2026-12-07"
+title = "Tune-ups find what slows you down"
+how = "Open Tune-ups on the rail and press Review now: Claude reads what Mozaic noted, such as when you stopped it, and proposes a rule, a memory, or a setting, with your own words as the evidence."
+app = "tune-ups"
+
+[[feature]]
+id = "tune-ups-comments"
+date = "2026-12-07"
+title = "Accept a tune-up with a comment"
+how = "On a Tune-ups card press Accept with comments… and say what should change, such as only for sketches: Claude rewrites the change to fit, it is written at once, and the card shows what changed from the proposal before Undo."
+app = "tune-ups"
+
+[[feature]]
+id = "tune-ups-daily"
+date = "2026-12-07"
+title = "Tune-ups reviews once a day by itself"
+how = "After you've been away 30 minutes, while your Claude usage is under 75%, Tune-ups reviews what it noted and puts one line in the Inbox when it finds tune-ups. Each card has Not yet and Request changes… under ⋯; turn the daily review off in Tune-ups' settings."
+app = "tune-ups"
+
+[[feature]]
+id = "tune-ups-automations"
+date = "2026-12-07"
+title = "Tune-ups proposes automations for what you do by hand"
+how = "Tune-ups counts commands you type, pairs of commands, and panels you open, and its review can propose a skill it writes for you, or a panel, ⌘P command, or extension it hands to the Claude you pick on the card, each with the count, the days, and the commands that led to it."
+app = "tune-ups"

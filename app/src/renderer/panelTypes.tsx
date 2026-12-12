@@ -17,13 +17,16 @@ import { EditorBlock, EditorSwitch } from "./EditorBlock.tsx"
 import { FileTreeView } from "./FileTree.tsx"
 import { useHeld } from "./held.ts"
 import { KitBlocks } from "./KitBlocks.tsx"
+import { useKeptScroll } from "./keptScroll.ts"
 import { APP } from "./kinds.ts"
 import { Problem } from "./Problem.tsx"
 import { Focused, Here, KeepPreview } from "./panel.ts"
+import { useTextScale } from "./panelsKept.ts"
 import type { About } from "./pool.ts"
 import { requested } from "./requests.ts"
 import { useCatalog } from "./Sidebar.tsx"
 import { StreamView } from "./StreamView.tsx"
+import { scaledStyle } from "./textSize.ts"
 import { useHere } from "./useHere.ts"
 import { WebView } from "./WebView.tsx"
 
@@ -78,6 +81,8 @@ type Drawn = { connection: Connection; panel: string; pkg: string; query: string
 
 function PanelBlocks({ connection, panel, pkg, query, args, focused }: Drawn & BodyProps) {
   const watched = useBlocks(panel, query, args)
+  const keepScroll = useKeptScroll(panel, "page")
+  const scale = useTextScale(panel)
   if (watched === undefined) return <p className="hint">Loading…</p>
   if ("unanswered" in watched) return <Problem text={watched.unanswered} />
   const [only] = watched.value
@@ -92,7 +97,7 @@ function PanelBlocks({ connection, panel, pkg, query, args, focused }: Drawn & B
       ) : watched.value.length === 1 && only?._tag === "fileTree" ? (
         <FileTreeView connection={connection} stream={panel} pkg={pkg} tree={only} />
       ) : (
-        <div className="app-panel">
+        <div ref={keepScroll} className="app-panel" style={scaledStyle(scale)}>
           <KitBlocks connection={connection} stream={panel} pkg={pkg} blocks={watched.value} />
         </div>
       )}
@@ -116,9 +121,11 @@ function AppName({ panel }: Named) {
 
 function AppBody({ connection, panel }: BodyProps) {
   const item = useApp(panel)
+  const keepScroll = useKeptScroll(panel, "page")
+  const scale = useTextScale(panel)
   if (item?.kind !== "app") return <p className="status">No installed extension offers this app.</p>
   return (
-    <div className="app-panel" data-about={item.about}>
+    <div ref={keepScroll} className="app-panel" data-about={item.about} style={scaledStyle(scale)}>
       {item.draw(connection)}
     </div>
   )

@@ -31,6 +31,7 @@ fn entry(folder: &Path, relative: &str, title: &str, tags: &[String], place: &Pl
             label: title.to_owned(),
             detail: (!tags.is_empty()).then(|| tags.join(", ")),
             panel: None,
+            at: None,
         },
         actions: Vec::new(),
         key: Some(relative.to_owned()),
@@ -56,6 +57,7 @@ fn chip(label: &str, tag: &str) -> FilterChip {
         label: label.to_owned(),
         tag: tag.to_owned(),
         tone: None,
+        sends: None,
     }
 }
 
@@ -79,6 +81,7 @@ pub fn blocks(folder: &Path, index: &Index) -> Vec<Block> {
     let filter = Block::Filter(Filter {
         placeholder: "Filter memories".to_owned(),
         chips: vec![chip("General", "general"), chip("Projects", "project")],
+        current: None,
     });
     vec![
         filter,

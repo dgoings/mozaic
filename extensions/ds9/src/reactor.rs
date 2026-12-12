@@ -681,6 +681,7 @@ fn picks(stream: &str) -> Vec<Entry> {
                 request: "use-sandbox".to_owned(),
                 payload: json!({ "name": sandbox.name }).to_string(),
             }),
+            fold: None,
         })
         .collect()
 }

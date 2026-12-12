@@ -1,6 +1,10 @@
+icon = "wrench"
+color = "pink"
+
 not-tools = [
   "add-extension",
   "change-copy",
+  "change-core",
   "change-with-claude",
   "customize",
   "deploy",
@@ -12,6 +16,7 @@ not-tools = [
   "new-extension",
   "offer-upstream",
   "preview-extension",
+  "preview-feedback",
   "reset",
   "send-feedback",
   "update",
@@ -107,6 +112,12 @@ developer = true
 app = "update"
 
 [[feature]]
+id = "whats-sent"
+date = "2026-12-07"
+title = "See exactly what Send feedback posts"
+how = "In Send feedback, click What's sent (public on GitHub) beside the buttons: it shows the issue as GitHub will get it, with your note, what it's about, and your versions and extensions."
+
+[[feature]]
 id = "send-feedback"
 date = "2026-11-23"
 title = "Send feedback from Mozaic"
@@ -121,7 +132,7 @@ how = "Right-click anything and choose Agent ▸ Send feedback…: a card opens 
 [[feature]]
 id = "change-with-claude"
 date = "2026-11-23"
-title = "Have Claude change it"
+title = "Have your agent change it"
 how = "In Send feedback, click Change it with your agent: Mozaic sends the issue, makes your copy of the extension, and your agent starts on it there."
 
 [[feature]]
@@ -135,15 +146,15 @@ app = "mozaic:catalog/extensions"
 [[feature]]
 id = "customize"
 date = "2026-11-16"
-title = "Customize an extension"
-how = "In Extensions, pick a core extension and click Customize…: your own copy opens in a workspace and rebuilds on each save."
+title = "Change one of Mozaic's extensions"
+how = "In Extensions, pick one of Mozaic's extensions and click Change it with your agent…: your own copy opens in a workspace and rebuilds on each save."
 app = "mozaic:catalog/extensions"
 
 [[feature]]
 id = "offer-upstream"
 date = "2026-11-16"
-title = "Offer your change upstream"
-how = "After Customize…, commit and click Offer it back…: your agent reviews the change and offers it as a pull request."
+title = "Offer your change back"
+how = "After changing it, commit and click Offer it back…: your agent reviews the change and offers it as a pull request."
 developer = true
 app = "mozaic:catalog/extensions"
 
@@ -161,6 +172,14 @@ date = "2026-12-04"
 title = "Change Mozaic's window, and offer a branch from your checkout"
 how = "With Core changes set to checkout, Change it with your agent can change Mozaic's window on a branch of your checkout and say how to offer it."
 developer = true
+
+[[feature]]
+id = "core-changes-on-the-page"
+date = "2026-12-07"
+title = "Change one of Mozaic's extensions in your checkout from its page"
+how = "Settings → Advanced → Building extensions has Core changes beside Checkout: set it to checkout and Change it with your agent… on an extension's page changes it on a branch of your checkout, with no copy."
+developer = true
+app = "mozaic:catalog/extensions"
 
 [[feature]]
 id = "offer-nudge"
@@ -191,10 +210,10 @@ order = 100
 
 [[setting-group]]
 title = "Building extensions"
-settings = ["checkout", "build"]
+settings = ["checkout", "core-changes", "build"]
 order = 10
 
 [[setting-group]]
 title = "Offer it back"
-settings = ["upstream", "core-changes"]
+settings = ["upstream"]
 order = 20

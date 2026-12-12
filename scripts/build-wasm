@@ -320,7 +320,10 @@ done > "$logs/folds"
 xargs -L 1 -P "$jobs" "$self" job < "$logs/folds" > "$logs/folds.out" 2>&1 &
 folds_pid=$!
 
-cargo metadata --format-version 1 --offline > "$logs/metadata.json"
+if ! cargo metadata --format-version 1 --offline > "$logs/metadata.json" 2> /dev/null; then
+  cargo fetch --quiet
+  cargo metadata --format-version 1 --offline > "$logs/metadata.json"
+fi
 
 index_wit
 shared_inputs

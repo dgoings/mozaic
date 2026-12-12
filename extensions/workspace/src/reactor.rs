@@ -733,6 +733,7 @@ impl Reactor for Pool {
                         request: "open-template-file".to_owned(),
                         payload: serde_json::json!({ "file": file.file }).to_string(),
                     }),
+                    fold: None,
                 })
                 .collect();
             if saved.is_empty() {

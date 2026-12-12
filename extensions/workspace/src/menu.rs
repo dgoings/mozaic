@@ -12,5 +12,6 @@ pub fn save_as_template(workspace: &str, label: String) -> Entry {
             field: "file".to_owned(),
             placeholder: "Template file name".to_owned(),
         }),
+        fold: None,
     }
 }

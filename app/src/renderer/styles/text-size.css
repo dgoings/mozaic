@@ -1,0 +1,16 @@
+.text-size-chip {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: min(8px, var(--corner-max));
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.text-size-chip:hover,
+.text-size-chip:focus-visible {
+  color: var(--fg);
+}

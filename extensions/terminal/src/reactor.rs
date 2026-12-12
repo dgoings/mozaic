@@ -84,6 +84,7 @@ fn repeats<'a>(commands: impl DoubleEndedIterator<Item = &'a str>) -> Vec<Entry>
                 request: "run".to_owned(),
                 payload: serde_json::json!({ "command": command }).to_string(),
             }),
+            fold: None,
         })
         .collect()
 }

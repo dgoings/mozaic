@@ -31,6 +31,13 @@ pub fn repo(root: &str, status: &str) -> Option<Repo> {
     Some(repo)
 }
 
+pub fn folder_of(path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some(("", _)) | None => "/".to_owned(),
+        Some((folder, _)) => folder.to_owned(),
+    }
+}
+
 pub fn default_branch(head: &str) -> Option<String> {
     let name = head
         .trim()
@@ -65,6 +72,13 @@ pub fn switched(known: Option<&Repo>, now: Option<&Repo>) -> Option<BranchChange
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_asked_about_from_the_folder_holding_it() {
+        assert_eq!(folder_of("/repo/src/lib.rs"), "/repo/src");
+        assert_eq!(folder_of("/lib.rs"), "/");
+        assert_eq!(folder_of("lib.rs"), "/");
+    }
 
     #[test]
     fn a_branch_changes_only_when_the_same_repo_names_another_branch() {

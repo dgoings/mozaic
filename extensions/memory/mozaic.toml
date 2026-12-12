@@ -1,3 +1,6 @@
+icon = "sparkle"
+color = "purple"
+
 not-tools = ["panel", "drawn", "open-folder"]
 
 [[tool]]

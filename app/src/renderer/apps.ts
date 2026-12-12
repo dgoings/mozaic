@@ -61,7 +61,7 @@ const sideMap = (pick: (side: Side) => readonly string[]) =>
 export const railsOf = (apps: readonly string[], placed: Rails, homes: ReadonlyMap<string, Side> = HOMES): Rails => {
   const taken = new Set<string>()
   const kept = sideMap((side) => {
-    const here = placed[side].filter((app) => apps.includes(app) && !taken.has(app))
+    const here = [...new Set(placed[side])].filter((app) => apps.includes(app) && !taken.has(app))
     for (const app of here) taken.add(app)
     return here
   })
@@ -91,8 +91,21 @@ export const droppedApp = (
 ): Rails => {
   const rails = railsOf(apps, placed, homes)
   const without = sideMap((each) => rails[each].filter((other) => other !== app))
-  return keeping(apps, placed, { ...without, [side]: placedBefore(without[side], app, before) })
+  return keeping([...apps, app], placed, { ...without, [side]: placedBefore(without[side], app, before) })
 }
+
+const withoutKeys = (placed: Rails, stale: (app: string) => boolean): Rails => {
+  const kept = sideMap((side) => placed[side].filter((app) => !stale(app)))
+  return SIDES.every((side) => kept[side].length === placed[side].length) ? placed : kept
+}
+
+export const withoutDock = (placed: Rails, panel: string): Rails => withoutKeys(placed, (app) => app === dockKey(panel))
+
+export const withoutStaleDocks = (placed: Rails, docked: readonly string[]): Rails =>
+  withoutKeys(placed, (app) => {
+    const panel = panelOfDock(app)
+    return panel !== undefined && !docked.includes(panel)
+  })
 
 export const movedApp = (
   apps: readonly string[],
@@ -137,6 +150,16 @@ export const DOCKING_SIDES = ["left", "right"] as const
 export type DockingSide = (typeof DOCKING_SIDES)[number]
 
 export const dockingSide = (zone: string): DockingSide | undefined => DOCKING_SIDES.find((side) => side === zone)
+
+export const dockHoverOf = (zone: string | null): DockingSide | null =>
+  (zone === null ? undefined : dockingSide(zone)) ?? null
+
+export type Release = { readonly docks: { readonly side: DockingSide; readonly before: string | null } | undefined }
+
+export const releasedOver = (over: { readonly zone: string; readonly before: string | null } | null): Release => {
+  const side = over ? dockingSide(over.zone) : undefined
+  return { docks: over && side ? { side, before: over.before } : undefined }
+}
 
 export const WORKSPACE_ZONE = "workspace"
 

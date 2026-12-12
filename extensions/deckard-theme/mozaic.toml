@@ -1,3 +1,6 @@
+icon = "sketch"
+color = "orange"
+
 [[theme]]
 id = "deckard"
 name = "Deckard"

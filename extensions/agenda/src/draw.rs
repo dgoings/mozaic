@@ -205,6 +205,7 @@ fn suggestion(waiting: &Waiting) -> ListEntry {
             label: suggestion.text.clone(),
             detail: suggestion.why.clone(),
             panel: None,
+            at: None,
         },
         actions: vec![
             button("Accept", "accept", &suggestion.id),

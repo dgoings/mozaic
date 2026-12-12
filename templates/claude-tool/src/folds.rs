@@ -37,6 +37,7 @@ impl Fold for Notebook {
                 label: note.clone(),
                 detail: None,
                 panel: None,
+                at: None,
             })
         }));
         blocks

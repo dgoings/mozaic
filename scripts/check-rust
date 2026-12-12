@@ -3,6 +3,6 @@ set -e
 cd "$(dirname "$0")/.."
 
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --quiet -- -D warnings
-cargo clippy -p agent-extension --target wasm32-wasip2 --no-default-features --features reactor --quiet -- -D warnings
+scripts/heavy cargo clippy --workspace --all-targets --quiet -- -D warnings
+scripts/heavy cargo clippy -p agent-extension --target wasm32-wasip2 --no-default-features --features reactor --quiet -- -D warnings
 cargo check --quiet -p mozaic-wit-json --target wasm32-unknown-unknown --target wasm32-wasip2

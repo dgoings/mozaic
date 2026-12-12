@@ -75,6 +75,7 @@ fn need(need: &NeedRow) -> ListEntry {
             label: need.title.clone(),
             detail: None,
             panel: need.panel.clone(),
+            at: None,
         })
     }
 }
@@ -198,6 +199,7 @@ fn thread(thread: &ThreadRow, known: &ActionsKnown) -> ListEntry {
             label: label(thread).to_owned(),
             detail: Some(detail(thread)),
             panel: Some(thread.strm.clone()),
+            at: None,
         })
     }
 }

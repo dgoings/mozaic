@@ -810,7 +810,7 @@ fn a_request_not_answered_in_the_time_its_handler_asked_for_fails_and_a_late_rep
     let rig = Rig::new(accept_all());
     let reply = rig.ask(
         "delayed",
-        json!({"text": "slow", "afterMs": 300, "withinMs": 50}),
+        json!({"text": "slow", "afterMs": 2000, "withinMs": 50}),
     );
     assert_eq!(
         failed(reply),

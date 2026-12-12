@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { SelectionAction } from "../src/generated/mozaic_ui.ts"
+import { filled } from "../src/renderer/panelPicture.ts"
 import {
   bareSelection,
   entrySelection,
@@ -11,13 +12,43 @@ import {
   offeredFor,
   pageSelection,
   previewOf,
+  shownActions,
+  threadStarter,
   trimmedText,
   wholeFile,
 } from "../src/renderer/selections.ts"
 
-const action = (label: string, more: { group?: string; bare?: boolean } = {}) => ({
+const action = (label: string, more: { group?: string; bare?: boolean; captures?: boolean } = {}) => ({
   pkg: "me:x",
   value: Schema.decodeUnknownSync(SelectionAction)({ label, request: label, ...more }),
+})
+
+describe("an action that takes a picture of the panel", () => {
+  const offered = [action("Attach a screenshot", { group: "Agent", bare: true, captures: true })]
+  const labels = (selection: Parameters<typeof offeredFor>[1]) =>
+    offeredFor(offered, selection).map(({ value }) => value.label)
+
+  it("is offered on a panel, a file, a page, or a block, since the picture is of the panel", () => {
+    expect(labels(bareSelection("p", "mozaic:catalog"))).toEqual(["Attach a screenshot"])
+    expect(labels(wholeFile("p", "/repo/app.rs"))).toEqual(["Attach a screenshot"])
+    expect(labels(entrySelection("p", "mozaic:terminal", "17", "npm test"))).toEqual(["Attach a screenshot"])
+  })
+
+  it("is never offered over selected text, where the bar and the menu are about the words", () => {
+    expect(labels({ ...bareSelection("p"), text: "hello" })).toEqual([])
+  })
+
+  it("starts a selection with no picture", () => {
+    expect(bareSelection("p").picture).toBeNull()
+  })
+})
+
+describe("the words under an action that names the panel", () => {
+  it("name the panel you right-clicked, or this panel when it has no name", () => {
+    expect(filled("Of {panel}, to Claude in mozaic", "Extensions")).toBe("Of Extensions, to Claude in mozaic")
+    expect(filled("Of {panel}", null)).toBe("Of this panel")
+    expect(filled("Hand it over", "Extensions")).toBe("Hand it over")
+  })
 })
 
 describe("what's offered for what you right-clicked", () => {
@@ -133,5 +164,34 @@ describe("what a menu or card says you right-clicked", () => {
     expect(previewOf(text("1\n2\n3\n4\n5\n6"))).toBe("1\n2\n3\n4\n…")
     expect(previewOf(text("only\n\n"))).toBe("only")
     expect(previewOf(wholeFile("p", "/repo/app.rs"))).toBeNull()
+  })
+})
+
+describe("actions you hid", () => {
+  it("leaves out the actions named in Hidden actions, whatever their case or spaces", () => {
+    const offered = [action("Copy as context"), action("Add as context"), action("Prompt…")]
+    expect(shownActions(offered, [" copy as context", "ADD AS CONTEXT"]).map(({ value }) => value.label)).toEqual([
+      "Prompt…",
+    ])
+    expect(shownActions(offered, [])).toEqual(offered)
+  })
+})
+
+describe("the key that starts a thread", () => {
+  const thread = {
+    pkg: "mozaic:threads",
+    value: Schema.decodeUnknownSync(SelectionAction)({ label: "Start a thread…", request: "start-thread", bare: true }),
+  }
+  const offered = [action("Prompt…", { group: "Agent" }), thread]
+  const selected = { ...bareSelection("p"), text: "resolve_path" }
+
+  it("starts it on the words selected, with the threads extension's own action", () => {
+    expect(threadStarter(offered, selected)).toBe(thread)
+  })
+
+  it("starts nothing without words, or when threads isn't there to offer it", () => {
+    expect(threadStarter(offered, bareSelection("p"))).toBeUndefined()
+    expect(threadStarter(offered, { ...bareSelection("p"), text: "  \n" })).toBeUndefined()
+    expect(threadStarter([action("Start a thread…")], selected)).toBeUndefined()
   })
 })

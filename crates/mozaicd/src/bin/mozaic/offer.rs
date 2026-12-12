@@ -271,7 +271,7 @@ pub fn status(viewed: &serde_json::Value) -> serde_json::Value {
 pub fn shipped(copy: &Path, name: &str) -> Result<Shipped, String> {
     let made = || {
         format!(
-            "{} wasn't made by Customize…, so Mozaic doesn't know what was shipped",
+            "{} isn't a copy Mozaic made of one of its extensions, so Mozaic doesn't know where it started",
             copy.display()
         )
     };
@@ -377,9 +377,8 @@ fn body(copy: &Path, base: &str, name: &str) -> String {
         ],
     )
     .unwrap_or_default();
-    let offered = format!(
-        "Offered from Mozaic: a change to the {name} extension, made in its Customize… copy."
-    );
+    let offered =
+        format!("Offered from Mozaic: a change to the {name} extension, made in your copy of it.");
     let issues =
         git::run(copy, &["config", "--get-all", crate::feedback::FEEDBACK]).unwrap_or_default();
     [offered, commits, fixes(&issues)]

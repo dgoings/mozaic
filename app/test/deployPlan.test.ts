@@ -3,6 +3,7 @@ import {
   type Asked,
   daemonNeedsRestart,
   describeChanges,
+  HEAVY,
   mergedFrom,
   niced,
   reactorRestarts,
@@ -335,10 +336,10 @@ describe("which staged extensions still ship", () => {
 })
 
 describe("how a deploy step runs", () => {
-  it("runs a build step at a lower priority, so a build stays quiet", () => {
+  it("takes a build slot through scripts/heavy, then runs at a lower priority, so builds wait their turn on the efficiency cores", () => {
     expect(niced("cargo", ["build", "-p", "mozaicd"])).toEqual([
-      "nice",
-      ["-n", "10", "cargo", "build", "-p", "mozaicd"],
+      HEAVY,
+      ["nice", "-n", "10", "cargo", "build", "-p", "mozaicd"],
     ])
   })
 })

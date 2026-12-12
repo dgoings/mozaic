@@ -229,6 +229,7 @@ impl Todos {
             }],
             buttons: vec![button("Add", "add", r#"{"from":"you"}"#)],
             off: None,
+            preview: None,
         })
     }
 }

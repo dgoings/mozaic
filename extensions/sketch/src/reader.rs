@@ -48,6 +48,16 @@ impl Binding {
         }
     }
 
+    pub fn picked(&self, values: &[String]) -> Option<Value> {
+        if self.accepts_picks(values) {
+            return Some(json!(values));
+        }
+        match values {
+            [chosen] if self.accepts_choice(chosen) => Some(json!(chosen)),
+            _ => None,
+        }
+    }
+
     pub fn accepts_choice(&self, chosen: &str) -> bool {
         self.remembers == Remembers::Choice && self.options.iter().any(|option| option == chosen)
     }

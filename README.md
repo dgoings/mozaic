@@ -100,6 +100,16 @@ Every extension it makes is a new tool your agent can use next time.
 - A built-in you changed: when Mozaic's version moves on, your copy's page in Extensions says so and offers to have your agent merge the new version into your copy.
 - Mozaic itself: `git pull`, then run the build steps below again from step 2.
 
+### Find files and arrange panels
+
+Your agent opens and arranges things for you, and you can do it yourself from the keyboard.
+
+- **Open a file.** Press ⌘O (File → Open File…). It opens ⌘P with `/` typed, so type a few letters of a file's name and press Return. It lists the files in your workspace's folders, leaving out what git ignores.
+- **Snap a panel.** ⌃⌘← and ⌃⌘→ fit the panel you're in to the left or right half of what's in view, and ⌃⌘↑ and ⌃⌘↓ to the top or bottom half.
+- **Resize a panel.** Drag any edge or corner. The opposite side stays where it was. Dragging the header still moves the panel.
+
+The menu bar lists every shortcut.
+
 ## Getting started
 
 Mozaic is in early development. It runs on macOS with Apple silicon, is built from source, and uses Claude Code as its agent.
@@ -107,7 +117,7 @@ Mozaic is in early development. It runs on macOS with Apple silicon, is built fr
 ### Requirements
 
 - [Rust](https://rustup.rs) through rustup. The repository's `rust-toolchain.toml` picks the version and adds the two wasm targets.
-- [bun](https://bun.sh), plus node and npm.
+- [bun](https://bun.sh) 1.4.0 or newer, plus node and npm. An older bun can't read `bun.lock` and installs other versions; `bun upgrade` gets a newer one.
 - `wasm-tools` and git.
 - [Claude Code](https://claude.com/claude-code), signed in.
 
@@ -134,25 +144,19 @@ Step 3 below checks all of these and offers to install what's missing.
    cargo run -p mozaicd --bin mozaic -- doctor
    ```
 
-4. Fetch the Claude Code and adapter versions Mozaic's agent uses.
-
-   ```
-   scripts/fetch-agent
-   ```
-
-5. Build the daemon, the command line, and the shell holder.
+4. Build the daemon, the command line, and the shell holder.
 
    ```
    cargo build -p mozaicd --bins
    ```
 
-6. Build the extensions. Later runs rebuild only what changed.
+5. Build the extensions. The first run downloads their crates, and later runs rebuild only what changed.
 
    ```
    scripts/build-wasm
    ```
 
-7. Start the window.
+6. Start the window. The first start downloads Electron.
 
    ```
    cd app && bun run start

@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Option } from "effect"
-import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react"
+import { type CSSProperties, useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { TerminalView } from "../generated/mozaic_ui.ts"
 import { lostAtom, type Size, sizeAtom } from "./atoms.ts"
 import { reconnect } from "./bridge.ts"
@@ -8,13 +8,16 @@ import { Composer } from "./Composer.tsx"
 import type { Connection } from "./connection.ts"
 import { useFinding } from "./FindBar.tsx"
 import { textFinder } from "./find.ts"
+import { isRestoring, scrollOf, useKeptScroll } from "./keptScroll.ts"
 import { Problem } from "./Problem.tsx"
 import { Problems } from "./Problems.tsx"
 import type { Metrics } from "./painter.ts"
 import { Focused } from "./panel.ts"
+import { useTextScale } from "./panelsKept.ts"
 import { answered } from "./requests.ts"
 import { StreamEntries } from "./StreamEntries.tsx"
 import { TerminalTuned, useMetrics, useTerminalTuning } from "./terminalTuning.ts"
+import { scaledSize } from "./textSize.ts"
 
 const PINNED_WITHIN = 4
 const REFIND_AFTER_MS = 200
@@ -35,7 +38,9 @@ type Props = {
 
 export function StreamView({ connection, stream, pkg, view, focused }: Props) {
   const lost = useAtomValue(lostAtom)
-  const tuned = useTerminalTuning(pkg, view)
+  const set = useTerminalTuning(pkg, view)
+  const scale = useTextScale(stream)
+  const tuned = { ...set, fontSize: scaledSize(set.fontSize, scale) }
   const metrics = useMetrics(tuned)
   const { open } = view
   const setSize = useAtomSet(sizeAtom(stream))
@@ -43,7 +48,15 @@ export function StreamView({ connection, stream, pkg, view, focused }: Props) {
   const [problem, setProblem] = useState<string>()
   const scroller = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
+  const pinned = useRef((scrollOf(stream, "stream")?.top ?? 0) > -PINNED_WITHIN)
+  const keepScroll = useKeptScroll(stream, "stream")
+  const holdScroller = useCallback(
+    (el: HTMLElement | null) => {
+      scroller.current = el
+      return keepScroll(el)
+    },
+    [keepScroll],
+  )
   const finding = useFinding("Find in output")
   const register = useEffectEvent(finding.register)
   const refind = useEffectEvent(() => finding.refind())
@@ -97,7 +110,7 @@ export function StreamView({ connection, stream, pkg, view, focused }: Props) {
     const view = scroller.current
     if (!view || !content.current) return
     const onScroll = () => {
-      pinned.current = view.scrollTop > -PINNED_WITHIN
+      if (!isRestoring(view)) pinned.current = view.scrollTop > -PINNED_WITHIN
     }
     const observer = new ResizeObserver(() => {
       if (pinned.current) view.scrollTop = 0
@@ -124,7 +137,7 @@ export function StreamView({ connection, stream, pkg, view, focused }: Props) {
           onKeyDownCapture={finding.keyed}
         >
           {finding.bar}
-          <main ref={scroller} className="stream" data-spacing={tuned.spacing}>
+          <main ref={holdScroller} className="stream" data-spacing={tuned.spacing}>
             <div ref={content} className="content">
               {problem && <Problem text={problem} />}
               {opened && (

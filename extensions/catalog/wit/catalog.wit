@@ -107,6 +107,24 @@ interface types {
     caption: option<string>,
   }
 
+  /// An extension listed in a store, as its page lists it.
+  record store-entry {
+    name: string,
+    /// Its repository's address, such as https://github.com/owner/repo.
+    link: string,
+    /// What it does, in one sentence.
+    summary: string,
+  }
+
+  /// A store page and the extensions it listed when it was last read.
+  record store {
+    /// The store page's address, as the `store-links` setting names it.
+    url: string,
+    entries: list<store-entry>,
+    /// Why the page couldn't be read, when it couldn't; the entries are then the ones from before.
+    failed: option<string>,
+  }
+
   /// An installed extension and what it offers.
   record extension {
     pkg: string,
@@ -138,7 +156,7 @@ interface types {
 }
 
 interface facts {
-  use types.{extension, progress, template, preview, checkout, picture};
+  use types.{extension, progress, template, preview, checkout, picture, store};
 
   /// The extensions the daemon loaded, noted at start and after each reload.
   record extensions-loaded {
@@ -170,9 +188,26 @@ interface facts {
     checkout: option<checkout>,
   }
 
+  /// Where your agent changes one of Mozaic's extensions, as devtools' Core changes setting says: the Mozaic checkout's folder (empty when none is set) when it changes them there, on a branch, or none when it makes your own copy.
+  record core-changes-noted {
+    checkout: option<string>,
+  }
+
   /// The templates a new extension can start from, found when the catalog starts.
   record templates-found {
     templates: list<template>,
+  }
+
+  /// Every store page, read when the Store is opened or refreshed, with when that was in the words it is shown in.
+  record stores-fetched {
+    stores: list<store>,
+    fetched: string,
+  }
+
+  /// What a stored extension's `ABOUT.md` says, read from its repository when its page is opened, or none when it couldn't be read.
+  record store-about-read {
+    link: string,
+    text: option<string>,
   }
 
   /// What an extension's `ABOUT.md` says it does, and the screenshots it names, read when the extensions load.
@@ -182,12 +217,21 @@ interface facts {
     text: string,
     pictures: list<picture>,
   }
+
+  /// What an extension's `mozaic.toml` adds to the window, counted when the extensions load: panels of its own, items on the prompt line, apps on the rail, and entries in the command palette.
+  record shows-read {
+    pkg: string,
+    panels: u32,
+    prompt-line: u32,
+    rail: u32,
+    palette: u32,
+  }
 }
 
 interface folds {
   use facts.{
     extensions-loaded, shown, progress-noted, progress-dropped, preview-noted, checkout-noted,
-    templates-found, about-read,
+    core-changes-noted, templates-found, about-read, shows-read, stores-fetched, store-about-read,
   };
 }
 
@@ -209,6 +253,14 @@ interface requests {
   note-preview: func(preview: preview) -> result<_, string>;
   /// Notes the Mozaic checkout whose own extensions are rebuilt from source, and how its last build went, or none.
   note-checkout: func(checkout: option<checkout>) -> result<_, string>;
+  /// Notes where your agent changes one of Mozaic's extensions, as devtools' Core changes setting says: the Mozaic checkout's folder (empty when none is set) or none for your own copy, for a shipped extension's page.
+  note-core-changes: func(checkout: option<string>) -> result<_, string>;
+  /// Switches the Extensions app between `installed` and `store`, reading the store pages when it shows the store.
+  pick-view: func(chosen: string) -> result<_, string>;
+  /// Shows a stored extension's page in the Extensions app and reads its `ABOUT.md` from its repository.
+  open-store-entry: func(link: string) -> result<_, string>;
+  /// Reads every store page again.
+  refresh-store: func() -> result<_, string>;
   /// Reads the WIT files in an extension's folder, leaving out its history, for its page's Source tab.
   read-wit: func(folder: string) -> result<wit-text, string>;
   /// Reads a screenshot an extension ships, from a `screenshots` folder, for the pictures on its page.
@@ -227,4 +279,11 @@ interface queries {
   about: func(name: string) -> option<extension>;
   /// The Extensions app: every installed extension, or one extension's page, on the tab picked in `here`.
   section: func(here: here) -> list<block>;
+}
+
+interface settings {
+  record settings {
+    /// Store pages to list in the Extensions app's Store, each the address of a Markdown page whose Extensions section lists lines like `- [name](https://github.com/owner/repo): one sentence.`. The first is Mozaic's own.
+    store-links: list<string>,
+  }
 }

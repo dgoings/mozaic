@@ -340,7 +340,7 @@ async fn customize_makes_your_copy_opens_its_workspace_and_rebuilds_it_as_it_cha
         .filter_map(|fact| fact["label"].as_str())
         .collect();
     assert_eq!(labels[..3], ["Build", "Tests", "Changes"], "{facts}");
-    assert!(!labels.contains(&"Upstream"), "{facts}");
+    assert!(!labels.contains(&"Offered"), "{facts}");
 
     let again = ask(
         &mut page,
@@ -702,7 +702,7 @@ fn your_copys_changes_from_the_shipped_one_show_and_a_reset_moves_it_to_the_tras
     written(&linked.join("mozaic.toml"), "id = \"me.notes\"\n");
     let refused = ext(root, &["diff", "notes"]);
     assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("wasn't made by Customize"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("isn't a copy Mozaic made"));
     let kept = ext(root, &["reset", "notes"]);
     assert!(!kept.status.success());
     assert!(linked.join("mozaic.toml").is_file());

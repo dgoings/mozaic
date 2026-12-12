@@ -39,6 +39,7 @@ pub fn request_entries(extensions: &[Extension], only: &dyn Fn(&str) -> bool) ->
                 description: None,
                 current: false,
                 does: Does::Submenu { value: subs },
+                fold: None,
             })
         })
         .take(MOST_EXTENSIONS)

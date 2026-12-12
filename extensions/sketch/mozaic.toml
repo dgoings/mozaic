@@ -1,11 +1,15 @@
+icon = "sketch"
+color = "purple"
+
 not-tools = [
-  "open", "close", "blocks", "pick", "choose", "note", "panel", "name", "key", "maker", "folder", "drawn",
-  "let-go", "sweep", "look", "recent-menu", "sketches", "remembered",
+  "open", "close", "blocks", "pick", "choose", "note", "step", "send", "panel", "name", "key", "maker", "folder", "drawn",
+  "show-unanswered", "let-go", "sweep", "look", "recent-menu", "sketches", "remembered", "sent",
 ]
 
 [settings]
 project-folder = ".mozaic/sketches"
 recent-days = 14
+decisions = "one-at-a-time"
 
 [budgets]
 call-fuel = 300_000_000
@@ -57,6 +61,11 @@ title = "Sketch storage"
 settings = ["project-folder", "recent-days"]
 order = 50
 
+[[setting-group]]
+title = "Prototypes"
+settings = ["decisions"]
+order = 51
+
 [[panel]]
 title = "Sketch"
 label = "Open a sketch…"
@@ -99,3 +108,9 @@ date = "2026-12-03"
 title = "Sketches can show pictures"
 how = "A sketch can show a PNG, JPEG, GIF, or SVG picture up to 5 MB, as wide as the panel; click it for full size."
 ask = "draw a sketch that has a screenshot of this window in it"
+
+[[feature]]
+id = "sketch-inbox"
+date = "2026-12-07"
+title = "A sketch's questions wait in the Inbox"
+how = "When Claude draws a sketch that asks you questions, the Inbox says how many are waiting; Open takes you to the next one, and it clears when you send your picks."

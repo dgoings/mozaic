@@ -56,6 +56,7 @@ fn port_chip(port: &Port) -> Item {
         description: None,
         current: false,
         does,
+        fold: None,
     };
     let address = format!("http://localhost:{}", port.port);
     let stop = Sent {
@@ -219,6 +220,7 @@ impl mozaic_terminal::Fold for Terminal {
                 description: None,
                 current: false,
                 does: Does::Copy { value: cwd.clone() },
+                fold: None,
             }],
             more: None,
             placing: Some(Placing {

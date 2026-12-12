@@ -4,6 +4,8 @@ import {
   commandKey,
   commandPayload,
   type Entry,
+  fileQuery,
+  filesWithAsking,
   grouped,
   helpItems,
   isCommandKey,
@@ -69,6 +71,32 @@ describe("asking and running", () => {
     const [ask] = askingEntries("zzz", "/work", "~/work", () => undefined)
     expect(ask && matching([ask], "zzz")).toHaveLength(1)
     expect(grouped([...matching(entries, "zzz"), ...askingEntries("zzz", "/", "/", () => undefined)])).toHaveLength(1)
+  })
+})
+
+describe("files", () => {
+  it("are looked for only after a slash, and what follows it is the name", () => {
+    expect(fileQuery("/auth.ts")).toBe("auth.ts")
+    expect(fileQuery("  /auth.ts ")).toBe("auth.ts")
+    expect(fileQuery("/")).toBe("")
+    expect(fileQuery("auth.ts")).toBeNull()
+    expect(fileQuery("")).toBeNull()
+  })
+
+  it("list alone, with the one row to run what you typed kept last", () => {
+    const rows = askingEntries("/usr/bin/env", "/work", "~/work", () => undefined)
+    const files = [entry("Files", "env.ts", "src"), entry("Files", "envelope.ts", "lib")]
+    const shown = filesWithAsking(files, rows, "/usr/bin/env")
+    expect(shown.map(({ group, label }) => [group, label])).toEqual([
+      ["Files", "env.ts"],
+      ["Files", "envelope.ts"],
+      ["Ask or run", "Run in a shell: /usr/bin/env"],
+    ])
+  })
+
+  it("leave out that row when only the slash is typed", () => {
+    const rows = askingEntries("/", "/work", "~/work", () => undefined)
+    expect(filesWithAsking([], rows, "/")).toEqual([])
   })
 })
 

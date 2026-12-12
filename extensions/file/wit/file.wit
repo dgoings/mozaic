@@ -97,6 +97,8 @@ interface requests {
   notes-path: func() -> result<string, string>;
   /// Lists a folder for Files: folders first, then files, by name, leaving out what Settings → File → Left out names and marking dotfiles hidden and links as links. A file opens beside the panel `beside` names, a link's file where it points. The folder is watched from then on, and `folders-changed` names it on the stream that listed it when its entries change.
   list-folder: func(path: string, beside: option<string>) -> result<list<tree-node>, string>;
+  /// Lists every file under `folder` for ⌘P to search: the files git tracks plus those it doesn't ignore in a git folder, otherwise every file Files could show. It leaves out what Settings → File → Left out names, and dotfiles unless Show hidden is on. Answers with the paths relative to `folder`, one to a line, as text content, and stops at 200,000 files.
+  find-files: func(folder: string) -> result<content-ref, string>;
 }
 
 interface folds {

@@ -1,0 +1,30 @@
+[package]
+name = "language-servers-extension"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["folds", "reactor"]
+folds = ["dep:mozaic-fold"]
+reactor = ["dep:mozaic-reactor", "dep:futures"]
+
+[dependencies]
+futures = { workspace = true, optional = true }
+mozaic-file.workspace = true
+mozaic-fold = { workspace = true, optional = true }
+mozaic-reactor = { workspace = true, optional = true }
+mozaic-ui.workspace = true
+mozaic-wit-json.workspace = true
+mozaic-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+anyhow.workspace = true
+mozaic-witgen.workspace = true

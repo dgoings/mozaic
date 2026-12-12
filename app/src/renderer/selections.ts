@@ -1,5 +1,6 @@
 import type { Selection, SelectionAction } from "../generated/mozaic_ui.ts"
 import type { Anchor } from "./fitted.ts"
+import { START_THREAD } from "./hosts.ts"
 import type { Heading } from "./textMenu.ts"
 
 type Point = { readonly x: number; readonly y: number }
@@ -26,6 +27,8 @@ export const bareSelection = (panel: string, about: string | null = null): Selec
   title: null,
   entry: null,
   about,
+  key: null,
+  picture: null,
 })
 
 export const wholeFile = (panel: string, path: string, about: string | null = null): Selection => ({
@@ -56,8 +59,22 @@ export const entrySelection = (panel: string, about: string, entry: string, titl
 const pointsAt = ({ text, path, url, entry }: Selection) =>
   text !== "" || path !== null || url !== null || entry !== null
 
+const actionName = (label: string) => label.trim().toLowerCase()
+
+export const shownActions = (offered: readonly OfferedAction[], hidden: readonly string[]) => {
+  const left = new Set(hidden.map(actionName))
+  return left.size === 0 ? offered : offered.filter(({ value }) => !left.has(actionName(value.label)))
+}
+
 export const offeredFor = (offered: readonly OfferedAction[], selection: Selection) =>
-  offered.filter(({ value }) => value.bare === true || pointsAt(selection))
+  offered.filter(
+    ({ value }) => (value.bare === true || pointsAt(selection)) && (value.captures !== true || selection.text === ""),
+  )
+
+export const threadStarter = (offered: readonly OfferedAction[], selection: Selection) =>
+  selection.text.trim() === ""
+    ? undefined
+    : offeredFor(offered, selection).find(({ pkg, value }) => `${pkg}/${value.request}` === START_THREAD)
 
 export const labelled = (selection: Selection, title: string | null): Selection =>
   title === null || selection.title !== null || pointsAt(selection) ? selection : { ...selection, title }
