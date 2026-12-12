@@ -1,0 +1,1 @@
+Language servers brings your editor's help to file panels. Opening a file starts the server for its language, and problems it finds show as squiggles, a mark in the gutter, and a count in the panel's title bar. A chip in the panel's header shows the server running and lets you restart or stop it, and your agent can ask for the problems in a file.

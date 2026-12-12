@@ -55,6 +55,22 @@ describe("right-clicking with nothing selected", () => {
     expect(asked).toEqual([expect.objectContaining({ panel: "workspace:1", about: null, title: "Left rail" })])
   })
 
+  it("names the file when you click inside one", () => {
+    const { asked } = rightClicked(
+      `<div data-panel="p1"><div data-path="/repo/a.rs"><span id="clicked">fn main</span></div></div>`,
+      agent,
+    )
+    expect(asked).toEqual([expect.objectContaining({ panel: "p1", path: "/repo/a.rs" })])
+  })
+
+  it("names the panel's file when you click its cover", () => {
+    const { asked } = rightClicked(
+      `<div data-panel="p1"><div data-path="/repo/a.rs"></div><div id="clicked" class="tp-shield"></div></div>`,
+      agent,
+    )
+    expect(asked).toEqual([expect.objectContaining({ panel: "p1", path: "/repo/a.rs" })])
+  })
+
   it("names a tab's panel", () => {
     const { asked } = rightClicked(`<span data-tab="p2"><button id="clicked">Notes</button></span>`, agent)
     expect(asked).toEqual([expect.objectContaining({ panel: "p2", title: "Notes" })])

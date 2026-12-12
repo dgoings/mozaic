@@ -1,6 +1,6 @@
 use mozaic_catalog::{
-    Checkout, DropProgress, DropProgressReply, NoteCheckout, NoteCheckoutReply, NoteProgress,
-    NoteProgressReply, Outcome, Progress, Upstream,
+    Checkout, DropProgress, DropProgressReply, NoteCheckout, NoteCheckoutReply, NoteCoreChanges,
+    NoteCoreChangesReply, NoteProgress, NoteProgressReply, Outcome, Progress, Upstream,
 };
 
 use crate::mozaic_devtools::{
@@ -12,6 +12,7 @@ use crate::names::{in_days, seconds};
 const CATALOG: &str = mozaic_catalog::PACKAGE;
 const STREAM: &str = crate::mozaic_devtools::PACKAGE;
 const SHOWN: usize = 10;
+const CORE_CHANGES_EVERY_MS: u32 = 3000;
 
 fn inside(file: &str, folder: &str) -> String {
     file.find(&format!("{folder}/")).map_or_else(
@@ -173,6 +174,35 @@ async fn noted_checkout() -> Result<(), String> {
 pub async fn checkout() {
     if let Err(reason) = noted_checkout().await {
         eprintln!("couldn't tell the catalog about the checkout: {reason}");
+    }
+}
+
+async fn noted_core_changes(checkout: Option<String>) -> Result<(), String> {
+    match mozaic_reactor::request(CATALOG, &NoteCoreChanges { checkout }).await? {
+        NoteCoreChangesReply::Ok { .. } => Ok(()),
+        NoteCoreChangesReply::Err { value } => Err(value),
+    }
+}
+
+pub async fn follow_core_changes(sdk: String) {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut told: Option<Option<String>> = None;
+    loop {
+        match mozaic_reactor::settings::<Settings>() {
+            Ok(settings) => {
+                let now = crate::checkout::core_root(&settings, &sdk, &home);
+                if told.as_ref() != Some(&now) {
+                    match noted_core_changes(now.clone()).await {
+                        Ok(()) => told = Some(now),
+                        Err(reason) => {
+                            eprintln!("couldn't tell the catalog where core changes go: {reason}");
+                        }
+                    }
+                }
+            }
+            Err(reason) => eprintln!("reading Core changes: {reason}"),
+        }
+        mozaic_reactor::sleep(CORE_CHANGES_EVERY_MS).await;
     }
 }
 

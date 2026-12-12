@@ -1,0 +1,87 @@
+/// Conversations pinned to words in what Mozaic shows, such as a line in a file, words in a sketch, or part of an answer. A thread belongs to what it is on, not to a panel, so every panel showing the same thing shows it, and it stays across restarts.
+package mozaic:threads@0.1.0;
+
+interface types {
+  /// One thing said in a thread.
+  record comment {
+    /// Who said it: your name, or an agent's.
+    author: string,
+    /// Said by an agent rather than you.
+    agent: bool,
+    text: string,
+  }
+
+  /// A conversation pinned to words.
+  record thread {
+    id: string,
+    /// The words it is on.
+    quote: string,
+    /// The line the words were on when it started, when it was in a file, to tell apart the same words said twice.
+    line: option<u32>,
+    resolved: bool,
+    comments: list<comment>,
+  }
+}
+
+interface facts {
+  /// A thread started on `quote`, with its first comment.
+  record thread-started {
+    quote: string,
+    line: option<u32>,
+    author: string,
+    text: string,
+  }
+
+  /// A comment was added to the thread `thread`.
+  record thread-replied {
+    thread: string,
+    author: string,
+    agent: bool,
+    text: string,
+  }
+
+  /// A thread was folded away as done.
+  record thread-resolved {
+    thread: string,
+  }
+
+  /// A resolved thread was brought back.
+  record thread-reopened {
+    thread: string,
+  }
+}
+
+interface folds {
+  use facts.{thread-started, thread-replied, thread-resolved, thread-reopened};
+}
+
+interface requests {
+  use mozaic:ui/selection-action@0.1.0.{selection};
+
+  /// Starts a thread on the words you selected, or on the line or block you right-clicked when nothing was selected, with `text` as your first comment. It lives with what the panel shows.
+  start-thread: func(selection: selection, text: string) -> result<string, string>;
+  /// Adds your comment to a thread, on the stream of what it is on.
+  reply-thread: func(thread: string, text: string) -> result<_, string>;
+  /// Folds a thread away, on the stream of what it is on.
+  resolve-thread: func(thread: string) -> result<_, string>;
+  /// Brings a resolved thread back, on the stream of what it is on.
+  reopen-thread: func(thread: string) -> result<_, string>;
+}
+
+interface queries {
+  use types.{thread};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// The threads on what this stream is, in the order they started.
+  threads: func() -> list<thread>;
+  /// One thread as the window draws it open: each comment as a card on a rail, then a field to reply in and Resolve, or Reopen when it is resolved.
+  thread-card: func(thread: string) -> list<block>;
+}
+
+interface settings {
+  /// Threads.
+  record settings {
+    /// What your comments are signed with.
+    your-name: string,
+  }
+}

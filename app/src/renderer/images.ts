@@ -8,11 +8,13 @@ import { answered } from "./requests.ts"
 const decodeShown = Schema.decodeUnknownSync(ContentRef)
 const shown = new Map<string, Promise<string>>()
 
+export class Cleared extends Error {}
+
 export const contentUrl = (connection: Connection, hash: string, type: string, name: string) => {
   const known = shown.get(hash)
   if (known) return known
   const url = Effect.runPromise(connection.readBytes(hash)).then((data) => {
-    if (data === null) throw new Error(`${name} is gone from Mozaic's store`)
+    if (data === null) throw new Cleared(`${name} is gone from Mozaic's store`)
     return URL.createObjectURL(new Blob([new Uint8Array(data)], { type }))
   })
   shown.set(hash, url)

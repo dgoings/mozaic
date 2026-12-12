@@ -179,7 +179,9 @@ export const stillShipped = (staged: readonly string[], hasSource: (name: string
 
 export const BUILD_NICENESS = 10
 
+export const HEAVY = new URL("./heavy", import.meta.url).pathname
+
 export const niced = (command: string, args: readonly string[]): [string, string[]] => [
-  "nice",
-  ["-n", String(BUILD_NICENESS), command, ...args],
+  HEAVY,
+  ["nice", "-n", String(BUILD_NICENESS), command, ...args],
 ]

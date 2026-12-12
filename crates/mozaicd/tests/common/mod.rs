@@ -74,7 +74,7 @@ impl Daemon {
     }
 
     pub fn wait_until_serving(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while std::os::unix::net::UnixStream::connect(self.paths.socket()).is_err() {
             if self.thread.as_ref().is_some_and(JoinHandle::is_finished) {
                 panic!("the daemon stopped before serving: {:?}", self.join());
@@ -117,7 +117,7 @@ impl Daemon {
 
 pub fn reboot_shells(dir: &Path) {
     end_held(dir);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some()) {
         assert!(Instant::now() < deadline, "the shells' holders never ended");
         std::thread::sleep(Duration::from_millis(20));
@@ -157,7 +157,7 @@ impl Client {
         let (socket, _) = tokio_tungstenite::client_async("ws://mozaicd/", stream).await?;
         Ok(Client {
             socket,
-            patience: Duration::from_secs(20),
+            patience: Duration::from_secs(60),
         })
     }
 

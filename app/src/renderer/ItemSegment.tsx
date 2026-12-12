@@ -9,6 +9,7 @@ import { home } from "./home.ts"
 import { NameField } from "./NameField.tsx"
 import { NestedMenu } from "./NestedMenu.tsx"
 import { isNested } from "./nested.ts"
+import { foldingOf } from "./options.ts"
 import { tilde } from "./output.ts"
 import type { Placed } from "./places.ts"
 import { entriesAnswered, failure } from "./requests.ts"
@@ -39,6 +40,7 @@ export function ItemView({ connection, stream, pkg, item, lead = false, compact 
     label: entry.label,
     description: entry.description,
     current: entry.current,
+    ...foldingOf(entry),
     run: () => run(entry),
   }))
   if (isNested(item)) return <NestedMenu item={item} run={run} />

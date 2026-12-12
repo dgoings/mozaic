@@ -1,10 +1,18 @@
+icon = "claude"
+color = "purple"
+
 not-tools = [
   "answer-ask",
+  "answer-due",
   "answer-question",
   "ask-about",
   "ask-about-command",
+  "ask-in-thread",
   "asked-question",
+  "attach-capture",
+  "attach-picture",
   "attached-excerpts",
+  "attached-pictures",
   "automatic-provider",
   "cancel",
   "cancel-carry-on",
@@ -21,27 +29,39 @@ not-tools = [
   "latest-said",
   "link-terminal",
   "note-opened",
+  "open-send-to",
+  "pick-send-to",
+  "offered-commands",
   "plan",
   "provider-picks",
   "provider-statuses",
   "providers",
   "queued-prompts",
+  "resolve-path",
   "resume-wanted",
   "retry-start",
   "run-steps",
   "running",
   "said-at",
+  "send-from-card",
+  "send-to-about",
+  "send-card",
+  "send-card-key",
   "session-memory",
   "session-options",
   "set-option",
+  "skill-menu",
   "start-fresh",
+  "start-send-to",
   "stop-session",
   "stopped-session",
   "stream-provider",
   "subagent-text",
   "subagents",
+  "thread-target",
   "tool-lines",
   "tool-text",
+  "turn-files",
   "usage-limits",
   "would-cut-off",
 ]
@@ -61,6 +81,13 @@ function = "prompt"
 [[tool]]
 function = "sessions"
 
+[[tool]]
+function = "agents"
+reads = true
+
+[[tool]]
+function = "send-to"
+
 [[shell-command]]
 name = "claudes"
 request = "claudes"
@@ -72,7 +99,7 @@ request = "sessions-printed"
 [[input-mode]]
 prefix = "@"
 title = "Claude"
-placeholder = "Ask Claude · ⌫ for the shell"
+placeholder = "Ask Claude · / for skills · ⌫ for the shell"
 request = "prompt"
 opened = "agent-wanted"
 history = "prompts"
@@ -80,6 +107,8 @@ bar = "session-bar"
 attached = "attached"
 attach = "attach"
 detach = "detach"
+attach-picture = "attach-picture"
+menu = "skill-menu"
 
 [[selection-action]]
 label = "Copy as context"
@@ -110,6 +139,34 @@ target = "claude-target"
 group = "Agent"
 bare = true
 
+[[selection-action]]
+label = "Attach a screenshot"
+icon = "image"
+description = "Of {panel}, to {target}"
+request = "attach-capture"
+target = "claude-target"
+group = "Agent"
+captures = true
+bare = true
+
+[[selection-action]]
+label = "Send to…"
+icon = "send"
+description = "Hand it to Claude in any terminal"
+request = "send-to-about"
+group = "Agent"
+bare = true
+
+[[panel]]
+id = "send-to"
+title = "Send to"
+label = "Send to…"
+icon = "send"
+query = "send-card"
+key = "send-card-key"
+open = "start-send-to"
+sheet = true
+
 [[stream-source]]
 query = "items"
 one = "Claude turn"
@@ -127,6 +184,21 @@ request = "command-menu"
 [[swept-content]]
 kind = "command-output"
 
+[[swept-content]]
+kind = "prompt-image"
+
+[[swept-content]]
+kind = "tool-output"
+
+[[swept-content]]
+kind = "tool-input"
+
+[[swept-content]]
+kind = "tool-diff"
+
+[budgets]
+call-fuel = 500_000_000
+
 [settings]
 provider = ""
 when-shell-moves = "note"
@@ -138,10 +210,13 @@ quick-question = "What does this mean?"
 announce-after = 30
 mozaic-tools = true
 quiet-reads = false
+name-opened-panels = false
+open-excerpts = true
 inside-containers = true
 tell-when-commands-finish = true
 no-activity-after = 180
 opened-notice = "line"
+long-skill-answers = "in-a-panel"
 carry-on-a-cut-off-turn = true
 carry-on-after = 5
 stop-idle-after = 0
@@ -153,6 +228,14 @@ stop-under-pressure = "off"
 warn-at = 75
 warn-again-at = 90
 inbox = true
+
+[[command]]
+id = "send-to-agent"
+label = "Send to agent…"
+group = "Prompts"
+detail = "Hand the panel in front to Claude in any terminal"
+request = "open-send-to"
+here = true
 
 [[command]]
 id = "ask-again"
@@ -189,6 +272,41 @@ query = "claude-usage"
 status = "usage-status"
 opens = "popover"
 rail = "top"
+
+[[feature]]
+id = "attach-screenshot"
+date = "2026-12-07"
+title = "Show Claude any panel"
+how = "Right-click a panel, choose Agent ▸ Attach a screenshot, and the panel's picture joins Claude's next prompt as a chip."
+ask = "what does the panel I just attached say?"
+
+[[feature]]
+id = "pictures-for-claude"
+date = "2026-12-07"
+title = "Paste or drop a picture into Claude's field"
+how = "Press ⌃⇧⌘4 to copy part of your screen, then ⌘V in Claude's field, or drop a PNG, JPEG, or GIF there: it shows as a chip with a thumbnail, and the turn shows it above Claude's answer."
+ask = "what is in the picture I attached?"
+
+[[feature]]
+id = "claudes-message"
+date = "2026-12-07"
+title = "Claude messages another Claude"
+how = "Ask your agent to hand something to the Claude in another terminal: it sends it signed with its name, and gets the answer back when it asks for one. Needs Mozaic tools on."
+ask = "ask the Claude in my other terminal to run the tests and tell me how they went"
+settings = "mozaic tools"
+
+[[feature]]
+id = "send-to"
+date = "2026-12-07"
+title = "Send anything to Claude in any terminal"
+how = "Right-click anything, choose Agent ▸ Send to…, pick an agent in any workspace, add a note, and it gets your note with a quote of where it's from. ⌘P → Send to agent… sends the panel in front."
+
+[[feature]]
+id = "named-panels"
+date = "2026-12-07"
+title = "Claude names the panels it opens"
+how = "Turn on Settings → Agent → Name opened panels, then ask your agent to show you a page or a file: it renames the panel to say what it shows for the task, without asking first."
+settings = "name opened panels"
 
 [[feature]]
 id = "claudes-command"
@@ -366,16 +484,16 @@ when = "true"
 
 [[setting-group]]
 title = "Mozaic tools"
-settings = ["mozaic-tools", "quiet-reads", "tell-when-commands-finish"]
+settings = ["mozaic-tools", "quiet-reads", "name-opened-panels", "open-excerpts", "tell-when-commands-finish"]
 order = 40
 
 [[setting-row]]
-settings = ["mozaic-tools", "quiet-reads"]
+settings = ["mozaic-tools", "quiet-reads", "name-opened-panels"]
 under = true
 
 [[setting-group]]
 title = "Notices"
-settings = ["opened-notice", "no-activity-after"]
+settings = ["opened-notice", "long-skill-answers", "no-activity-after"]
 order = 50
 
 [[setting-group]]

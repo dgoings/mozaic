@@ -118,13 +118,21 @@ function NavRow({ connection, stream, pkg, entry, sort, onAct, onProblem }: NavP
         {described ? (
           <span className="flow-text">
             <span className="flow-name">
-              <span className="name">{entry.row.label}</span>
+              <span className="name" title={entry.row.label}>
+                {entry.row.label}
+              </span>
               {badgesOf(entry.badges)}
             </span>
-            {entry.row.detail && <span className="hint">{entry.row.detail}</span>}
+            {entry.row.detail && (
+              <span className="hint" title={entry.row.detail}>
+                {entry.row.detail}
+              </span>
+            )}
           </span>
         ) : (
-          <span className="name">{entry.row.label}</span>
+          <span className="name" title={entry.row.label}>
+            {entry.row.label}
+          </span>
         )}
       </button>
       {entry.actions.length > 0 && (
@@ -186,10 +194,16 @@ function EntryRow({
       )}
       <span className="listing-title">
         <span className="flow-name">
-          <span>{row.label}</span>
+          <span className="name" title={row.label}>
+            {row.label}
+          </span>
           {badgesOf(badges)}
         </span>
-        {row.detail && <span className="hint">{row.detail}</span>}
+        {row.detail && (
+          <span className="hint" title={row.detail}>
+            {row.detail}
+          </span>
+        )}
         {row.panel && <PanelChip connection={connection} panel={row.panel} onProblem={onProblem} />}
       </span>
       <span className="listing-actions">

@@ -58,6 +58,7 @@ fn merged_row(merged: &MergedChange) -> Block {
         label: merged.title.clone(),
         detail: Some(detail),
         panel: None,
+        at: None,
     })
 }
 
@@ -69,6 +70,7 @@ fn landed_rows(landed: &DeployLanded) -> Vec<Block> {
             label: name.clone(),
             detail: None,
             panel: None,
+            at: None,
         })
     }));
     if !landed.merged.is_empty() {

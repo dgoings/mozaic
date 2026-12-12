@@ -205,6 +205,14 @@ export type ListFolder = typeof ListFolder.Type
 export const ListFolderReply = Schema.Union([Schema.TaggedStruct("ok", { value: Schema.Array(TreeNode) }), Schema.TaggedStruct("err", { value: WitString })])
 export type ListFolderReply = typeof ListFolderReply.Type
 
+export const FindFiles = Schema.Struct({
+  folder: WitString,
+})
+export type FindFiles = typeof FindFiles.Type
+
+export const FindFilesReply = Schema.Union([Schema.TaggedStruct("ok", { value: ContentRef }), Schema.TaggedStruct("err", { value: WitString })])
+export type FindFilesReply = typeof FindFilesReply.Type
+
 export const File = Schema.Struct({})
 export type File = typeof File.Type
 
@@ -273,6 +281,7 @@ export const requests = {
   "mozaic:file/append-note": { payload: AppendNote, reply: AppendNoteReply },
   "mozaic:file/notes-path": { payload: NotesPath, reply: NotesPathReply },
   "mozaic:file/list-folder": { payload: ListFolder, reply: ListFolderReply },
+  "mozaic:file/find-files": { payload: FindFiles, reply: FindFilesReply },
 } as const
 
 export const queries = {

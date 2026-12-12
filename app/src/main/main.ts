@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -20,25 +21,42 @@ import type { OpensOutside } from "../generated/mozaic_ui.ts"
 import { type Bounds, keepOnScreen, readBounds, writeBounds } from "./bounds.ts"
 import { ensureDaemon, place, reconnectWhenBack, stopDaemon } from "./daemon.ts"
 import { isEdit } from "./edits.ts"
+import { type Fitted, fitted } from "./fitPicture.ts"
 import { type HelpItem, isHelpItems, menuTitle } from "./help.ts"
 import { opensOutside } from "./links.ts"
+import { PAGE_THREADS, TINT_CSS } from "./pageThreads.ts"
+import { discard, type Fits, isBox, pictureFolder, wholePixels, written } from "./pictures.ts"
 import { relay } from "./relay.ts"
 import { type Fingerprint, nextStep, readFingerprint, watchBuilds } from "./reload.ts"
 import {
+  AGENT,
   CLOSING,
   isShortcuts,
   keysFor,
   type MenuCommand,
   MOVES,
   NEW,
+  OPENING,
   RESIZING,
   type Shortcuts,
+  SIDEBARS,
+  SNAPS,
   SPLITS,
   STEPS,
+  VIEW,
   WORKSPACES,
 } from "./shortcuts.ts"
-import { isTestWindow, leftBehind, listProcesses, whenLauncherGone, windowVisibility } from "./testWindow.ts"
-import { isOutside, leaves, PAGE_TEXT, STEPPING, STEPPING_WORLD, WEB_SESSION } from "./web.ts"
+import {
+  daemonWaitAttempts,
+  isTestWindow,
+  leftBehind,
+  listProcesses,
+  whenLauncherGone,
+  windowVisibility,
+} from "./testWindow.ts"
+import { isOutside, leaves, PAGE_TEXT, restoringKey, STEPPING, STEPPING_WORLD, WEB_SESSION } from "./web.ts"
+import { forgetOutside, recall, remember } from "./webHistory.ts"
+import { isZoomWay, zoomedLevel } from "./zooming.ts"
 
 const appPath = app.isPackaged ? app.getAppPath() : fs.realpathSync(app.getAppPath())
 const daemon = place(appPath, process.env, app.isPackaged ? process.resourcesPath : null)
@@ -200,13 +218,37 @@ const buildMenu = () =>
         submenu: [
           ...items(NEW),
           { type: "separator" },
+          ...items(OPENING),
+          { type: "separator" },
           ...items(CLOSING),
           { role: "close", label: "Close Window", accelerator: "Shift+CmdOrCtrl+W" },
         ],
       },
       { role: "editMenu" },
-      { role: "viewMenu" },
-      { label: "Go", submenu: [...items(STEPS), { type: "separator" }, ...items(WORKSPACES)] },
+      {
+        label: "View",
+        submenu: [
+          { role: "reload" },
+          { role: "forceReload" },
+          { role: "toggleDevTools" },
+          { type: "separator" },
+          ...items(VIEW),
+          { label: "Zoom In", accelerator: "CmdOrCtrl+=", visible: false, click: menuCommand("zoom-in") },
+          { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      },
+      {
+        label: "Go",
+        submenu: [
+          ...items(STEPS),
+          { type: "separator" },
+          ...items(WORKSPACES),
+          { type: "separator" },
+          ...items(SIDEBARS),
+        ],
+      },
+      { label: "Agent", submenu: items(AGENT) },
       {
         role: "windowMenu",
         submenu: [
@@ -218,6 +260,8 @@ const buildMenu = () =>
           ...items(MOVES),
           { type: "separator" },
           ...items(RESIZING),
+          { type: "separator" },
+          ...items(SNAPS),
           { type: "separator" },
           { role: "front" },
         ],
@@ -249,6 +293,8 @@ ipcMain.on("help-items", (_, items: unknown) => {
 
 const outsides = new Map<number, OpensOutside>()
 
+let restoring: string | undefined
+
 const showing = (page: WebContents) => {
   page.setWindowOpenHandler(({ url }) => {
     if (opensOutside(url)) shell.openExternal(url)
@@ -273,9 +319,18 @@ app.on("web-contents-created", (_, contents) => {
     preferences.contextIsolation = true
     preferences.sandbox = true
     params.partition = WEB_SESSION
-    if (!opensOutside(params.src ?? "")) event.preventDefault()
+    const key = restoringKey(params.src ?? "")
+    if (key !== undefined && recall(key)) {
+      restoring = key
+      params.src = ""
+    } else if (!opensOutside(params.src ?? "")) event.preventDefault()
   })
-  contents.on("did-attach-webview", (_, page) => showing(page))
+  contents.on("did-attach-webview", (_, page) => {
+    showing(page)
+    const history = restoring === undefined ? undefined : recall(restoring)
+    restoring = undefined
+    if (history) page.navigationHistory.restore({ entries: [...history.entries], index: history.index }).catch(() => {})
+  })
 })
 
 ipcMain.on("active", (event) => touched(event.sender))
@@ -284,11 +339,65 @@ ipcMain.on("web-page", (_, id: unknown, outside: unknown) => {
   if (typeof id === "number" && isOutside(outside)) outsides.set(id, outside)
 })
 
+const SAVE_EVERY_MS = 1500
+
+const savedPages = new Map<number, string>()
+
+const saveHistory = (id: number, key: string) => {
+  const page = webContents.fromId(id)
+  if (!page || page.isDestroyed()) return
+  const { navigationHistory } = page
+  remember(key, navigationHistory.getAllEntries(), navigationHistory.getActiveIndex())
+}
+
+setInterval(() => {
+  for (const [id, key] of savedPages) saveHistory(id, key)
+}, SAVE_EVERY_MS)
+
+ipcMain.on("web-has-history", (event, key: unknown) => {
+  event.returnValue = typeof key === "string" && recall(key) !== undefined
+})
+
+ipcMain.on("web-keep", (_, id: unknown, key: unknown) => {
+  if (typeof id !== "number" || typeof key !== "string") return
+  const page = webContents.fromId(id)
+  if (!page || page.isDestroyed()) return
+  savedPages.set(id, key)
+  page.once("destroyed", () => savedPages.delete(id))
+})
+
+ipcMain.on("web-save", (_, id: unknown, key: unknown) => {
+  if (typeof id === "number" && typeof key === "string") saveHistory(id, key)
+})
+
+ipcMain.on("web-live", (_, streams: unknown) => {
+  if (Array.isArray(streams))
+    forgetOutside(new Set(streams.filter((stream): stream is string => typeof stream === "string")))
+})
+
 ipcMain.handle("page-text", async (_, id: unknown) => {
   const page = typeof id === "number" && outsides.has(id) ? webContents.fromId(id) : undefined
   if (!page) return ""
   const text: unknown = await page.executeJavaScriptInIsolatedWorld(STEPPING_WORLD, [{ code: PAGE_TEXT }])
   return typeof text === "string" ? text : ""
+})
+
+const tintedPages = new Set<number>()
+
+ipcMain.handle("page-threads", async (_, id: unknown, quotes: unknown, open: unknown) => {
+  const page = typeof id === "number" && outsides.has(id) ? webContents.fromId(id) : undefined
+  const asked = Array.isArray(quotes) && quotes.every((quote) => typeof quote === "string")
+  if (!page || page.isDestroyed() || !asked) return []
+  const shown = Array.isArray(open) ? open.filter((index): index is string => typeof index === "string") : []
+  if (!tintedPages.has(id as number)) {
+    tintedPages.add(id as number)
+    page.once("destroyed", () => tintedPages.delete(id as number))
+    await page.insertCSS(TINT_CSS)
+  }
+  const found: unknown = await page.executeJavaScriptInIsolatedWorld(STEPPING_WORLD, [
+    { code: PAGE_THREADS({ quotes: quotes as string[], open: shown }) },
+  ])
+  return Array.isArray(found) ? found : []
 })
 
 const restartRebuilt = Effect.promise(() =>
@@ -307,7 +416,7 @@ const restartRebuilt = Effect.promise(() =>
 
 const started = (then: () => void) =>
   Effect.runPromise(
-    ensureDaemon(daemon, restartRebuilt).pipe(
+    ensureDaemon(daemon, restartRebuilt, daemonWaitAttempts(testWindow)).pipe(
       Effect.match({
         onSuccess: then,
         onFailure: (error) => {
@@ -325,6 +434,39 @@ ipcMain.handle("choose-file", async (event, what: unknown) => {
   const options = { properties: [what === "folder" ? ("openDirectory" as const) : ("openFile" as const)] }
   const chosen = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))
   return chosen.canceled ? null : (chosen.filePaths[0] ?? null)
+})
+
+const pictures = pictureFolder(daemon.profile)
+
+const kept = (made: Fitted): Fits =>
+  "problem" in made ? made : { path: written(pictures, made.bytes, made.extension, randomUUID()) }
+
+ipcMain.handle("keep-picture", (_, bytes: unknown): Fits => {
+  if (!(bytes instanceof Uint8Array)) return { problem: "That isn't a picture" }
+  return kept(fitted(bytes))
+})
+
+ipcMain.handle("fit-picture", async (_, file: unknown): Promise<Fits> => {
+  if (typeof file !== "string") return { problem: "That isn't a picture" }
+  try {
+    return kept(fitted(await fs.promises.readFile(file)))
+  } catch {
+    return { problem: `Couldn't read ${path.basename(file)}` }
+  }
+})
+
+ipcMain.handle("capture-panel", async (event, box: unknown): Promise<Fits> => {
+  if (!isBox(box)) return { problem: "There's no panel to take a picture of" }
+  const image = await event.sender.capturePage(wholePixels(box, event.sender.getZoomFactor()))
+  return image.isEmpty() ? { problem: "The window gave back an empty picture" } : kept(fitted(image.toPNG()))
+})
+
+ipcMain.on("discard-picture", (_, file: unknown) => {
+  if (typeof file === "string") discard(pictures, file)
+})
+
+ipcMain.on("zoom-window", (event, way: unknown) => {
+  if (isZoomWay(way)) event.sender.setZoomLevel(zoomedLevel(event.sender.getZoomLevel(), way))
 })
 
 ipcMain.on("edit", (event, action: unknown) => {

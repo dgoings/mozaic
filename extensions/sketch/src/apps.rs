@@ -54,6 +54,7 @@ fn row(file: &SketchFile, detail: String, group: &str) -> ListEntry {
             label: file.title.clone(),
             detail: Some(detail),
             panel: None,
+            at: None,
         },
         actions: Vec::new(),
         key: Some(file.path.clone()),
@@ -98,6 +99,7 @@ fn recent_row(recent: &RecentSketch) -> ListEntry {
             request: "let-go".to_owned(),
             payload: json!({ "path": file.path }).to_string(),
         }),
+        fold: None,
     });
     entry
 }
@@ -180,6 +182,7 @@ pub fn sketches(
         Block::Filter(Filter {
             placeholder: "Search sketches".to_owned(),
             chips: Vec::new(),
+            current: None,
         }),
         Block::Listing(Listing {
             entries,

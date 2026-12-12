@@ -4,3 +4,8 @@
   align-self: stretch;
   gap: 8px;
 }
+
+.kit-filter-pick {
+  align-self: flex-start;
+  white-space: nowrap;
+}

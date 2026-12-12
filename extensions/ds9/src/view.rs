@@ -113,6 +113,7 @@ fn makes(shown: &Shown) -> Vec<Block> {
                 label: format!("Making {}", making.name),
                 detail: Some(step_said(making)),
                 panel: None,
+                at: None,
             })
         })
         .collect();
@@ -122,6 +123,7 @@ fn makes(shown: &Shown) -> Vec<Block> {
             label: format!("Couldn't make {}", failure.name),
             detail: Some(failure.reason.clone()),
             panel: None,
+            at: None,
         })
     }));
     rows
@@ -258,6 +260,7 @@ fn brought_row(brought: &BroughtBack, folder: Option<&str>) -> ListEntry {
             label: "Work brought back".to_owned(),
             detail: Some(detail),
             panel: None,
+            at: None,
         })
     }
 }
@@ -275,6 +278,7 @@ fn work_rows(work: &Work) -> Vec<ListEntry> {
                 label: label.to_owned(),
                 detail: None,
                 panel: None,
+                at: None,
             }));
         }
     }
@@ -287,6 +291,7 @@ fn work_rows(work: &Work) -> Vec<ListEntry> {
             label: refused.label.clone(),
             detail: Some(refused.reason.clone()),
             panel: None,
+            at: None,
         }));
     }
     rows
@@ -300,6 +305,7 @@ fn noted(tone: Tone, label: String, detail: Option<String>, actions: Vec<Action>
             label,
             detail,
             panel: None,
+            at: None,
         })
     }
 }
@@ -479,6 +485,7 @@ fn moving_blocks(shown: &Shown) -> Vec<Block> {
                     label: format!("Moving {} to {}", moved.sandbox, there(moved.to)),
                     detail: None,
                     panel: None,
+                    at: None,
                 }),
                 Block::Checklist(Checklist {
                     checks: steps(moved),
@@ -559,6 +566,7 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
             label: sandbox.name.clone(),
             detail: Some(detail(sandbox)),
             panel: None,
+            at: None,
         })
     }];
     rows.extend(users.into_iter().map(|used| ListEntry {
@@ -576,6 +584,7 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
                 "Claude is idle".to_owned()
             }),
             panel: Some(used.terminal.clone()),
+            at: None,
         })
     }));
     rows.extend(work_rows(&work));
@@ -588,6 +597,7 @@ fn rows(sandbox: &Sandbox, shown: &Shown, front: Option<&str>) -> Vec<ListEntry>
             label: "Claude couldn't start".to_owned(),
             detail: Some(reason.clone()),
             panel: None,
+            at: None,
         }));
     }
     rows
@@ -656,6 +666,7 @@ fn failed(reason: &str) -> Vec<Block> {
             label: "Couldn't list your sandboxes".to_owned(),
             detail: Some(reason.to_owned()),
             panel: None,
+            at: None,
         }),
         Block::Action(refresh()),
     ]

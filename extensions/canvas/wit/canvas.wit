@@ -191,6 +191,16 @@ interface settings {
     list-view,
   }
 
+  enum sidebar-layout {
+    tabs,
+    folding,
+    stack,
+  }
+
+  enum filter-style {
+    dropdown,
+    chips,
+  }
 
   enum code-colors {
     quiet,
@@ -198,9 +208,20 @@ interface settings {
     full,
   }
 
+  enum bracket-colors {
+    quiet,
+    by-depth,
+  }
+
   enum diff-view {
     unified,
     split,
+  }
+
+  enum several-matches {
+    menu,
+    closest,
+    all,
   }
 
   /// Which paths in prose, such as Claude's answers, open files beside the panel when clicked.
@@ -209,6 +230,8 @@ interface settings {
     markdown-links: bool,
     /// Paths written as code, to the line when one is given.
     code-paths: bool,
+    /// What happens when a path matches several files: a menu to pick one, the nearest to the terminal's folder, or every one.
+    several: several-matches,
   }
 
   /// Where an action that asks for text opens its box.
@@ -243,12 +266,18 @@ interface settings {
     dark-theme: string,
     /// How much color code gets in prose, such as Claude's answers. Quiet colors a block whose language is named, or shown by its code, a file name just before it, or the turn's language, and leaves inline code plain; full also guesses a block's language and colors inline code in the turn's language.
     code-colors: code-colors,
+    /// How brackets are colored in code, in prose, sketches, changes, and the editor. Quiet gives every bracket the one muted color; by depth gives each level of nesting its own color from your theme, so a matching pair is easy to find.
+    bracket-colors: bracket-colors,
     /// How a file's changes show: one column, or before and after side by side.
     diff-view: diff-view,
     open-files: open-files,
     selection: selection,
     /// How a workspace shows its panels until you switch it: on a canvas, or as a list.
     workspace-view: workspace-view,
+    /// How apps open in a sidebar share it: tabs show one app at a time, folding keeps every title and folds apps to it, and stack puts them one under another to scroll through.
+    sidebar-layout: sidebar-layout,
+    /// How a list's filter offers its choices: one dropdown button, or a row of chips.
+    filter-style: filter-style,
     /// The space between tiled tabs.
     tile-gap: pixels,
     /// How much of the width the main tab takes in Main + stack.
@@ -261,6 +290,8 @@ interface settings {
     canvas-snap: canvas-snap,
     /// Apps whose buttons are hidden from every rail.
     hidden-apps: list<string>,
+    /// Actions left out of every right-click menu, ⋯ menu, and selection bar, by the name they show, such as Copy as context.
+    hidden-actions: list<string>,
     /// The apps on the left rail, top to bottom. Empty means each app's own place.
     left-rail: list<string>,
     /// The apps on the top rail, left to right.

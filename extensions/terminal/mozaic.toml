@@ -1,3 +1,6 @@
+icon = "terminal"
+color = "green"
+
 not-tools = [
   "command-state",
   "find-block",

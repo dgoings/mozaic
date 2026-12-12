@@ -11,6 +11,7 @@ fn the_app_has_the_generated_types_for_each_protocol() {
         "file",
         "git",
         "terminal",
+        "threads",
         "ui",
         "window",
         "workspace",

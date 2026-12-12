@@ -17,11 +17,12 @@ use mozaic_workspace::{
 };
 use serde::Deserialize;
 
+use crate::checkout;
 use crate::mozaic_devtools::{
-    ChangeCopy, ChangedFile, ChangesSeen, CopyReset, CopyRetired, Customized, ExtensionBuilding,
-    ExtensionBuilt, ExtensionMade, ExtensionTested, FinishedBuild, Fix, Merge, OfferUpstream,
-    Offered, Problem, PullRequest, PullRequestSeen, PullRequestState, Reset, RunTests, Settings,
-    ShippedSeen, TestRun, YourExtension, Yours,
+    ChangeCopy, ChangeCore, ChangedFile, ChangesSeen, CopyReset, CopyRetired, Customized,
+    ExtensionBuilding, ExtensionBuilt, ExtensionMade, ExtensionTested, FinishedBuild, Fix, Merge,
+    OfferUpstream, Offered, Problem, PullRequest, PullRequestSeen, PullRequestState, Reset,
+    RunTests, Settings, ShippedSeen, TestRun, YourExtension, Yours,
 };
 use crate::names::{WINDOW, subject};
 use crate::progress;
@@ -178,6 +179,15 @@ fn final_state(yours: &YourExtension) -> bool {
     })
 }
 
+fn shipped_notice(name: &str) -> (String, String) {
+    (
+        format!("Your change to {name} shipped"),
+        format!(
+            "Mozaic's {name} now has everything yours had, so your copy went to the Trash and Mozaic's runs again."
+        ),
+    )
+}
+
 async fn retired(tools: &Tools, watching: &Watching, folder: &str) -> Result<(), String> {
     let name = name_of(folder);
     let output = Process::run(&tools.ext("retire", &name)).await;
@@ -191,13 +201,8 @@ async fn retired(tools: &Tools, watching: &Watching, folder: &str) -> Result<(),
     };
     mozaic_reactor::emit(STREAM, &retired, None)?;
     progress::reported(folder).await;
-    mozaic_reactor::notify(
-        &format!("Your change to {name} shipped"),
-        &format!(
-            "Mozaic now ships everything your copy of {name} had, so the copy moved to the Trash."
-        ),
-        false,
-    );
+    let (title, detail) = shipped_notice(&name);
+    mozaic_reactor::notify(&title, &detail, false);
     Ok(())
 }
 
@@ -482,7 +487,7 @@ async fn offered(tools: &Tools, name: &str) -> Result<String, String> {
     prompted(&terminal, &folder, offering(name, &review)).await?;
     mozaic_reactor::spawn(offer_followed(tools.clone(), name.to_owned(), before));
     Ok(format!(
-        "Asked Claude to review your {name} change and offer it, in the terminal in your copy's folder"
+        "Asked your agent to review your {name} change and offer it, in the terminal in your copy's folder"
     ))
 }
 
@@ -723,7 +728,7 @@ async fn merged(tools: &Tools, name: &str) -> Result<String, String> {
     let terminal = started_terminal(name, &folder).await?;
     prompted(&terminal, &folder, MERGING.replace("{name}", name)).await?;
     Ok(format!(
-        "Asked Claude to merge the shipped {name}, in the terminal in your copy's folder"
+        "Asked your agent to merge Mozaic's {name}, in the terminal in your copy's folder"
     ))
 }
 
@@ -761,6 +766,28 @@ async fn changed(tools: &Tools, name: &str) -> Result<String, String> {
     Ok(format!("Opened {named}, where your agent changes {name}"))
 }
 
+pub async fn change_core(tools: Tools, name: String, id: String) {
+    answer::<ChangeCore>(&id, changed_in_checkout(&tools, &name).await);
+}
+
+async fn changed_in_checkout(tools: &Tools, name: &str) -> Result<String, String> {
+    let settings: Settings = mozaic_reactor::settings()?;
+    let home = std::env::var("HOME").unwrap_or_default();
+    let checkout = checkout::core_checkout(&settings, tools.sdk(), &home, name)?
+        .ok_or_else(|| {
+            format!(
+                "Core changes says your own copy, or Mozaic's checkout has no {name} extension to change"
+            )
+        })?;
+    let terminal = started_terminal(name, &checkout.folder).await?;
+    let prompt = checkout::changing_from_page(name, &checkout, &settings.build);
+    prompted(&terminal, &checkout.folder, prompt).await?;
+    Ok(format!(
+        "Asked your agent to change {name} in {}, on a branch of Mozaic's checkout",
+        checkout.folder
+    ))
+}
+
 pub async fn fix(tools: Tools, name: String, id: String) {
     answer::<Fix>(&id, fixed(&tools, &name).await);
 }
@@ -789,7 +816,7 @@ async fn fixed(tools: &Tools, name: &str) -> Result<String, String> {
         .replace("{said}", &said);
     prompted(&terminal, &folder, text).await?;
     Ok(format!(
-        "Asked Claude to fix {name}, in the terminal in its folder"
+        "Asked your agent to fix {name}, in the terminal in its folder"
     ))
 }
 
@@ -830,6 +857,17 @@ mod tests {
     use mozaic_workspace::{ListedPanel, ListedWorkspace};
 
     use super::*;
+
+    #[test]
+    fn once_mozaic_ships_your_change_the_notice_says_whose_git_runs_again() {
+        assert_eq!(
+            shipped_notice("git"),
+            (
+                "Your change to git shipped".to_owned(),
+                "Mozaic's git now has everything yours had, so your copy went to the Trash and Mozaic's runs again.".to_owned()
+            )
+        );
+    }
 
     #[test]
     fn claude_reviews_the_change_and_offers_it_with_the_review_it_wrote() {

@@ -12,6 +12,7 @@ mod offer;
 mod prompt;
 mod review;
 mod scaffold;
+mod setting;
 mod share;
 mod shipped;
 mod upstream;
@@ -27,7 +28,7 @@ use daemon::{Daemon, POOL, absolute_file, socket};
 use mozaic_window::{ToDaemon, ToWindow};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: mozaic stop | mozaic health | mozaic build [extension folder] [--into <folder>] [--watch] [--json] [--release] | mozaic build --prepare <extension folder>... [--release] | mozaic ext list | mozaic ext link <extension folder> | mozaic ext unlink <name> | mozaic ext customize <name> | mozaic ext diff <name> | mozaic ext shipped <name> | mozaic ext reset <name> | mozaic ext retire <name> | mozaic ext offer <name> --review <file> [--title <title>] | mozaic ext offered <name> [--url <url>] | mozaic ext new <name> [--template <template>] | mozaic ext add <git url> [--yes] | mozaic ext update <name> [--yes] | mozaic ext remove <name> | mozaic ext bump [extension folder] [--to <version>] | mozaic test [extension folder] | mozaic lint [extension folder] | mozaic doctor [--yes] | mozaic feedback <what happened or what you'd like> [--about <extension name> | window] [--changing] [--dry-run] | mozaic open <file> | mozaic key set <anthropic|openai> | mozaic key remove <anthropic|openai> | mozaic key list | mozaic mcp [reads | acts] | mozaic <a command an extension adds, such as http> [args]";
+const USAGE: &str = "usage: mozaic stop | mozaic health | mozaic build [extension folder] [--into <folder>] [--watch] [--json] [--release] | mozaic build --prepare <extension folder>... [--release] | mozaic ext list | mozaic ext link <extension folder> | mozaic ext unlink <name> | mozaic ext customize <name> | mozaic ext diff <name> | mozaic ext shipped <name> | mozaic ext reset <name> | mozaic ext retire <name> | mozaic ext offer <name> --review <file> [--title <title>] | mozaic ext offered <name> [--url <url>] | mozaic ext new <name> [--template <template>] | mozaic ext add <git url> [--yes] | mozaic ext update <name> [--yes] | mozaic ext remove <name> | mozaic ext bump [extension folder] [--to <version>] | mozaic test [extension folder] | mozaic lint [extension folder] | mozaic doctor [--yes] | mozaic setting [<extension> <key> [<value>]] | mozaic feedback <what happened or what you'd like> [--about <extension name> | window] [--changing] [--dry-run] [--preview] | mozaic open <file> | mozaic key set <anthropic|openai> | mozaic key remove <anthropic|openai> | mozaic key list | mozaic mcp [reads | acts] | mozaic <a command an extension adds, such as http> [args]";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
@@ -41,6 +42,9 @@ async fn main() -> anyhow::Result<ExitCode> {
         [command, rest @ ..] if command == "key" => Ok(reported("key", key::run(rest))),
         [command, rest @ ..] if command == "feedback" => {
             Ok(reported("feedback", feedback::feedback(rest)))
+        }
+        [command, rest @ ..] if command == "setting" => {
+            Ok(reported("setting", setting::run(rest).await))
         }
         [command] if command == "stop" => stop().await.map(|()| ExitCode::SUCCESS),
         [command] if command == "health" => health().await.map(|()| ExitCode::SUCCESS),

@@ -81,7 +81,19 @@ My picks in “Seven design calls”:
 2. Status on the List's rows: B · A second line. Note: only for terminals
 ```
 
+Once sent, the button is replaced by a line saying what was sent, what the agent did with it (started on it, added it to the turn it was in, or will read it after its current turn), and when (the window shows the time in the Mac's time zone), with a chip for the terminal, which stays where it is. The send buttons and this line show on the review, the last step, only. When the person changes a pick or a note after that, the button comes back as Send N changes and sends only what changed, each with the pick it replaces, such as `changed from A to B`. A Send and close button beside it sends the same and then closes the panel; the sketch stays in Recent sketches and shows the same line when it is opened again.
+
 So give every choice you want an answer to a `state`, put a `heading` above it that says the question (a leading number such as `2. ` is dropped), write each option's `label` so it reads alone, and expect the picks to arrive as a prompt. You add neither button: don't write your own Send or note buttons.
+
+### Prototypes and panels
+
+There are two kinds of sketch. A **panel** has no `state`, and is drawn as a page, top to bottom. A **prototype** has at least one `picks`, `choice`, or `tabs` with a `state`, and asks one question at a time, as your own questions to the person do:
+
+- A row over it has a chip for each question, marked once answered, and a last one for the review. The person can jump to any of them.
+- A question is the blocks since the one before it, then its options listed with each `label` and `description`, then the blocks of the option picked, then Add a note…, then Back and Next.
+- The review lists each question with what was picked and its note, then any blocks after the last question, then Send my picks.
+
+So write each decision as a `heading` and a sentence saying what is being decided, followed by its `picks`, `choice`, or `tabs`. An option's `blocks` are its preview, shown while it is picked, so put the picture or the explanation of that option there, not above the question. Blocks before the first question show on its step, and blocks after the last show on the review. Give a question a short `label`, since it names its chip, or it takes its heading. Settings → Files and sketches → Prototypes can switch a person to every question at once.
 
 ## Buttons that run in a terminal
 
@@ -379,6 +391,17 @@ mod tests {
         assert!(text.contains("### Notes and Send my picks\n"));
         assert!(text.contains("followed by an Add a note… button"));
         assert!(text.contains("Send my picks button"));
+        assert!(text.contains("Send N changes"));
+        assert!(text.contains("A Send and close button"));
+    }
+
+    #[test]
+    fn the_format_names_a_prototype_and_a_panel_and_how_to_write_a_question() {
+        let text = format(shapes());
+        assert!(text.contains("### Prototypes and panels\n"));
+        assert!(text.contains("A **prototype** has at least one"));
+        assert!(text.contains("A **panel** has no `state`"));
+        assert!(text.contains("An option's `blocks` are its preview"));
     }
 
     #[test]

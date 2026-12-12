@@ -12,6 +12,7 @@ export function BadgeView({
     <span
       className={tone === null ? className : `${className} ${tone}`}
       style={tone === null && color !== null ? ({ "--c": `var(--${color})` } as CSSProperties) : undefined}
+      title={text}
     >
       {text}
     </span>

@@ -6,7 +6,7 @@ use mozaic_wit_json::{Answer, Event};
 
 use crate::mozaic_git::{
     Branch, BranchMenu, BranchMenuReply, Branches, BranchesReply, CurrentRepo, DefaultBranchSeen,
-    Reactor, RepoSeen, SwitchBranch, SwitchBranchReply,
+    Reactor, Repo, RepoOf, RepoOfReply, RepoSeen, SwitchBranch, SwitchBranchReply,
 };
 use crate::{menu, porcelain};
 
@@ -52,22 +52,24 @@ fn cwd_of(stream: &str) -> Option<String> {
         .map(|session| session.cwd)
 }
 
+async fn repo_in(cwd: &str) -> Option<Repo> {
+    let root = git(cwd, &["rev-parse", "--show-toplevel"]).await.ok()?;
+    let status = git(
+        cwd,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+        ],
+    )
+    .await
+    .ok()?;
+    porcelain::repo(&root, &status)
+}
+
 async fn look(stream: String, cwd: String) {
-    let repo = match git(&cwd, &["rev-parse", "--show-toplevel"]).await {
-        Ok(root) => git(
-            &cwd,
-            &[
-                "--no-optional-locks",
-                "status",
-                "--porcelain=v2",
-                "--branch",
-            ],
-        )
-        .await
-        .ok()
-        .and_then(|status| porcelain::repo(&root, &status)),
-        Err(_) => None,
-    };
+    let repo = repo_in(&cwd).await;
     let known = mozaic_reactor::query(&stream, &CurrentRepo {})
         .ok()
         .flatten();
@@ -123,6 +125,20 @@ impl Reactor for Git {
         mozaic_reactor::spawn(async move {
             let reply: BranchesReply = list_branches(&cwd).await.into();
             if let Err(reason) = mozaic_reactor::reply::<Branches>(&id, &reply) {
+                eprintln!("couldn't answer {id}: {reason}");
+            }
+        });
+        Ok(Answer::Later(WITHIN))
+    }
+
+    fn repo_of(&mut self, event: Event<RepoOf>) -> Result<Answer<RepoOfReply>, String> {
+        let Event { id, payload, .. } = event;
+        let folder = porcelain::folder_of(&payload.path);
+        mozaic_reactor::spawn(async move {
+            let reply = RepoOfReply::Ok {
+                value: repo_in(&folder).await,
+            };
+            if let Err(reason) = mozaic_reactor::reply::<RepoOf>(&id, &reply) {
                 eprintln!("couldn't answer {id}: {reason}");
             }
         });

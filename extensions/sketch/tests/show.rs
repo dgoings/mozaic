@@ -1,12 +1,15 @@
 use std::path::Path;
 
+use mozaic_agent::{Provider, ProviderReady, SessionMeta};
+use mozaic_attention::{Dismiss, DismissReply, Severity, Signal, Signals};
 use mozaic_sketch::{
-    Choose, Drawing, Drawn, Home, Keep, Key, LetGo, Name, Note, Open, Panel, Pick, Recent,
-    RecentMenu, Remembered, Show, Shown, SketchDrawn, SketchKept, SketchLetGo, SketchMade,
-    SketchMoved, SketchOpened, Sketches, SketchesListed, StateChanged, Sweep,
+    Choose, Drawing, Drawn, Home, Keep, Key, LetGo, Name, Note, Open, Panel, Pick, PicksSent,
+    Recent, RecentMenu, Remembered, Send as SendPicks, Show, ShowUnanswered, Shown, SketchDrawn,
+    SketchKept, SketchLetGo, SketchMade, SketchMoved, SketchOpened, Sketches, SketchesListed,
+    StateChanged, StateValue, Step, Sweep,
 };
 use mozaic_terminal::{SessionReason, SessionStarted};
-use mozaic_test::Rig;
+use mozaic_test::{Rig, until};
 use mozaic_ui::{Block, Does, Here};
 use mozaic_wit_json::WitResult;
 use serde_json::{Value, json};
@@ -24,6 +27,18 @@ fn rig() -> Rig {
 
 fn rig_with_terminal() -> Rig {
     Rig::new(&["extensions/sketch", "extensions/terminal"])
+}
+
+fn all_at_once() -> &'static str {
+    "[extensions.\"mozaic:sketch\"]\ndecisions = \"all-at-once\"\n"
+}
+
+fn rig_all_at_once() -> Rig {
+    Rig::with_settings(&["extensions/sketch"], all_at_once())
+}
+
+fn rig_with_terminal_all_at_once() -> Rig {
+    Rig::with_settings(&["extensions/sketch", "extensions/terminal"], all_at_once())
 }
 
 fn terminal_in(rig: &Rig, folder: &Path) {
@@ -651,7 +666,7 @@ fn chosen_of(blocks: &[Block]) -> (String, Option<String>) {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_checklist_and_a_dropdown_remember_what_you_pick_and_draw_it_again_at_once() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let shown = shown(&rig, None, Some(&remembering()));
     opened(&rig, PANEL, &shown.path);
     let first = drawn_blocks(&rig, &drawing(&rig, PANEL));
@@ -707,6 +722,132 @@ fn a_checklist_and_a_dropdown_remember_what_you_pick_and_draw_it_again_at_once()
     assert_eq!(chosen_of(&again).0, "prod");
 }
 
+fn prototype() -> String {
+    serde_json::to_string_pretty(&json!({
+        "title": "Sidebar",
+        "blocks": [
+            { "heading": "1. Layout" },
+            { "text": "How apps share a sidebar" },
+            { "tabs": { "state": "layout", "label": "Layout", "options": [
+                { "value": "one", "label": "One at a time", "blocks": [{ "text": "One shows" }] },
+                { "value": "tiled", "label": "Tiled", "blocks": [{ "text": "Tiles show" }] },
+            ] } },
+            { "heading": "2. Also" },
+            { "picks": { "state": "also", "many": true, "options": [
+                { "value": "keys", "label": "Keys", "description": "A key per button" },
+            ] } },
+            { "text": "That is all" },
+        ],
+    }))
+    .expect("a sketch encodes")
+}
+
+fn texts_of(blocks: &[Block]) -> Vec<String> {
+    blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Text { value } | Block::Markdown { value } => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_prototype_asks_one_question_at_a_time_and_remembers_the_step_after_a_restart() {
+    let rig = rig();
+    let shown = shown(&rig, None, Some(&prototype()));
+    opened(&rig, PANEL, &shown.path);
+    let first = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert!(matches!(first[0], Block::Tabs(_)));
+    assert_eq!(texts_of(&first), ["How apps share a sidebar", "One shows"]);
+
+    let tiled = Pick {
+        key: "layout".to_owned(),
+        values: vec!["tiled".to_owned()],
+    };
+    assert_eq!(rig.request(PANEL, &tiled), WitResult::Ok { value: () });
+    let picked = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert_eq!(
+        texts_of(&picked),
+        ["How apps share a sidebar", "Tiles show"]
+    );
+
+    let later = Step {
+        chosen: "1".to_owned(),
+    };
+    assert_eq!(rig.request(PANEL, &later), WitResult::Ok { value: () });
+    let second = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert!(texts_of(&second).is_empty());
+    assert!(second.iter().any(|block| matches!(block, Block::Picks(_))));
+
+    opened(&rig, "panel:again", &shown.path);
+    let again = drawn_blocks(&rig, &drawing(&rig, "panel:again"));
+    assert!(again.iter().any(|block| matches!(block, Block::Picks(_))));
+
+    let review = Step {
+        chosen: "review".to_owned(),
+    };
+    assert_eq!(rig.request(PANEL, &review), WitResult::Ok { value: () });
+    let last = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert_eq!(
+        texts_of(&last),
+        [
+            "**Layout**\n\nTiled",
+            "**Also**\n\nnothing ticked",
+            "That is all"
+        ]
+    );
+
+    let nowhere = Step {
+        chosen: "7".to_owned(),
+    };
+    assert!(matches!(
+        rig.request(PANEL, &nowhere),
+        WitResult::Err { .. }
+    ));
+}
+
+#[test]
+fn a_prototype_made_in_a_terminal_offers_to_send_only_on_its_review() {
+    let rig = rig_with_terminal();
+    let repo = repo_in(&rig);
+    terminal_in(&rig, &repo);
+    let shown = shown(&rig, None, Some(&prototype()));
+    opened(&rig, PANEL, &shown.path);
+    let sends = |blocks: &[Block]| {
+        blocks
+            .iter()
+            .filter(|block| matches!(block, Block::Primary(send) if send.request == "mozaic:sketch/send"))
+            .count()
+    };
+    for step in ["0", "1"] {
+        let moved = Step {
+            chosen: step.to_owned(),
+        };
+        assert_eq!(rig.request(PANEL, &moved), WitResult::Ok { value: () });
+        assert_eq!(
+            sends(&drawn_blocks(&rig, &drawing(&rig, PANEL))),
+            0,
+            "step {step}"
+        );
+    }
+    let review = Step {
+        chosen: "review".to_owned(),
+    };
+    assert_eq!(rig.request(PANEL, &review), WitResult::Ok { value: () });
+    assert_eq!(sends(&drawn_blocks(&rig, &drawing(&rig, PANEL))), 1);
+}
+
+#[test]
+fn a_panel_with_no_picks_is_drawn_as_a_page_whatever_the_setting() {
+    let rig = rig();
+    let shown = shown(&rig, None, Some(&explanation()));
+    opened(&rig, PANEL, &shown.path);
+    let blocks = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert!(blocks.iter().all(|block| !matches!(block, Block::Tabs(_))));
+    assert_eq!(blocks.len(), 3);
+}
+
 fn note_under(blocks: &[Block]) -> (String, Option<String>) {
     let at = blocks
         .iter()
@@ -730,7 +871,7 @@ fn noted(key: &str, text: &str) -> Note {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_note_under_a_pick_is_remembered_drawn_changed_and_taken_away() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let shown = shown(&rig, None, Some(&remembering()));
     opened(&rig, PANEL, &shown.path);
     let first = drawn_blocks(&rig, &drawing(&rig, PANEL));
@@ -768,7 +909,7 @@ fn a_note_under_a_pick_is_remembered_drawn_changed_and_taken_away() {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_note_for_a_pick_the_file_does_not_have_or_too_long_is_refused() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let shown = shown(&rig, None, Some(&remembering()));
     opened(&rig, PANEL, &shown.path);
     assert!(matches!(
@@ -785,7 +926,7 @@ fn a_note_for_a_pick_the_file_does_not_have_or_too_long_is_refused() {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_made_in_a_terminal_ends_with_a_button_that_sends_its_picks_to_that_agent() {
-    let rig = rig_with_terminal();
+    let rig = rig_with_terminal_all_at_once();
     let repo = repo_in(&rig);
     terminal_in(&rig, &repo);
     let shown = shown(&rig, None, Some(&remembering()));
@@ -795,25 +936,45 @@ fn a_sketch_made_in_a_terminal_ends_with_a_button_that_sends_its_picks_to_that_a
         WitResult::Ok { value: () }
     );
     let blocks = drawn_blocks(&rig, &drawing(&rig, PANEL));
-    let Some(Block::Primary(send)) = blocks.last() else {
-        panic!("expected Send my picks last, found {:?}", blocks.last());
+    let [.., Block::Primary(send), Block::Action(close)] = blocks.as_slice() else {
+        panic!(
+            "expected Send my picks and Send and close last, found {:?}",
+            blocks.last()
+        );
     };
     assert_eq!(send.label, "Send my picks");
-    assert_eq!(send.request, "mozaic:agent/prompt");
-    assert_eq!(send.strm.as_deref(), Some(CLAUDE));
-    let payload: Value = serde_json::from_str(&send.payload).expect("JSON");
-    assert_eq!(
-        payload["text"],
-        "My picks in “Acme stack”:\n1. Ready when: Sign-in redirects\n2. Environment: Dev. Note: keep it"
+    assert_eq!(send.request, "mozaic:sketch/send");
+    assert_eq!(send.payload, r#"{"close":false}"#);
+    assert_eq!(send.strm, None);
+    assert_eq!(close.label, "Send and close");
+    assert_eq!(close.payload, r#"{"close":true}"#);
+    let _ = repo;
+}
+
+#[test]
+fn sending_when_the_agent_cannot_take_the_picks_answers_the_problem_and_keeps_the_button() {
+    let rig = rig_with_terminal_all_at_once();
+    let repo = repo_in(&rig);
+    terminal_in(&rig, &repo);
+    let shown = shown(&rig, None, Some(&remembering()));
+    opened(&rig, PANEL, &shown.path);
+    let send = SendPicks { close: true };
+    assert!(matches!(rig.request(PANEL, &send), WitResult::Err { .. }));
+    assert!(rig.facts::<PicksSent>(PACKAGE).is_empty());
+    let blocks = drawn_blocks(&rig, &drawing(&rig, PANEL));
+    assert!(matches!(blocks.last(), Some(Block::Action(_))));
+    assert!(
+        blocks
+            .iter()
+            .any(|block| matches!(block, Block::Primary(_)))
     );
-    assert_eq!(payload["cwd"], repo.display().to_string());
-    assert_eq!(payload["excerpts"], json!([]));
+    assert!(blocks.iter().all(|block| !matches!(block, Block::Row(_))));
 }
 
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_with_no_maker_or_no_picks_has_no_send_button() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let made = shown(&rig, None, Some(&remembering()));
     let open = Open {
         path: made.path.clone(),
@@ -828,7 +989,7 @@ fn a_sketch_with_no_maker_or_no_picks_has_no_send_button() {
             .all(|block| !matches!(block, Block::Primary(_)))
     );
 
-    let rig = rig_with_terminal();
+    let rig = rig_with_terminal_all_at_once();
     let repo = repo_in(&rig);
     terminal_in(&rig, &repo);
     let plain = shown(&rig, None, Some(&explanation()));
@@ -844,7 +1005,7 @@ fn a_sketch_with_no_maker_or_no_picks_has_no_send_button() {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_pick_the_file_does_not_offer_is_refused_and_remembers_nothing() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let shown = shown(&rig, None, Some(&remembering()));
     opened(&rig, PANEL, &shown.path);
     let unknown_key = Pick {
@@ -881,7 +1042,7 @@ fn a_pick_the_file_does_not_offer_is_refused_and_remembers_nothing() {
 #[test]
 #[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_button_for_a_terminal_that_is_not_open_is_left_out_and_the_banner_says_so() {
-    let rig = rig();
+    let rig = rig_all_at_once();
     let shown = shown(&rig, None, Some(&remembering()));
     opened(&rig, PANEL, &shown.path);
     let drawing = drawing(&rig, PANEL);
@@ -1121,4 +1282,246 @@ fn a_recent_sketch_may_show_pictures_from_the_project_of_the_terminal_that_made_
     let blocks = drawn_blocks(&rig, &drawing);
     assert_eq!(images_of(&blocks).len(), 1);
     assert_eq!(problems_of(&drawing).len(), 1);
+}
+
+const AGENT: &str = "terminal:a";
+const ATTENTION: &str = "mozaic:attention";
+
+fn rig_asking() -> Rig {
+    let rig = Rig::with_settings(
+        &[
+            "extensions/sketch",
+            "extensions/terminal",
+            "extensions/attention",
+            "extensions/agent",
+        ],
+        "",
+    );
+    rig.log(
+        "mozaic:agent",
+        &ProviderReady {
+            provider: Provider {
+                provider: "claude".into(),
+                name: "Claude".into(),
+                program: "claude-agent-acp".into(),
+                args: Vec::new(),
+                env: Vec::new(),
+                agent_version: "2.1.308".into(),
+                adapter_version: Some("0.94.0".into()),
+                adapter: None,
+                meta: Some(SessionMeta {
+                    allowed_tools: ["claudeCode", "options", "allowedTools"]
+                        .map(Into::into)
+                        .to_vec(),
+                    tool_response: ["claudeCode", "toolResponse"].map(Into::into).to_vec(),
+                }),
+                sign_in: None,
+                start_mode: None,
+                fallback: false,
+                folder: None,
+                place: None,
+            },
+        },
+    );
+    let repo = repo_in(&rig);
+    rig.log(
+        AGENT,
+        &SessionStarted {
+            shell: "zsh".to_owned(),
+            cwd: repo.display().to_string(),
+            reason: SessionReason::Started,
+        },
+    );
+    rig
+}
+
+fn drawn_by_agent(rig: &Rig, sketch: &str) -> Shown {
+    let show = Show {
+        path: None,
+        sketch: Some(sketch.to_owned()),
+        beside: None,
+    };
+    match rig.request(AGENT, &show) {
+        WitResult::Ok { value } => value,
+        WitResult::Err { value } => panic!("show failed: {value}"),
+    }
+}
+
+fn opened_by_agent(rig: &Rig, path: &str) {
+    let open = Open {
+        path: path.to_owned(),
+        maker: Some(AGENT.to_owned()),
+        pinned: None,
+    };
+    assert_eq!(rig.request(PANEL, &open), WitResult::Ok { value: () });
+}
+
+fn waiting_signal(rig: &Rig) -> Option<Signal> {
+    rig.query(ATTENTION, &Signals {})
+        .into_iter()
+        .find(|signal| signal.source == PACKAGE)
+}
+
+fn waiting_until(rig: &Rig, what: &str, found: impl Fn(&Signal) -> bool) -> Signal {
+    until(what, || waiting_signal(rig).filter(|signal| found(signal)))
+}
+
+fn gone_from_the_inbox(rig: &Rig) {
+    until("the signal to go", || {
+        waiting_signal(rig).is_none().then_some(())
+    });
+}
+
+#[test]
+fn a_prototype_shown_by_a_terminal_waits_in_the_inbox_with_its_questions_and_a_button_that_opens_it()
+ {
+    let rig = rig_asking();
+    let made = drawn_by_agent(&rig, &prototype());
+    let signal = waiting_until(&rig, "the signal to be raised", |_| true);
+    assert_eq!(signal.key, made.path);
+    assert_eq!(signal.severity, Severity::Warn);
+    assert_eq!(signal.title, "Sidebar · 2 questions waiting");
+    assert_eq!(signal.panel.as_deref(), Some(AGENT));
+    let [open] = signal.actions.as_slice() else {
+        panic!("expected one button, found {:?}", signal.actions);
+    };
+    assert_eq!(open.label, "Open");
+    assert_eq!(open.strm, AGENT);
+    assert_eq!(open.request, "mozaic:sketch/show-unanswered");
+}
+
+#[test]
+fn a_sketch_with_no_questions_or_no_terminal_that_made_it_waits_for_nothing() {
+    let rig = rig_asking();
+    drawn_by_agent(&rig, &explanation());
+    let loose = Rig::new(&[
+        "extensions/sketch",
+        "extensions/attention",
+        "extensions/terminal",
+    ]);
+    let made = shown(&loose, None, Some(&prototype()));
+    opened(&loose, PANEL, &made.path);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(waiting_signal(&rig).is_none());
+    assert!(waiting_signal(&loose).is_none());
+}
+
+fn pick_one(rig: &Rig, key: &str, value: &str) {
+    let pick = Pick {
+        key: key.to_owned(),
+        values: vec![value.to_owned()],
+    };
+    assert_eq!(rig.request(PANEL, &pick), WitResult::Ok { value: () });
+}
+
+#[test]
+fn picking_updates_how_many_are_answered_and_a_dismissed_signal_stays_dismissed() {
+    let rig = rig_asking();
+    let path = drawn_by_agent(&rig, &prototype()).path;
+    opened_by_agent(&rig, &path);
+    waiting_until(&rig, "the signal", |_| true);
+    pick_one(&rig, "layout", "tiled");
+    waiting_until(&rig, "one answered", |signal| {
+        signal.title == "Sidebar · 2 questions waiting · 1 of 2 answered"
+    });
+    let dismissed = Dismiss {
+        source: PACKAGE.to_owned(),
+        key: path.clone(),
+    };
+    assert_eq!(
+        rig.request(ATTENTION, &dismissed),
+        DismissReply::Ok { value: () }
+    );
+    gone_from_the_inbox(&rig);
+    pick_one(&rig, "layout", "one");
+    let key = Pick {
+        key: "also".to_owned(),
+        values: vec!["keys".to_owned()],
+    };
+    assert_eq!(rig.request(PANEL, &key), WitResult::Ok { value: () });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(waiting_signal(&rig).is_none());
+}
+
+#[test]
+fn the_button_opens_the_sketch_at_its_first_unanswered_question_or_its_review() {
+    let rig = rig_asking();
+    let path = drawn_by_agent(&rig, &prototype()).path;
+    opened_by_agent(&rig, &path);
+    pick_one(&rig, "layout", "tiled");
+    let open = ShowUnanswered { path: path.clone() };
+    let reply = rig.request(AGENT, &open);
+    assert!(matches!(reply, WitResult::Ok { .. }), "{reply:?}");
+    let remembered = rig.query(PACKAGE, &Remembered { path: path.clone() });
+    let step = |remembered: &[StateValue]| {
+        remembered
+            .iter()
+            .find(|value| value.key == "#step")
+            .map(|value| value.value.clone())
+    };
+    assert_eq!(step(&remembered).as_deref(), Some(r#""1""#));
+    let key = Pick {
+        key: "also".to_owned(),
+        values: vec!["keys".to_owned()],
+    };
+    assert_eq!(rig.request(PANEL, &key), WitResult::Ok { value: () });
+    assert!(matches!(
+        rig.request(AGENT, &ShowUnanswered { path: path.clone() }),
+        WitResult::Ok { .. }
+    ));
+    let remembered = rig.query(PACKAGE, &Remembered { path });
+    assert_eq!(step(&remembered).as_deref(), Some(r#""review""#));
+}
+
+#[test]
+fn sending_the_picks_clears_the_signal_and_a_later_send_does_not_bring_it_back() {
+    let rig = rig_asking();
+    let path = drawn_by_agent(&rig, &prototype()).path;
+    opened_by_agent(&rig, &path);
+    waiting_until(&rig, "the signal", |_| true);
+    pick_one(&rig, "layout", "tiled");
+    let send = SendPicks { close: false };
+    assert_eq!(rig.request(PANEL, &send), WitResult::Ok { value: () });
+    gone_from_the_inbox(&rig);
+    pick_one(&rig, "layout", "one");
+    assert_eq!(rig.request(PANEL, &send), WitResult::Ok { value: () });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(waiting_signal(&rig).is_none());
+    assert_eq!(rig.facts::<PicksSent>(PACKAGE).len(), 2);
+}
+
+#[test]
+fn letting_go_of_a_recent_sketch_lets_its_signal_go() {
+    let rig = rig_asking();
+    let path = drawn_by_agent(&rig, &prototype()).path;
+    waiting_until(&rig, "the signal", |_| true);
+    assert_eq!(
+        rig.request(PACKAGE, &LetGo { path }),
+        WitResult::Ok { value: () }
+    );
+    gone_from_the_inbox(&rig);
+}
+
+#[test]
+fn keeping_a_sketch_that_waits_moves_its_signal_to_where_it_went() {
+    let rig = rig_asking();
+    let path = drawn_by_agent(&rig, &prototype()).path;
+    waiting_until(&rig, "the signal", |_| true);
+    let to = match rig.request(
+        AGENT,
+        &Keep {
+            path: Some(path.clone()),
+        },
+    ) {
+        WitResult::Ok { value } => value,
+        WitResult::Err { value } => panic!("keep failed: {value}"),
+    };
+    let moved = waiting_until(&rig, "the signal under its new path", |signal| {
+        signal.key == to
+    });
+    assert_eq!(moved.title, "Sidebar · 2 questions waiting");
+    until("the old signal to go", || {
+        let all = rig.query(ATTENTION, &Signals {});
+        (all.len() == 1).then_some(())
+    });
 }

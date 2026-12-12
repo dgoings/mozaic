@@ -62,7 +62,11 @@ export function HeaderView({ connection, stream, pkg, header, onProblem, ...acti
   return (
     <header className="kit-header">
       {icon !== null ? (
-        <span className="kit-header-icon" aria-hidden="true">
+        <span
+          className="kit-header-icon"
+          aria-hidden="true"
+          style={color === null ? undefined : ({ "--c": `var(--${color})` } as CSSProperties)}
+        >
           <NamedIcon name={icon} title={title} />
         </span>
       ) : (

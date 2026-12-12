@@ -22,6 +22,9 @@ export const inside = (path: string, folder: string) =>
 
 export const within = (roots: readonly string[], path: string) => roots.some((root) => inside(path, root))
 
+export const folderToAdd = (path: string, repoRoot: string | null) =>
+  repoRoot !== null && inside(path, repoRoot) ? repoRoot : path.slice(0, path.lastIndexOf("/")) || "/"
+
 export const revealedIn = (folding: Folding, roots: readonly string[], path: string): Folding => {
   const root = roots
     .filter((each) => path !== each && inside(path, each))

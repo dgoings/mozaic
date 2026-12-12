@@ -1,0 +1,27 @@
+.editor-problems {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  color: var(--muted);
+  font: 600 11.5px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.editor-problems-warn {
+  color: var(--warn);
+}
+
+.editor-problems-bad {
+  color: var(--bad);
+}
+
+.editor-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: center;
+  min-width: 0;
+}

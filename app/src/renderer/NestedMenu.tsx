@@ -60,7 +60,7 @@ export function NestedEntry({ entry, run, onChosen }: EntryProps) {
             label: pick.label,
             description: pick.description,
             current: pick.current,
-            run: () => run({ ...pick, does: { _tag: "request", ...pick.sent } }),
+            run: () => run({ ...pick, does: { _tag: "request", ...pick.sent }, fold: null }),
           }),
         )}
         onChosen={onChosen}

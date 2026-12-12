@@ -15,7 +15,7 @@ export function ChecklistView({ checklist }: { checklist: Checklist }) {
           {chips.length > 0 && (
             <span className="kit-check-chips">
               {chips.map((chip) => (
-                <span key={chip} className="kit-badge">
+                <span key={chip} className="kit-badge" title={chip}>
                   {chip}
                 </span>
               ))}

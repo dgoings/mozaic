@@ -2,9 +2,9 @@ import type { RegistryContext } from "@effect/atom-react"
 import { Atom } from "effect/reactivity"
 import type { ContextType } from "react"
 import type { Sheet, SheetInput } from "../generated/mozaic_ui.ts"
-import { composerAtom, type OfferedPanel, scratchAtom, unsentAtom } from "./atoms.ts"
+import { composerAtom, keeperAtom, type OfferedPanel, scratchAtom, unsentAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
-import { include, startedPanel } from "./panels.ts"
+import { startedPanel } from "./panels.ts"
 import { panelType } from "./panelTypes.tsx"
 import { answered, failure, requested } from "./requests.ts"
 
@@ -25,13 +25,15 @@ const prefill = (registry: Registry, connection: Connection, panel: string, inpu
 
 export const keepSheet = async (
   connection: Connection,
+  registry: Registry,
   pkg: string,
   sheet: Sheet,
   panel: string,
   workspace: string | undefined,
 ) => {
-  if (workspace === undefined) throw new Error("Open a workspace to keep it in")
-  await include(connection, workspace, panel, sheet.panel)
+  const keeper = registry.get(keeperAtom)
+  if (workspace === undefined || keeper === null) throw new Error("Open a workspace to keep it in")
+  await keeper(panel, sheet.panel)
   if (sheet.keep === null) return
   const problem = await requested({ connection, stream: pkg }, `${pkg}/${sheet.keep}`, aboutPanel(panel))
   if (problem) throw new Error(problem)
@@ -61,7 +63,7 @@ export const openSheet = async (
     const panel = String(await answered({ connection, stream: pkg }, `${pkg}/${sheet.request}`, sheet.payload))
     prefill(registry, connection, panel, sheet.input)
     if (!keeping) return registry.set(scratchAtom, { stage: "sheet", pkg, sheet, panel })
-    await keepSheet(connection, pkg, sheet, panel, workspace)
+    await keepSheet(connection, registry, pkg, sheet, panel, workspace)
     registry.set(scratchAtom, null)
   } catch (error) {
     registry.set(scratchAtom, { stage: "sheet", pkg, sheet, panel: null, problem: failure(error) })

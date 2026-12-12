@@ -254,6 +254,7 @@ fn subagent_entry(subagent: &Subagent) -> ListEntry {
         label: subagent.title.clone(),
         detail: subagent_note(subagent),
         panel: None,
+        at: None,
     };
     entry(row, state, stop, SUBAGENTS)
 }
@@ -286,6 +287,7 @@ fn command_entry(ran: &Ran) -> ListEntry {
         label: command.command.clone(),
         detail: Some(detail),
         panel: Some(command.terminal.clone()),
+        at: None,
     };
     entry(row, state, stop, COMMANDS)
 }

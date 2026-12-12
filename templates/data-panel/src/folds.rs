@@ -21,6 +21,7 @@ fn count(label: &str, value: u32) -> Block {
         label: label.to_owned(),
         detail: Some(value.to_string()),
         panel: None,
+        at: None,
     })
 }
 

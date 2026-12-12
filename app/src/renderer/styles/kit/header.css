@@ -21,8 +21,18 @@
   width: 44px;
   height: 44px;
   border-radius: min(11px, var(--corner-max));
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--c, var(--accent)) 18%, var(--surface));
+  color: var(--c, var(--accent));
+}
+
+.kit-header-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .kit-header-text {
@@ -58,6 +68,8 @@
 .kit-header-actions {
   display: flex;
   flex: none;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;

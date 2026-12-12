@@ -1,6 +1,8 @@
-import { contextBridge, ipcRenderer, webFrame } from "electron"
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron"
 import type { Edit } from "../main/edits.ts"
 import type { HelpItem } from "../main/help.ts"
+import type { Box, Fits } from "../main/pictures.ts"
+import type { ZoomWay } from "../main/zooming.ts"
 
 const ACTIVE_EVENTS = ["keydown", "pointerdown", "dragstart"] as const
 
@@ -36,8 +38,20 @@ contextBridge.exposeInMainWorld("mozaic", {
   chooseFile: (what: "file" | "folder"): Promise<string | null> => ipcRenderer.invoke("choose-file", what),
   edit: (action: Edit) => ipcRenderer.send("edit", action),
   webPage: (id: number, outside: string) => ipcRenderer.send("web-page", id, outside),
+  webHasHistory: (key: string): boolean => ipcRenderer.sendSync("web-has-history", key),
+  webKeep: (id: number, key: string, restore: boolean): Promise<void> =>
+    ipcRenderer.invoke("web-keep", id, key, restore),
+  webSave: (id: number, key: string) => ipcRenderer.send("web-save", id, key),
+  webLive: (streams: readonly string[]) => ipcRenderer.send("web-live", streams),
   pageText: (id: number): Promise<string> => ipcRenderer.invoke("page-text", id),
+  pageThreads: (id: number, quotes: readonly string[], open: readonly string[]): Promise<boolean[]> =>
+    ipcRenderer.invoke("page-threads", id, quotes, open),
   shortcuts: (chosen: Readonly<Record<string, string>>) => ipcRenderer.send("shortcuts", chosen),
   helpItems: (items: readonly HelpItem[]) => ipcRenderer.send("help-items", items),
+  keepPicture: (bytes: Uint8Array): Promise<Fits> => ipcRenderer.invoke("keep-picture", bytes),
+  fitPicture: (file: File): Promise<Fits> => ipcRenderer.invoke("fit-picture", webUtils.getPathForFile(file)),
+  capturePanel: (box: Box): Promise<Fits> => ipcRenderer.invoke("capture-panel", box),
+  discardPicture: (file: string) => ipcRenderer.send("discard-picture", file),
   zoom: () => webFrame.getZoomFactor(),
+  zoomWindow: (way: ZoomWay) => ipcRenderer.send("zoom-window", way),
 })

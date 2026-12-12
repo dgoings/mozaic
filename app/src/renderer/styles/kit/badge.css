@@ -1,8 +1,12 @@
 .kit-badge {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
+  display: inline-block;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   height: 18px;
+  text-overflow: ellipsis;
   padding: 0 7px;
   border-radius: min(999px, var(--corner-max));
   background: color-mix(in srgb, var(--c, var(--muted)) 14%, transparent);
@@ -11,6 +15,7 @@
   white-space: nowrap;
   font-size: var(--text-small);
   font-weight: 500;
+  line-height: 18px;
 }
 
 .kit-badge.ok {

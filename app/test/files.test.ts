@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { codePath, fileName, fileType, folderOf, imageType, linkedPath } from "../src/renderer/files.ts"
+import {
+  codePath,
+  codeSpot,
+  fileName,
+  fileType,
+  folderOf,
+  imageType,
+  linkedPath,
+  linkedText,
+  looksLikePath,
+} from "../src/renderer/files.ts"
 
 describe("file panels", () => {
   it("name a panel by its file", () => {
@@ -38,5 +48,43 @@ describe("file panels", () => {
     expect(codePath("~/notes/plan.md", "/work", "/Users/me")).toEqual({ path: "/Users/me/notes/plan.md", line: null })
     expect(codePath("/etc/hosts", "/work", "/Users/me")).toEqual({ path: "/etc/hosts", line: null })
     expect(codePath("https://example.com/a.rs", "/work", "/Users/me")).toBeNull()
+  })
+
+  it("keeps the path as written so the agent can look for it", () => {
+    expect(codeSpot("src/app.rs:48", "/Users/me")).toEqual({ path: "src/app.rs", line: 48 })
+    expect(codeSpot("~/notes/plan.md", "/Users/me")).toEqual({ path: "/Users/me/notes/plan.md", line: null })
+    expect(codeSpot("settings-radio-row.component.ts", "/Users/me")).toEqual({
+      path: "settings-radio-row.component.ts",
+      line: null,
+    })
+    expect(codeSpot("https://example.com/a.rs", "/Users/me")).toBeNull()
+    expect(linkedText("../src/app%20main.rs#L4")).toBe("../src/app main.rs")
+    expect(linkedText("file:///tmp/x.md?plain=1")).toBe("/tmp/x.md")
+    expect(linkedText("https://example.com/a.md")).toBeNull()
+    expect(linkedText("#later")).toBeNull()
+  })
+
+  it("don't take a git ref for a path, but keep real files and folders", () => {
+    for (const ref of [
+      "origin/main",
+      "upstream/x",
+      "origin/feature/tune",
+      "refs/heads/main",
+      "remotes/origin/x",
+      "HEAD~1",
+    ])
+      expect(looksLikePath(ref), ref).toBe(false)
+    for (const path of [
+      "extensions/agent/",
+      "extensions/agent/src/x.rs",
+      "origin/main.rs",
+      "origin/",
+      "app.toml",
+      "~/notes/plan.md",
+      "settings-radio-row.component.ts:12",
+      "src/refs/a",
+    ])
+      expect(looksLikePath(path), path).toBe(true)
+    expect(looksLikePath("two words.md")).toBe(false)
   })
 })

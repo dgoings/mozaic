@@ -12,9 +12,11 @@ crate-type = ["cdylib"]
 [features]
 default = ["folds", "reactor"]
 folds = ["dep:mozaic-fold"]
-reactor = ["dep:mozaic-reactor", "dep:mozaic-terminal"]
+reactor = ["dep:mozaic-agent", "dep:mozaic-attention", "dep:mozaic-reactor", "dep:mozaic-terminal"]
 
 [dependencies]
+mozaic-agent = { workspace = true, optional = true }
+mozaic-attention = { workspace = true, optional = true }
 mozaic-common.workspace = true
 mozaic-fold = { workspace = true, optional = true }
 mozaic-reactor = { workspace = true, optional = true }

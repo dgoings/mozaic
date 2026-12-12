@@ -6,6 +6,7 @@ use mozaicd::Paths;
 const YES: &str = "--yes";
 const TARGETS: [&str; 2] = ["wasm32-unknown-unknown", "wasm32-wasip2"];
 const RUST: &str = "1.99";
+const BUN: &str = "1.4.0";
 const BUILDING: &str = "Building extensions";
 const SHARING: &str = "Send feedback and Offer it back…";
 
@@ -190,14 +191,29 @@ pub fn checks(found: &Found, wanted: &str) -> Vec<Check> {
             found.docker.as_ref(),
             Fix::Visit("https://www.docker.com/products/docker-desktop/".to_owned()),
         ),
-        Check::found(
-            "Working on Mozaic itself",
-            "bun",
-            found.bun.as_ref(),
-            Fix::Run("curl -fsSL https://bun.sh/install | bash".to_owned()),
-        ),
+        bun(found),
     ]);
     checks
+}
+
+fn bun(found: &Found) -> Check {
+    let group = "Working on Mozaic itself";
+    match &found.bun {
+        Some(version) if !at_least(version, BUN) => Check {
+            group,
+            name: format!("bun {version}"),
+            problem: Some(format!(
+                "is older than {BUN}, and an older bun rewrites bun.lock"
+            )),
+            fix: Some(Fix::Run("bun upgrade".to_owned())),
+        },
+        version => Check::found(
+            group,
+            "bun",
+            version.as_ref(),
+            Fix::Run("curl -fsSL https://bun.sh/install | bash".to_owned()),
+        ),
+    }
 }
 
 fn signed_in(found: &Found) -> Option<Check> {
@@ -401,7 +417,7 @@ mod tests {
             gh: have("2.80.0"),
             gh_signed_in: true,
             docker: have("28.3.2"),
-            bun: have("1.3.2"),
+            bun: have("1.4.0"),
             brew: true,
         }
     }
@@ -466,6 +482,21 @@ mod tests {
         assert!(at_least("1.99.1", "1.99"));
         assert!(at_least("1.100.0", "1.99"));
         assert!(!at_least("1.98.9", "1.99"));
+    }
+
+    #[test]
+    fn bun_older_than_the_lockfile_needs_is_upgraded() {
+        let found = Found {
+            bun: Some("1.3.11".to_owned()),
+            ..ready()
+        };
+        assert_eq!(
+            problems(&found),
+            [(
+                "bun 1.3.11".to_owned(),
+                Some(Fix::Run("bun upgrade".to_owned()))
+            )]
+        );
     }
 
     #[test]

@@ -655,6 +655,8 @@ fn copying_one_of_claudes_turns_as_context_copies_all_it_wrote_under_its_prompt(
         title: Some(turn.prompt.clone()),
         entry: Some(turn.seq.0.to_string()),
         about: Some(PROVIDERS.into()),
+        key: None,
+        picture: None,
     };
     let copied = rig.request(
         STREAM,
@@ -687,6 +689,8 @@ fn copying_what_you_right_clicked_with_nothing_selected_copies_it_by_its_label()
         title: title.map(Into::into),
         entry: None,
         about: Some("mozaic:attention".into()),
+        key: None,
+        picture: None,
     };
     let copy = |selection: Selection| {
         rig.request(
@@ -1403,6 +1407,8 @@ fn a_turn_of_thousands_of_tool_updates_and_what_reads_it_back_stay_within_a_tent
                 title: Some(said.prompt.clone()),
                 entry: Some(said.seq.0.to_string()),
                 about: Some(PROVIDERS.into()),
+                key: None,
+                picture: None,
             },
             text: String::new(),
         },
@@ -2177,6 +2183,8 @@ fn three_subagents_making_thousands_of_tool_updates_stay_within_a_tenth_of_the_d
 const ACCOUNT: &str = "mozaic:agent";
 const ATTENTION: &str = "mozaic:attention";
 const DETROIT: &str = "-0500";
+const SECONDS_UNTIL_A_RESET_IS_DUE: u64 = 8;
+const RESET_GRACE_SECONDS: u64 = 60;
 
 fn now_seconds() -> u64 {
     SystemTime::now()
@@ -2482,7 +2490,7 @@ fn a_plain_rate_limit_isnt_a_reached_limit() {
 #[ignore = "loads the built agent and attention extensions, which the real tier builds"]
 fn a_limit_resets_a_minute_after_its_reset_time_clearing_its_signal() {
     let rig = with_attention("");
-    let resets = Resets::at(now_seconds() - 58);
+    let resets = Resets::at(now_seconds() + SECONDS_UNTIL_A_RESET_IS_DUE - RESET_GRACE_SECONDS);
     prompt(&rig, "What does hello.txt say?");
     let mut player = play(&rig, with_readings(vec![resets.reading("uuid-3", 0.80)]));
     clock(&rig);
@@ -2490,7 +2498,9 @@ fn a_limit_resets_a_minute_after_its_reset_time_clearing_its_signal() {
     read(&rig, LimitWindow::FiveHour, 80);
     rig.wait_for::<TurnFinished>(STREAM, |_| true);
     player.finished().unwrap();
-    let reset = rig.wait_for::<LimitReset>(ACCOUNT, |_| true);
+    let reset = until_within(Duration::from_secs(30), "the limit to reset", || {
+        rig.facts::<LimitReset>(ACCOUNT).into_iter().next()
+    });
     assert_eq!(reset.window, LimitWindow::FiveHour);
     until_within(Duration::from_secs(10), "the warning to clear", || {
         rig.query(ATTENTION, &Signals {})

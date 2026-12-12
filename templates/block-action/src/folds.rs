@@ -23,6 +23,7 @@ fn copying(mark: &Bookmarked) -> Block {
             does: Does::Copy {
                 value: mark.command.clone(),
             },
+            fold: None,
         }],
         more: None,
         placing: None,

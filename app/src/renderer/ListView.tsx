@@ -2,9 +2,11 @@ import { useAtomValue } from "@effect/atom-react"
 import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { Group, Workspace } from "../generated/mozaic_workspace.ts"
 import { groupColorsAtom, swatchesAtom, workspaceColorsAtom } from "./atoms.ts"
+import { BranchChip } from "./BranchChip.tsx"
 import { clearOf, frameOf, type Point, type Rect, under } from "./canvas.ts"
 import type { Connection } from "./connection.ts"
 import { GroupMenu, GroupName, UnlinkMenu } from "./GroupFrame.tsx"
+import { keepScroll } from "./keptScroll.ts"
 import { PanelDot } from "./PanelDot.tsx"
 import { Problem } from "./Problem.tsx"
 import {
@@ -17,7 +19,9 @@ import {
   unlinkGroup,
   useLaying,
 } from "./panels.ts"
+import { listKey } from "./panelsKept.ts"
 import { Edited, panelType, TypeTag } from "./panelTypes.tsx"
+import { ThreadChip } from "./Threads.tsx"
 
 const ROW = "application/x-mozaic-panel"
 
@@ -47,6 +51,8 @@ export function ListView({ connection, workspace, rects, collapsed, onOpenTabs }
   const grouped = new Set(workspace.groups.flatMap((group) => group.panels))
   const loose = workspace.panels.map((panel) => panel.panel).filter((panel) => !grouped.has(panel))
   const groupOf = (panel: string) => workspace.groups.find((group) => group.panels.includes(panel))
+
+  useEffect(() => (holder.current ? keepScroll(listKey(id), "list", holder.current) : undefined), [id])
 
   const failed = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error))
 
@@ -122,7 +128,13 @@ export function ListView({ connection, workspace, rects, collapsed, onOpenTabs }
 
   const rows = (panels: readonly string[]) =>
     panels.map((panel) => (
-      <Row key={panel} panel={panel} kind={kinds.get(panel) ?? ""} onOpen={() => onOpenTabs([panel])} />
+      <Row
+        key={panel}
+        connection={connection}
+        panel={panel}
+        kind={kinds.get(panel) ?? ""}
+        onOpen={() => onOpenTabs([panel])}
+      />
     ))
 
   return (
@@ -183,7 +195,9 @@ export function ListView({ connection, workspace, rects, collapsed, onOpenTabs }
   )
 }
 
-function Row({ panel, kind, onOpen }: { panel: string; kind: string; onOpen: () => void }) {
+type RowProps = { connection: Connection; panel: string; kind: string; onOpen: () => void }
+
+function Row({ connection, panel, kind, onOpen }: RowProps) {
   const type = panelType(kind)
   return (
     <button
@@ -208,6 +222,8 @@ function Row({ panel, kind, onOpen }: { panel: string; kind: string; onOpen: () 
         <type.Name panel={panel} kind={kind} />
       </span>
       <Edited panel={panel} />
+      <BranchChip connection={connection} panel={panel} kind={kind} />
+      <ThreadChip panel={panel} />
     </button>
   )
 }

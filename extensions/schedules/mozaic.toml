@@ -1,3 +1,6 @@
+icon = "update"
+color = "teal"
+
 not-tools = ["panel", "armed"]
 
 [[tool]]

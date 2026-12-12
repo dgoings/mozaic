@@ -6,6 +6,7 @@ type Props = {
   placeholder?: string
   className?: string
   asking?: boolean
+  lines?: boolean
   onDone: (text: string) => void
   onCancel: () => void
 }
@@ -15,11 +16,12 @@ export function NameField({
   placeholder = "Name",
   className = "name-field",
   asking = false,
+  lines = false,
   onDone,
   onCancel,
 }: Props) {
   const [name, setName] = useState(initial)
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const finished = useRef(false)
   useReturnsFocus()
   useEffect(() => {
@@ -37,10 +39,25 @@ export function NameField({
     if (typed === "" || (!asking && name === initial)) return finish(onCancel)
     finish(() => onDone(typed))
   }
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") done()
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && (!lines || event.metaKey)) done()
     if (event.key === "Escape") finish(onCancel)
   }
+  if (lines)
+    return (
+      <textarea
+        ref={field}
+        className={className}
+        aria-label={placeholder}
+        placeholder={`${placeholder} · ⌘⏎ to send`}
+        rows={2}
+        value={name}
+        onChange={(event) => setName(event.currentTarget.value)}
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={onKeyDown}
+        onBlur={() => (asking ? finish(onCancel) : done())}
+      />
+    )
   return (
     <input
       ref={field}

@@ -8,6 +8,7 @@ import {
   clearOf,
   clearSpot,
   cycled,
+  edgeSnapped,
   fitAll,
   folded,
   folder,
@@ -18,11 +19,13 @@ import {
   mostTouched,
   moved,
   nearby,
+  nearestFree,
   nextPlace,
   nudged,
   overlap,
   ownerOf,
   PANEL_SIZE,
+  pulled,
   readingOrder,
   reshaped,
   resized,
@@ -30,6 +33,7 @@ import {
   SMALLEST,
   STARTING_CAMERA,
   shown,
+  shownWith,
   snapDefaulted,
   snapped,
   spreadSpot,
@@ -40,6 +44,7 @@ import {
   touched,
   toWorld,
   under,
+  viewCenter,
   wheelPan,
   wheelZoom,
   zoomAround,
@@ -112,6 +117,22 @@ describe("the canvas", () => {
     expect(shown(camera, big, viewport)).toEqual({ x: 40, y: 400 - 2150, zoom: 1 })
   })
 
+  it("brings a panel into view with the one it came from when both fit, and alone when they don't, never changing the zoom", () => {
+    const camera = { x: 0, y: 0, zoom: 1 }
+    const viewport = { w: 1000, h: 800 }
+    const sketch = { x: 100, y: 100, w: 400, h: 300 }
+    const near = { x: 600, y: 400, w: 300, h: 300 }
+    const both = shownWith({ ...camera, x: -450 }, near, [sketch], viewport)
+    expect(both.zoom).toBe(1)
+    for (const rect of [sketch, near]) {
+      expect(both.x + rect.x).toBeGreaterThanOrEqual(0)
+      expect(both.x + rect.x + rect.w).toBeLessThanOrEqual(viewport.w)
+    }
+    const far = { x: 3000, y: 100, w: 400, h: 300 }
+    expect(shownWith(camera, far, [sketch], viewport)).toEqual(shown(camera, far, viewport))
+    expect(shownWith({ ...camera, zoom: 0.4 }, far, [sketch], viewport).zoom).toBe(0.4)
+  })
+
   it("zooms around the cursor, keeping what's under it in place, within its limits", () => {
     const camera = { x: 100, y: 50, zoom: 1 }
     const point = { x: 400, y: 300 }
@@ -163,28 +184,28 @@ describe("the canvas", () => {
   it("snaps a moved panel's edges to its neighbours' edges: aligned, flush, or one gap apart", () => {
     const other = { x: 500, y: 0, w: 300, h: 200 }
     const mine = { x: 0, y: 400, w: 200, h: 100 }
-    expect(snapped({ ...mine, x: 505 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 500 })
-    expect(snapped({ ...mine, x: 303 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 300 })
-    expect(snapped({ ...mine, x: 292 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 290 })
-    expect(snapped({ ...mine, x: 803 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 800 })
-    expect(snapped({ ...mine, x: 808 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 810 })
-    expect(snapped({ ...mine, y: 208 }, "move", [other], 10, 1).rect).toEqual({ ...mine, y: 210 })
+    expect(edgeSnapped({ ...mine, x: 505 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 500 })
+    expect(edgeSnapped({ ...mine, x: 303 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 300 })
+    expect(edgeSnapped({ ...mine, x: 292 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 290 })
+    expect(edgeSnapped({ ...mine, x: 803 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 800 })
+    expect(edgeSnapped({ ...mine, x: 808 }, "move", [other], 10, 1).rect).toEqual({ ...mine, x: 810 })
+    expect(edgeSnapped({ ...mine, y: 208 }, "move", [other], 10, 1).rect).toEqual({ ...mine, y: 210 })
   })
 
   it("leaves a panel more than eight screen pixels away alone, and scales the eight by zoom", () => {
     const other = { x: 500, y: 0, w: 300, h: 200 }
     const far = { x: 520, y: 400, w: 200, h: 100 }
-    expect(snapped(far, "move", [other], 10, 1)).toEqual({ rect: far, guides: [] })
+    expect(edgeSnapped(far, "move", [other], 10, 1)).toEqual({ rect: far, guides: [] })
     const near = { ...far, x: 515 }
-    expect(snapped(near, "move", [other], 10, 1).rect).toEqual(near)
-    expect(snapped(near, "move", [other], 10, 0.5).rect).toEqual({ ...near, x: 500 })
-    expect(snapped(near, "move", [other], 10, 2).rect).toEqual(near)
+    expect(edgeSnapped(near, "move", [other], 10, 1).rect).toEqual(near)
+    expect(edgeSnapped(near, "move", [other], 10, 0.5).rect).toEqual({ ...near, x: 500 })
+    expect(edgeSnapped(near, "move", [other], 10, 2).rect).toEqual(near)
   })
 
   it("snaps only the right and bottom edges of a resized panel, and says where the guides go", () => {
     const other = { x: 500, y: 0, w: 300, h: 200 }
     const mine = { x: 502, y: 100, w: 295, h: 97 }
-    const result = snapped(mine, "resize", [other], 10, 1)
+    const result = edgeSnapped(mine, "resize", [other], 10, 1)
     expect(result.rect).toEqual({ x: 502, y: 100, w: 298, h: 100 })
     expect(result.guides).toEqual([
       { axis: "x", at: 800, from: 0, to: 200 },
@@ -210,6 +231,18 @@ describe("the canvas", () => {
     expect(reshaped(rect, by, 0.5, "move", undefined)).toEqual({ rect: moved(rect, by, 0.5), guides: [] })
     expect(reshaped(rect, by, 2, "resize", undefined)).toEqual({ rect: resized(rect, by, 2), guides: [] })
     expect(reshaped(rect, by, 1, "move", { others: [], gap: 10 })).toEqual({ rect: moved(rect, by, 1), guides: [] })
+  })
+
+  it("resizes from any edge or corner, keeping the opposite side where it was", () => {
+    const rect = { x: 100, y: 100, w: 400, h: 300 }
+    expect(pulled("right")(rect, { x: 50, y: 70 }, 1)).toEqual({ ...rect, w: 450 })
+    expect(pulled("bottom")(rect, { x: 50, y: 70 }, 1)).toEqual({ ...rect, h: 370 })
+    expect(pulled("left")(rect, { x: -50, y: 70 }, 1)).toEqual({ x: 50, y: 100, w: 450, h: 300 })
+    expect(pulled("top")(rect, { x: 50, y: 40 }, 2)).toEqual({ x: 100, y: 120, w: 400, h: 280 })
+    expect(pulled("top-right")(rect, { x: 20, y: -30 }, 1)).toEqual({ x: 100, y: 70, w: 420, h: 330 })
+    expect(pulled("bottom-left")(rect, { x: 20, y: -30 }, 1)).toEqual({ x: 120, y: 100, w: 380, h: 270 })
+    expect(pulled("top-left")(rect, { x: 1000, y: 1000 }, 1)).toEqual({ x: 340, y: 300, ...SMALLEST })
+    expect(pulled("bottom-right")(rect, { x: 10, y: 10 }, 1)).toEqual(resized(rect, { x: 10, y: 10 }, 1))
   })
 
   it("drags from a handle, even one that's a button, but not from a button or field inside it", () => {
@@ -270,6 +303,18 @@ describe("arranging from the keyboard", () => {
     expect(stretched(rect, "right")).toEqual({ ...rect, w: 440 })
     expect(stretched(rect, "up")).toEqual({ ...rect, h: 260 })
     expect(stretched({ ...rect, ...SMALLEST }, "left")).toEqual({ ...rect, ...SMALLEST })
+  })
+
+  it("snaps a panel to a half of what's in view, clear of the view's tools, at any zoom and pan", () => {
+    const viewport = { w: 1000, h: 800 }
+    const camera = { x: 0, y: 0, zoom: 1 }
+    expect(snapped(camera, viewport, "left", 46)).toEqual({ x: 8, y: 54, w: 484, h: 738 })
+    expect(snapped(camera, viewport, "right", 46)).toEqual({ x: 508, y: 54, w: 484, h: 738 })
+    expect(snapped(camera, viewport, "up", 46)).toEqual({ x: 8, y: 54, w: 984, h: 361 })
+    expect(snapped(camera, viewport, "down", 46)).toEqual({ x: 8, y: 431, w: 984, h: 361 })
+    expect(snapped({ x: 100, y: -200, zoom: 0.5 }, viewport, "right", 46)).toEqual({ x: 816, y: 508, w: 968, h: 1476 })
+    expect(snapped(camera, { w: 200, h: 100 }, "left", 46)).toEqual({ x: 8, y: 54, ...SMALLEST })
+    expect(snapped(camera, viewport, "left", 0)).toEqual({ x: 8, y: 8, w: 484, h: 784 })
   })
 
   it("goes through panels in reading order, rows first, wrapping around", () => {
@@ -380,5 +425,35 @@ describe("settings stored before Snap existed", () => {
 
   it("keep a Snap that is set", () => {
     expect(snapDefaulted({ canvasSnap: "edges" })).toEqual({ canvasSnap: "edges" })
+  })
+})
+
+describe("nearestFree", () => {
+  const size = { w: 200, h: 100 }
+  const viewport = { w: 1000, h: 800 }
+
+  it("centers on the middle of the view when it is empty there", () => {
+    const camera = { x: -500, y: 100, zoom: 0.5 }
+    const place = nearestFree(viewCenter(camera, viewport), size, [])
+    expect({ x: place.x + place.w / 2, y: place.y + place.h / 2 }).toEqual({ x: 2000, y: 600 })
+    expect(place).toMatchObject(size)
+  })
+
+  it("finds the closest clear spot to the middle when something covers it", () => {
+    const covering = { x: 0, y: 0, w: 1000, h: 800 }
+    const place = nearestFree({ x: 500, y: 400 }, size, [covering])
+    expect(overlap(place, covering)).toBe(0)
+    const far = Math.hypot(place.x + 100 - 500, place.y + 50 - 400)
+    expect(far).toBeLessThan(700)
+  })
+
+  it("never overlaps anything and stays next to what is nearest", () => {
+    const rects = [
+      { x: 400, y: 340, w: 200, h: 120 },
+      { x: 640, y: 340, w: 200, h: 120 },
+    ]
+    const place = nearestFree({ x: 500, y: 400 }, size, rects)
+    expect(rects.every((rect) => overlap(place, rect) === 0)).toBe(true)
+    expect(Math.abs(place.y + 50 - 400)).toBeLessThanOrEqual(190)
   })
 })

@@ -6,24 +6,30 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::time::Instant;
 
+use crate::attaching;
+use crate::looking;
 use crate::mozaic_agent::{
-    Ask, AskOption, Attachment, CarryOnPlanned, CarryOnSent, CarryingOn, ConfigSet, ContentRef,
-    CurrentSession, Excerpt, FileChange, LatestSaid, ModeChanged, OptionsChanged,
-    PermissionAnswered, PermissionAsked, PlanEntry, PlanUpdated, PromptQueued, Prompted, Provider,
-    QuestionAnswer, QuestionAnswered, QuestionAsked, QueuedPrompts, Session as Logged, SessionDown,
-    SessionDownHow, SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta,
-    SessionRestarted, SessionStarted, SessionStopped, SetOption, SetOptionReply, Steered,
-    SubagentBegan, SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted,
-    SubagentState, Subagents, TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled,
-    ToolUpdated, TurnFinished, TurnInterrupted, TurnOpened, TurnStarted, TurnStatus, UsageChanged,
+    AnswerMoved, Ask, AskOption, Attachment, CarryOnPlanned, CarryOnSent, CarryingOn,
+    CommandsOffered, ConfigSet, ContentRef, CurrentSession, Excerpt, FileChange, LatestSaid,
+    MessageReceived, ModeChanged, OptionsChanged, PermissionAnswered, PermissionAsked, Picture,
+    PicturesSent, PlanEntry, PlanUpdated, PromptQueued, Prompted, Provider, QuestionAnswer,
+    QuestionAnswered, QuestionAsked, QueuedPrompts, Session as Logged, SessionDown, SessionDownHow,
+    SessionEnded, SessionFailed, SessionLive, SessionLost, SessionMeta, SessionRestarted,
+    SessionStarted, SessionStopped, SetOption, SetOptionReply, Steered, SubagentBegan,
+    SubagentChanged, SubagentCost, SubagentProgressed, SubagentStarted, SubagentState, Subagents,
+    TextAdded, TextStreamed, ThoughtHeard, ToolCall, ToolCalled, ToolUpdated, TurnFinished,
+    TurnInterrupted, TurnOpened, TurnStarted, TurnStatus, UsageChanged,
 };
+use crate::places::{Place, gathered, opened_when_finished, places_in};
+use crate::skills::offered;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
-    CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction, ElicitationCapabilities,
-    ElicitationContentValue, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
-    LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest, RequestPermissionOutcome,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, ContentBlock,
+    CreateElicitationRequest, CreateElicitationResponse, ElicitationAcceptAction,
+    ElicitationAction, ElicitationCapabilities, ElicitationContentValue,
+    ElicitationFormCapabilities, EnvVariable, ImageContent, InitializeRequest, LoadSessionRequest,
+    McpServer, McpServerStdio, NewSessionRequest, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
     SelectedPermissionOutcome, SessionId, SessionNotification, SetSessionModeRequest,
     SubagentCapabilities,
@@ -39,37 +45,39 @@ use futures::future::{self, Either};
 use futures::{FutureExt, StreamExt, pin_mut, select_biased};
 use mozaic_attention::Clear;
 use mozaic_containers::{AdapterCommand, RunAdapter};
+use mozaic_file::{OpenAt, Show};
 use mozaic_reactor::Process;
 use mozaic_wit_json::{Fact, U64, WitResult};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::account::{Account, now};
+use crate::answers;
 use crate::limits::{RATE_LIMIT, readings, refusal};
 use crate::memory::{pid_file, pids_folder, wrapped};
 use crate::reactor::{
-    Command, Nudge, PROVIDERS, Phase, Shared, TOO_MANY, announce_after, carry_on, carry_on_after,
-    inside_containers, mozaic_tools, panel_name, quiet_reads, stop_idle_after, tell_gave_way,
+    Command, Nudge, PROVIDERS, Phase, Sender, Shared, TOO_MANY, announce_after, answers_folder,
+    carry_on, carry_on_after, home, inside_containers, long_answers_in_panels, mozaic_tools,
+    name_opened_panels, open_excerpts, panel_name, quiet_reads, stop_idle_after, tell_gave_way,
     when_shell_moves, workspace_name,
 };
 use crate::restart::cut_off_reason;
 use crate::sessions::short_reason;
 use crate::stopping::{Activity, PRESSED_AFTER_MS, idle_reason, idle_stop_in, stops_when_idle};
+use crate::tools::{ACTS, READS, instructions, quiet_tools};
 use crate::turn::{
     Change, Ended, Field, Murmur, Output, Pending, Run, accepted, allowing, approval,
     asked_questions, changes, closes, config_options, context_note, explain, finished, given,
     last_tool, loads, locations, meta_at, own_tool_title, patched, plan_entries, previewed,
     question_signal, ran_in_terminal, remembered, reported, restored, resumed_mode, resumes,
-    said_text, session_meta, setting, signal_key, start_mode, steered_text, steering,
-    subagent_title, text, turn_done, usage, with_attachment, with_excerpts, with_note,
+    said_text, sending_title, session_meta, setting, signal_key, start_mode, steered_text,
+    steering, subagent_title, takes_pictures, text, turn_done, usage, with_attachment,
+    with_excerpts, with_note,
 };
 use crate::{choosing, container};
 
 const START_MS: u32 = 30_000;
 const STREAM_VARIABLE: &str = "MOZAIC_STREAM";
-const READS: &str = "mozaic";
-const INSTRUCTIONS: &str = "You are running inside Mozaic, a terminal app. These tools see its workspaces, panels, and terminals, and the extensions Mozaic is built from. When the person mentions something they ran, read it with terminal_command_output instead of asking them to paste it. When they ask what Mozaic or one of its extensions does, look it up with these tools rather than answering from memory: a name like git or terminal may mean Mozaic's extension rather than the program.";
-const ACTS: &str = "mozaic-act";
 const TERMINAL_RUN: &str = "terminal_run";
 const ATTENTION: &str = mozaic_attention::PACKAGE;
 const FLUSH_MS: u32 = 200;
@@ -197,6 +205,44 @@ fn read(content: &ContentRef) -> Result<String, String> {
     mozaic_reactor::content::read(content).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
+fn read_bytes(content: &ContentRef) -> Result<Vec<u8>, String> {
+    mozaic_reactor::content::read(content)
+}
+
+fn readable(pictures: &[Picture]) -> Vec<(&Picture, Vec<u8>)> {
+    pictures
+        .iter()
+        .filter_map(|picture| match read_bytes(&picture.image) {
+            Ok(bytes) => Some((picture, bytes)),
+            Err(reason) => {
+                eprintln!("couldn't read {} to send it: {reason}", picture.name);
+                None
+            }
+        })
+        .collect()
+}
+
+fn prompt_blocks(text: String, pictures: &[Picture]) -> Vec<ContentBlock> {
+    std::iter::once(ContentBlock::from(text))
+        .chain(readable(pictures).into_iter().map(|(picture, bytes)| {
+            ContentBlock::Image(ImageContent::new(
+                attaching::encoded(&bytes),
+                picture.mime.clone(),
+            ))
+        }))
+        .collect()
+}
+
+fn steering_blocks(text: String, pictures: &[Picture]) -> Vec<Value> {
+    std::iter::once(json!({"type": "text", "text": text}))
+        .chain(
+            readable(pictures)
+                .into_iter()
+                .map(|(picture, bytes)| attaching::image_block(&picture.mime, &bytes)),
+        )
+        .collect()
+}
+
 fn interrupt_running(stream: &str, cut: &str) -> u32 {
     let last = mozaic_reactor::query(stream, &LatestSaid {}).ok().flatten();
     if let Some(turn) = &last
@@ -247,6 +293,8 @@ fn restored_queue(stream: &str, cwd: &str) -> VecDeque<Queued> {
             cwd: cwd.to_owned(),
             attachment: None,
             excerpts: Vec::new(),
+            pictures: Vec::new(),
+            from_agent: None,
         })
         .collect()
 }
@@ -371,6 +419,7 @@ async fn run(
         session_id: String::new(),
         children: HashMap::new(),
         held: None,
+        places: Vec::new(),
         progress_at: None,
         account,
     };
@@ -600,7 +649,10 @@ fn mozaic_servers(stream: &str, inside: bool) -> Vec<McpServer> {
                 .env(vec![
                     EnvVariable::new("MOZAIC_SOCKET", socket.clone()),
                     EnvVariable::new("MOZAIC_TERMINAL", stream),
-                    EnvVariable::new("MOZAIC_MCP_INSTRUCTIONS", INSTRUCTIONS),
+                    EnvVariable::new(
+                        "MOZAIC_MCP_INSTRUCTIONS",
+                        instructions(name_opened_panels()),
+                    ),
                 ]),
         )
     };
@@ -608,10 +660,10 @@ fn mozaic_servers(stream: &str, inside: bool) -> Vec<McpServer> {
 }
 
 fn quieted(servers: &[McpServer]) -> Vec<String> {
-    if servers.is_empty() || !quiet_reads() {
+    if servers.is_empty() {
         return Vec::new();
     }
-    vec![format!("mcp__{READS}")]
+    quiet_tools(quiet_reads(), name_opened_panels())
 }
 
 async fn waiting(timer: &mut Option<Pin<Box<dyn Future<Output = ()>>>>) {
@@ -645,6 +697,7 @@ struct Current {
     prompt: String,
     started: Instant,
     streamed: u32,
+    answer: String,
 }
 
 #[derive(Default)]
@@ -663,8 +716,10 @@ impl Calls {
         self.outputs.insert(id.clone(), output);
         let kind = update["kind"].as_str().unwrap_or("other").to_owned();
         let title = string(&update["title"]);
-        let explanation = own_tool_title(update, &[READS, ACTS])
-            .or_else(|| given(&update["rawInput"]).map(|raw| explain(raw, &kind, &title, cwd)));
+        let explanation = sending_title(update, false).unwrap_or_else(|| {
+            own_tool_title(update, &[READS, ACTS])
+                .or_else(|| given(&update["rawInput"]).map(|raw| explain(raw, &kind, &title, cwd)))
+        });
         self.calls.insert(id.clone(), (kind.clone(), title.clone()));
         ToolCall {
             id,
@@ -704,9 +759,11 @@ impl Calls {
             .flatten();
         let title = update["title"].as_str().map(ToOwned::to_owned);
         let (kind, called) = self.calls.get(&id).cloned().unwrap_or_default();
-        let explanation = own_tool_title(update, &[READS, ACTS]).or_else(|| {
-            given(&update["rawInput"])
-                .map(|raw| explain(raw, &kind, title.as_deref().unwrap_or(&called), cwd))
+        let explanation = sending_title(update, done).unwrap_or_else(|| {
+            own_tool_title(update, &[READS, ACTS]).or_else(|| {
+                given(&update["rawInput"])
+                    .map(|raw| explain(raw, &kind, title.as_deref().unwrap_or(&called), cwd))
+            })
         });
         if done {
             self.outputs.remove(&id);
@@ -862,6 +919,8 @@ struct Queued {
     cwd: String,
     attachment: Option<Attachment>,
     excerpts: Vec<Excerpt>,
+    pictures: Vec<Picture>,
+    from_agent: Option<Sender>,
 }
 
 struct Elicited {
@@ -927,6 +986,7 @@ struct Session {
     session_id: String,
     children: HashMap<String, Child>,
     held: Option<Held>,
+    places: Vec<Place>,
     progress_at: Option<Pin<Box<dyn Future<Output = ()>>>>,
     account: Account,
 }
@@ -967,6 +1027,7 @@ impl Session {
                 self.steering = steering(&initialized);
                 self.closes = closes(&initialized);
                 self.shared.borrow_mut().resumable = resumes(&initialized) || loads(&initialized);
+                self.shared.borrow_mut().images = Some(takes_pictures(&initialized));
                 if let Some(resumed) = &resume {
                     let attempt = if resumes(&initialized) {
                         cx.resume_session_from(
@@ -1261,6 +1322,8 @@ impl Session {
             cwd: self.last_cwd.clone(),
             attachment: None,
             excerpts: Vec::new(),
+            pictures: Vec::new(),
+            from_agent: None,
         };
         self.start_turn(session, queued)
     }
@@ -1385,6 +1448,8 @@ impl Session {
                 cwd,
                 attachment,
                 excerpts,
+                pictures,
+                from_agent,
                 settled,
             } => {
                 let queued = Queued {
@@ -1393,13 +1458,22 @@ impl Session {
                     cwd,
                     attachment,
                     excerpts,
+                    pictures,
+                    from_agent,
                 };
                 let outcome = match &self.current {
                     None => {
                         self.start_turn(session, queued)?;
                         Prompted::Started
                     }
-                    Some(current) if self.steering && queued.attachment.is_none() => {
+                    Some(current)
+                        if self.steering
+                            && queued.attachment.is_none()
+                            && queued
+                                .from_agent
+                                .as_ref()
+                                .is_none_or(|sender| sender.answer) =>
+                    {
                         let turn = current.turn;
                         self.steer(session, turn, queued).await
                     }
@@ -1508,7 +1582,13 @@ impl Session {
             ),
             None => queued.text.clone(),
         };
-        let asked = with_excerpts(&asked, &queued.excerpts, read);
+        let asked = with_note(
+            queued
+                .from_agent
+                .as_ref()
+                .and_then(|sender| sender.preface.as_deref()),
+            &with_excerpts(&asked, &queued.excerpts, read),
+        );
         let prompt = queued.text.clone();
         let started = TurnStarted {
             turn,
@@ -1519,12 +1599,33 @@ impl Session {
             excerpts: queued.excerpts,
         };
         log(&self.stream, &started, queued.request.as_deref());
-        session.send_prompt(with_note(note.as_deref(), &asked))?;
+        if !queued.pictures.is_empty() {
+            let shown = PicturesSent {
+                turn,
+                pictures: queued.pictures.clone(),
+            };
+            log(&self.stream, &shown, queued.request.as_deref());
+        }
+        if let Some(sender) = queued.from_agent {
+            let received = MessageReceived {
+                turn,
+                request: queued.request.clone().unwrap_or_default(),
+                terminal: sender.terminal,
+                name: sender.name,
+                reply: sender.reply,
+            };
+            log(&self.stream, &received, queued.request.as_deref());
+        }
+        session.send_prompt_blocks(prompt_blocks(
+            with_note(note.as_deref(), &asked),
+            &queued.pictures,
+        ))?;
         self.current = Some(Current {
             turn,
             prompt,
             started: Instant::now(),
             streamed: 0,
+            answer: String::new(),
         });
         self.shared.borrow_mut().running = true;
         Ok(())
@@ -1547,7 +1648,10 @@ impl Session {
         self.flush();
         let params = json!({
             "sessionId": session.session_id(),
-            "prompt": [{"type": "text", "text": with_excerpts(&queued.text, &queued.excerpts, read)}],
+            "prompt": steering_blocks(
+                with_excerpts(&queued.text, &queued.excerpts, read),
+                &queued.pictures,
+            ),
             "_meta": {"steering": {"idleBehavior": "promptRequired"}},
         });
         let steered = match UntypedMessage::new("_session/steering", params) {
@@ -1560,12 +1664,19 @@ impl Session {
             Err(_) => false,
         };
         if steered {
-            let text = steered_text(&queued.text, &queued.excerpts);
+            let text = steered_text(&queued.text, &queued.excerpts, &queued.pictures);
             log(
                 &self.stream,
                 &Steered { turn, text },
                 queued.request.as_deref(),
             );
+            if !queued.pictures.is_empty() {
+                let shown = PicturesSent {
+                    turn,
+                    pictures: queued.pictures.clone(),
+                };
+                log(&self.stream, &shown, queued.request.as_deref());
+            }
             Prompted::Steered
         } else {
             self.wait(queued);
@@ -1597,6 +1708,7 @@ impl Session {
         self.withdraw_all(spared);
         match ended {
             Ok(stop_reason) => {
+                let cancelled = stop_reason == "cancelled";
                 let took = current.started.elapsed();
                 let duration_ms = U64(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
                 let after = announce_after();
@@ -1618,8 +1730,17 @@ impl Session {
                     duration_ms,
                 };
                 log(&self.stream, &finished, None);
+                if let Some(path) = self.moved_answer(&current, cancelled) {
+                    self.places.clear();
+                    self.show_answer(path);
+                } else if opened_when_finished(cancelled, open_excerpts()) {
+                    self.open_places(current.turn);
+                } else {
+                    self.places.clear();
+                }
             }
             Err(reason) => {
+                self.places.clear();
                 log(
                     &self.stream,
                     &TurnInterrupted {
@@ -1672,8 +1793,68 @@ impl Session {
         let turn = self.current.as_ref().map(|current| current.turn);
         let turn = turn.or_else(|| self.held.as_ref().map(|held| held.turn));
         if let (Some(turn), Some(text)) = (turn, text) {
+            gathered(&mut self.places, places_in(&text));
+            if let Some(current) = self.current.as_mut().filter(|current| current.turn == turn) {
+                current.answer.push_str(&text);
+            }
             log(&self.stream, &TextAdded { turn, text }, None);
         }
+    }
+
+    fn moved_answer(&self, current: &Current, cancelled: bool) -> Option<String> {
+        if cancelled || !long_answers_in_panels() || !answers::is_long(&current.answer) {
+            return None;
+        }
+        let skill = answers::skill_of(&current.prompt)?;
+        let folder = answers_folder(&self.stream, current.turn)?;
+        let written = answers::written(&folder, skill, &current.answer)
+            .inspect_err(|reason| eprintln!("couldn't write the answer: {reason}"))
+            .ok()?;
+        let path = written.to_string_lossy().into_owned();
+        let moved = AnswerMoved {
+            turn: current.turn,
+            lines: answers::lines_in(&current.answer),
+            path: path.clone(),
+        };
+        log(&self.stream, &moved, None);
+        Some(path)
+    }
+
+    fn show_answer(&self, path: String) {
+        let stream = self.stream.clone();
+        mozaic_reactor::spawn(async move {
+            drop(mozaic_reactor::request(&stream, &Show { path }).await);
+        });
+    }
+
+    fn open_places(&mut self, turn: u32) {
+        let places = std::mem::take(&mut self.places);
+        if places.is_empty() {
+            return;
+        }
+        let stream = self.stream.clone();
+        let folder = self.last_cwd.clone();
+        mozaic_reactor::spawn(async move {
+            let texts: Vec<String> = places.iter().map(|place| place.path.clone()).collect();
+            let found = looking::find_closest(&stream, &texts, &folder, turn, &home()).await;
+            let mut opened: Vec<Place> = Vec::new();
+            for (place, path) in places.into_iter().zip(found) {
+                let Some(path) = path else {
+                    continue;
+                };
+                let at = Place {
+                    path,
+                    line: place.line,
+                };
+                if !opened.contains(&at) {
+                    opened.push(at);
+                }
+            }
+            for Place { path, line } in opened {
+                let at = OpenAt { path, line };
+                drop(mozaic_reactor::request(&stream, &at).await);
+            }
+        });
     }
 
     fn session_update(&self, update: &Value) -> bool {
@@ -1681,6 +1862,11 @@ impl Session {
             Some("current_mode_update") => {
                 let mode = string(&update["currentModeId"]);
                 log(&self.stream, &ModeChanged { mode }, None);
+                true
+            }
+            Some("available_commands_update") => {
+                let commands = offered(&update["availableCommands"]);
+                log(&self.stream, &CommandsOffered { commands }, None);
                 true
             }
             Some("config_option_update") => {
@@ -1805,6 +1991,10 @@ impl Session {
             Some("plan") => self.plan(turn, &update["entries"]),
             Some("tool_call") => {
                 self.flush();
+                if let Some(current) = &mut self.current {
+                    current.answer.clear();
+                }
+                self.places.clear();
                 self.remember_run(update);
                 self.plan(turn, &update["rawInput"]["todos"]);
                 let tool = self.calls.called(turn, update, &self.last_cwd);
@@ -1911,7 +2101,13 @@ impl Session {
             .to_owned(),
             duration_ms: U64(u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
         };
+        let cancelled = held.cancelled;
         log(&self.stream, &finished, None);
+        if cancelled {
+            self.places.clear();
+        } else {
+            self.open_places(held.turn);
+        }
     }
 
     fn subagent_update(&mut self, on: &str, update: &Value) {

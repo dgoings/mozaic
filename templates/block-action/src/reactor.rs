@@ -21,6 +21,7 @@ fn menu(id: String) -> Vec<Entry> {
             request: "bookmark".to_owned(),
             payload: serde_json::json!({ "id": id }).to_string(),
         }),
+        fold: None,
     }]
 }
 

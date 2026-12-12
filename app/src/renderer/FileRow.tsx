@@ -18,6 +18,8 @@ export type Rows = {
   readonly selected: string | null
   readonly relisting: Relisting
   readonly revealed: string | null
+  readonly focusing: string | null
+  readonly onFocused: () => void
   readonly onClick: (node: TreeNode, clicks: number) => void
   readonly onOpen: (node: TreeNode) => void
   readonly onMenu: (node: TreeNode, at: Point) => void
@@ -32,9 +34,15 @@ export function FileRow({ node, depth, open, rows }: RowProps) {
   const row = useRef<HTMLButtonElement>(null)
   const folder = node.branch !== null
   const revealed = rows.revealed !== null && rows.revealed === node.path
+  const focusing = rows.focusing !== null && rows.focusing === node.path
+  const focused = useEffectEvent(() => rows.onFocused())
   useEffect(() => {
     if (revealed) row.current?.scrollIntoView?.({ block: "nearest" })
-  }, [revealed])
+    if (focusing) {
+      row.current?.focus()
+      focused()
+    }
+  }, [revealed, focusing])
   const classes = [
     "tree-entry",
     folder && "branch",

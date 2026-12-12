@@ -1,4 +1,4 @@
-import type { BoardColumn } from "../generated/mozaic_ui.ts"
+import type { Badge, Board, BoardCard, BoardColumn } from "../generated/mozaic_ui.ts"
 import { SWATCHES } from "./swatches.ts"
 
 export const initials = (name: string) =>
@@ -27,3 +27,11 @@ export const staysPut = (column: BoardColumn, card: string, before: string | nul
   if (at < 0) return false
   return before === null ? at === keys.length - 1 : keys[at + 1] === before
 }
+
+export const boardClass = ({ compact }: Board) => (compact === true ? "kit-board compact" : "kit-board")
+
+export const laid = ({ kind, people, badges }: BoardCard, compact: boolean) => ({
+  top: Boolean(kind) || people.length > 0 || (compact && badges.length > 0),
+  topBadges: compact ? badges : ([] as readonly Badge[]),
+  metaBadges: compact ? ([] as readonly Badge[]) : badges,
+})

@@ -1,0 +1,367 @@
+/// Finds where working with Claude slows you down and proposes changes you accept or deny: it notes moments as they happen, such as stopping Claude or steering it, asks Claude once for tune-ups when you press Review now, and checks every quote and change before showing it.
+package mozaic:tune@0.1.0;
+
+interface types {
+  use mozaic:common/types@0.1.0.{content-ref};
+
+  /// What a moment was: a prompt you typed, one an extension sent for you, steering a running turn, stopping one, denying an approval, answering or changing an answer to Claude's question, a failed tool, an excerpt of an earlier reply sent to Claude, or a skill whose output was long.
+  enum moment-kind {
+    prompt,
+    sent-for-you,
+    steered,
+    stopped,
+    denied,
+    answered,
+    answer-changed,
+    tool-failed,
+    older-reply,
+    skill-output,
+  }
+
+  /// One thing worth noting, with the terminal and folder it was in. `words` is yours for prompts, steering, and answers, redacted and cut to 1,500 characters, and a short description of what happened otherwise; `before` is the first lines of Claude's reply that came before it.
+  record moment {
+    kind: moment-kind,
+    terminal: string,
+    folder: option<string>,
+    turn: u32,
+    at: u64,
+    words: string,
+    before: option<string>,
+    marks: list<string>,
+  }
+
+  /// A moment the digest holds, numbered as the reviewer and its quotes cite it.
+  record kept {
+    id: u32,
+    moment: moment,
+  }
+
+  /// What kind of change a tune-up makes: a rule for every session, a memory, a setting, a skill, or a task for your agent.
+  enum proposal-kind {
+    rule,
+    memory,
+    setting,
+    skill,
+    task,
+  }
+
+  /// What a counter counts: a command you typed, two you typed within two minutes of each other, a panel you opened in a workspace, an excerpt of an earlier reply you sent to Claude, or a skill that printed a lot.
+  enum counter-kind {
+    command,
+    pair,
+    panel,
+    older-reply,
+    long-skill,
+  }
+
+  /// A count Tune-ups kept, never the reviewer's: what was counted (`what` is the command or the two commands, the panel's kind, or the skills' names), where, how many times (`runs`) on how many days, and when the latest were, newest first.
+  record counter {
+    id: string,
+    kind: counter-kind,
+    what: list<string>,
+    folder: option<string>,
+    runs: u32,
+    days: u32,
+    last: list<u64>,
+  }
+
+  /// How big a fix an automation is, from the smallest: a panel or sketch page, a skill, a setting, a ⌘P command, or an extension.
+  enum fix-kind {
+    panel,
+    skill,
+    setting,
+    command,
+    extension,
+  }
+
+  /// A quote of your words from a moment, with `…` for gaps, whether Tune-ups found it in the moment, and where and when you said it.
+  record quote {
+    moment: u32,
+    words: string,
+    verified: bool,
+    terminal: string,
+    folder: option<string>,
+    at: u64,
+  }
+
+  /// An exact edit to a file: `old` occurs once in it and becomes `new`; an `old` that is empty adds `new` at the end.
+  record edit {
+    path: string,
+    old: string,
+    new: string,
+  }
+
+  /// A memory: a file named `file` in the memory folder of the project `project`, and its line, `description`, in that folder's MEMORY.md.
+  record memory-note {
+    project: string,
+    file: string,
+    description: string,
+    body: string,
+  }
+
+  /// One value of an extension's settings: its key as nested names, the value now (`was`) and the value it would take (`becomes`), each as JSON.
+  record setting-edit {
+    extension: string,
+    key: list<string>,
+    was: string,
+    becomes: string,
+  }
+
+  /// A skill Accept writes as a new file, `~/.claude/skills/<name>/SKILL.md`.
+  record skill-note {
+    name: string,
+    description: string,
+    body: string,
+  }
+
+  /// A change Tune-ups never makes itself: a prompt, with the spec of what to make, that Accept sends to your agent.
+  record task {
+    fix: fix-kind,
+    prompt: string,
+  }
+
+  /// What accepting a tune-up changes.
+  variant change {
+    edit(edit),
+    memory(memory-note),
+    setting(setting-edit),
+    skill(skill-note),
+    task(task),
+  }
+
+  /// A change a review proposed, with why, your words, and the exact change. `target-hash` fingerprints the file as it was when proposed, `size` is the always-on file's size after the change, and `budget` its soft limit.
+  record proposal {
+    id: string,
+    review: u32,
+    title: string,
+    why: string,
+    kind: proposal-kind,
+    scope: string,
+    quotes: list<quote>,
+    days: u32,
+    change: change,
+    target-hash: string,
+    size: option<u32>,
+    budget: option<u32>,
+    /// For an automation: the counter it rests on, copied from Tune-ups' own counters when it was proposed.
+    evidence: option<counter>,
+  }
+
+  /// A file Accept wrote: its path, what it held before (none when Accept made it), what it holds now, and a fingerprint of that.
+  record file-written {
+    path: string,
+    before: option<content-ref>,
+    after: content-ref,
+    after-hash: string,
+  }
+
+  /// What accepting a tune-up did: when, and the files it wrote or the setting it changed.
+  record applied {
+    at: u64,
+    files: list<file-written>,
+    setting: option<setting-edit>,
+  }
+
+  /// Where a tune-up stands: waiting for you, kept under watch because you said not yet, or decided.
+  variant tune-up-state {
+    open,
+    watching,
+    applied(applied),
+    denied(option<string>),
+    undone,
+  }
+
+  /// What your comment changed: the comment, the change as it was before the reviewer rewrote it to fit, and the one line the reviewer said about it.
+  record revision {
+    comment: string,
+    was: change,
+    said: string,
+  }
+
+  /// A proposal, where it stands, and how a comment of yours changed it when one did.
+  record held {
+    proposal: proposal,
+    state: tune-up-state,
+    revision: option<revision>,
+  }
+
+  /// A tune-up the next review must not repeat: its id, title, the text of its change, and where it stands.
+  record known {
+    id: string,
+    title: string,
+    text: string,
+    state: tune-up-state,
+  }
+
+  /// What a review reads: the newest moments and the tune-ups already made.
+  record reading {
+    moments: list<kept>,
+    known: list<known>,
+    counters: list<counter>,
+    next-review: u32,
+  }
+
+  /// What the last review did.
+  record review-note {
+    review: u32,
+    at: u64,
+    read: u32,
+    found: u32,
+    note: string,
+    prompt: option<content-ref>,
+    answer: option<content-ref>,
+    failed: option<string>,
+  }
+}
+
+interface facts {
+  use types.{moment, proposal, applied, content-ref};
+
+  /// A moment worth noting happened, from what an agent or another extension recorded.
+  record moment-noted {
+    moment: moment,
+  }
+
+  /// A prompt on `terminal` that `moment-noted` held as yours was sent by an extension for you, such as Send my picks, so it is not evidence.
+  record sent-for-you {
+    terminal: string,
+    at: u64,
+  }
+
+  /// You typed `line` in `folder` yourself; `after` is the command you typed before it in that terminal within two minutes, when you did.
+  record command-typed {
+    line: string,
+    folder: string,
+    after: option<string>,
+  }
+
+  /// A panel of `kind` was opened in `workspace`.
+  record panels-opened {
+    workspace: string,
+    kind: string,
+  }
+
+  /// A review started on `read` moments with `model`.
+  record review-started {
+    review: u32,
+    model: string,
+    read: u32,
+  }
+
+  /// A review finished with these `proposals`, what it said in `note`, why it dropped some in `dropped`, and the prompt and answer it kept in the content store.
+  record review-finished {
+    review: u32,
+    read: u32,
+    proposals: list<proposal>,
+    note: string,
+    dropped: list<string>,
+    prompt: content-ref,
+    answer: content-ref,
+  }
+
+  /// A review couldn't finish, for `reason`.
+  record review-failed {
+    review: u32,
+    reason: string,
+  }
+
+  /// You accepted tune-up `id`, and it changed what `applied` says.
+  record tune-up-applied {
+    id: string,
+    applied: applied,
+  }
+
+  /// You denied tune-up `id`, with your reason when you gave one.
+  record tune-up-denied {
+    id: string,
+    reason: option<string>,
+  }
+
+  /// The reviewer rewrote tune-up `id` to fit your `comment`, which `proposal` now holds in its place; `said` is the reviewer's one line about what it changed.
+  record tune-up-revised {
+    id: string,
+    comment: string,
+    proposal: proposal,
+    said: string,
+  }
+
+  /// You said not yet to tune-up `id`: it stays on record, and a later review may propose it again when your words show it recurring.
+  record tune-up-watched {
+    id: string,
+  }
+
+  /// You took back tune-up `id`, and what it changed is as it was.
+  record tune-up-undone {
+    id: string,
+  }
+}
+
+interface folds {
+  use facts.{moment-noted, command-typed, panels-opened, sent-for-you, review-started, review-finished, review-failed, tune-up-revised, tune-up-watched, tune-up-applied, tune-up-denied, tune-up-undone};
+}
+
+interface reacts {
+  use mozaic:agent/facts@0.14.0.{turn-started, text-added, steered, turn-interrupted, turn-finished, permission-asked, permission-answered, question-answered, answer-changed, tool-called, tool-updated, carry-on-sent};
+  use mozaic:sketch/facts@0.1.0.{picks-sent};
+  use mozaic:terminal/facts@0.6.0.{block-started};
+  use mozaic:workspace/facts@0.9.0.{panel-added};
+}
+
+interface requests {
+  /// Asks Claude for tune-ups from the moments noted so far, as the review settings say, and answers how many it found.
+  review-now: func() -> result<string, string>;
+  /// Makes the change of tune-up `id`, after checking its target is as it was when proposed, and answers what it changed.
+  accept: func(id: string) -> result<string, string>;
+  /// Has the reviewer rewrite tune-up `id` to fit `comment`, such as "only for sketches", then makes the rewritten change as accept does, and answers what it changed.
+  accept-with-comments: func(id: string, comment: string) -> result<string, string>;
+  /// Makes tune-up `id` as accept does, sending a task for your agent to the Claude in `terminal` rather than the one you last used; an empty `terminal` is the last used.
+  accept-in: func(id: string, terminal: string) -> result<string, string>;
+  /// Has the reviewer rewrite tune-up `id` to fit `comment`, as accept-with-comments does, but writes nothing: the card stays open with the revised change for you to decide, and answers what it changed.
+  request-changes: func(id: string, comment: string) -> result<string, string>;
+  /// Keeps tune-up `id` under watch instead of deciding it: it leaves the open list, nothing is written, and a later review may propose it again.
+  not-yet: func(id: string) -> result<_, string>;
+  /// Denies tune-up `id`, with `reason`, which may be empty. A change close to a denied one is never proposed again.
+  deny: func(id: string, reason: string) -> result<_, string>;
+  /// Takes back what accepting tune-up `id` changed, for 30 days after, while what it wrote is still there.
+  undo: func(id: string) -> result<string, string>;
+}
+
+interface queries {
+  use types.{reading, held, review-note};
+  use mozaic:ui/section@0.1.0.{block, count};
+
+  /// The Tune-ups app: what it noticed, the tune-ups to decide, and what you accepted.
+  app: func() -> list<block>;
+  /// How many tune-ups wait for you, shown on the app's rail button.
+  open: func() -> count;
+  /// The newest moments, at most 400 and 60,000 characters, and the tune-ups made so far, which a review reads.
+  digest: func() -> reading;
+  /// One tune-up and where it stands.
+  tune-up: func(id: string) -> option<held>;
+  /// What the last review read and found.
+  last-review: func() -> option<review-note>;
+}
+
+interface settings {
+  /// Tune-ups: finding what slows you down.
+  record settings {
+    /// Whether Tune-ups notes moments and offers reviews.
+    enabled: bool,
+    /// The Claude model a review runs on: an alias such as opus or sonnet, or a model's full name.
+    model: string,
+    /// How hard the model thinks about a review: low, medium, high, xhigh, or max.
+    effort: string,
+    /// Whether Tune-ups reviews by itself once a day: after you've been away 30 minutes, while your Claude usage is under 75%, and only when something new was noted. It puts one line in the Inbox when a review finds tune-ups.
+    daily-review: bool,
+  }
+}
+
+world optional {
+  import mozaic:agent/facts@0.14.0;
+  import mozaic:sketch/facts@0.1.0;
+  import mozaic:terminal/facts@0.6.0;
+  import mozaic:workspace/facts@0.9.0;
+  import mozaic:agent/queries@0.14.0;
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:attention/requests@0.1.0;
+}

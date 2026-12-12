@@ -1,8 +1,9 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { Schema } from "effect"
 import { type KeyboardEvent, type MouseEvent, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
+import { Repo } from "../generated/mozaic_git.ts"
 import type { Action, FileTree, TreeNode, TreeRoot } from "../generated/mozaic_ui.ts"
-import { focusedPanelAtom, foldingAtom, keysAtom, placedItemsAtom, settingOnAtom } from "./atoms.ts"
+import { focusedPanelAtom, foldingAtom, keysAtom, placedItemsAtom, revealWantedAtom, settingOnAtom } from "./atoms.ts"
 import { badgesOf } from "./Badges.tsx"
 import { chooseFile } from "./bridge.ts"
 import { type Choice, ChoiceMenu } from "./ChoiceMenu.tsx"
@@ -16,6 +17,7 @@ import {
   closedGone,
   collapsed,
   everyFolderAgain,
+  folderToAdd,
   foldingFor,
   isOpen,
   NOTHING_RELISTED,
@@ -24,14 +26,19 @@ import {
   toggled,
   within,
 } from "./fileTree.ts"
+import { GIT_REPO_OF } from "./hosts.ts"
 import { ItemSegment } from "./ItemSegment.tsx"
+import { useKeptScroll } from "./keptScroll.ts"
 import { Problem } from "./Problem.tsx"
 import { OpenBeside, type Opening } from "./panel.ts"
 import { addFolder, removeFolder } from "./panels.ts"
+import { useTextScale } from "./panelsKept.ts"
 import { itemsIn } from "./places.ts"
-import { failure, requested, settingsSaved } from "./requests.ts"
+import { RevealOffer } from "./RevealOffer.tsx"
+import { answered, failure, requested, settingsSaved } from "./requests.ts"
 import { useSelectionMenu } from "./Selections.tsx"
 import { wholeFile } from "./selections.ts"
+import { scaledStyle } from "./textSize.ts"
 import { useTreeKeys } from "./treeKeys.ts"
 
 const COLLAPSE = "M5.5 2.5h8v8M2.5 5.5h8v8h-8zM4.5 9.5h4"
@@ -41,6 +48,10 @@ const ADD = "M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 5.5v5M5.5 8h5"
 const ROOT = "M2 4.5h4l1.5 1.5H14v6.5H2z"
 
 type Menu = { readonly at: Point; readonly label: string; readonly choices: readonly Choice[] }
+
+const decodeRepo = Schema.decodeUnknownSync(Schema.NullOr(Repo))
+
+type Offer = { readonly path: string; readonly folder: string }
 
 const decodeChanged = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ folders: Schema.Array(Schema.String) })),
@@ -148,11 +159,17 @@ export function FileTreeView({ connection, stream, pkg, tree }: Props) {
   const [problem, setProblem] = useState<string>()
   const [relisting, setRelisting] = useState(NOTHING_RELISTED)
   const [revealed, setRevealed] = useState<string | null>(null)
+  const [focusing, setFocusing] = useState<string | null>(null)
+  const [offer, setOffer] = useState<Offer | null>(null)
+  const wantedReveal = useAtomValue(revealWantedAtom)
+  const wantReveal = useAtomSet(revealWantedAtom)
   const focusedPanel = useAtomValue(focusedPanelAtom)
   const focused = useAtomValue(keysAtom).get(focusedPanel ?? "") ?? null
   const actionsFor = useSelectionMenu(connection)
   const roots = tree.roots.map(({ path }) => path)
   const owner = tree.panel ?? stream
+  const keepScroll = useKeptScroll(stream, "tree")
+  const scale = useTextScale(stream)
   const changed = tree.changed === null ? null : `${pkg}/${tree.changed}`
 
   useEffect(
@@ -238,6 +255,38 @@ export function FileTreeView({ connection, stream, pkg, tree }: Props) {
     if (focused !== null) reveal(focused)
   }, [focused])
 
+  const revealTakingFocus = useEffectEvent((path: string) => {
+    reveal(path)
+    setFocusing(path)
+  })
+  const offerFolderFor = useEffectEvent((path: string) => {
+    const found = (root: string | null) => setOffer({ path, folder: folderToAdd(path, root) })
+    answered({ connection, stream }, GIT_REPO_OF, JSON.stringify({ path })).then(
+      (repo) => found(decodeRepo(repo)?.root ?? null),
+      () => found(null),
+    )
+  })
+  const revealWanted = useEffectEvent((path: string) => {
+    if (within(roots, path)) revealTakingFocus(path)
+    else if (workspace !== null) offerFolderFor(path)
+  })
+  useEffect(() => {
+    if (wantedReveal === null) return
+    wantReveal(null)
+    revealWanted(wantedReveal)
+  }, [wantedReveal, wantReveal])
+  const offerTaken = offer !== null && within(roots, offer.path) ? offer.path : null
+  useEffect(() => {
+    if (offerTaken === null) return
+    setOffer(null)
+    revealTakingFocus(offerTaken)
+  }, [offerTaken])
+  const addOffered = () => {
+    if (offer === null || workspace === null) return
+    setProblem(undefined)
+    addFolder(connection, workspace, offer.folder).catch(fail)
+  }
+
   const onGone = (paths: readonly string[]) => {
     setFolding((now) => closedGone(now, paths))
     setSelected((now) => selectionKept(now, paths))
@@ -252,6 +301,8 @@ export function FileTreeView({ connection, stream, pkg, tree }: Props) {
     selected,
     relisting,
     revealed,
+    focusing,
+    onFocused: () => setFocusing(null),
     onClick,
     onOpen,
     onMenu,
@@ -283,7 +334,7 @@ export function FileTreeView({ connection, stream, pkg, tree }: Props) {
           </button>
         )}
       </div>
-      <div className="explorer-scroll">
+      <div ref={keepScroll} className="explorer-scroll" style={scaledStyle(scale)}>
         <div ref={holder} className="tree" role="tree" aria-label={tree.label}>
           {tree.roots.map((root) => (
             <RootView
@@ -299,6 +350,9 @@ export function FileTreeView({ connection, stream, pkg, tree }: Props) {
         </div>
         {tree.roots.length === 0 && tree.noRoots !== null && (
           <NoRoots title={tree.noRootsTitle} icon={tree.noRootsIcon} detail={tree.noRoots} />
+        )}
+        {offer !== null && (
+          <RevealOffer path={offer.path} folder={offer.folder} onAdd={addOffered} onDismiss={() => setOffer(null)} />
         )}
         {workspace !== null && (
           <button type="button" className="explorer-add" onClick={() => void add()}>

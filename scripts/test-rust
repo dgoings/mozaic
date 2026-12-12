@@ -5,5 +5,5 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_OBJECT_
 
 MOZAIC_BUILD_PROFILE=release scripts/build-wasm
 scripts/fetch-agent
-cargo nextest run --workspace --run-ignored all --cargo-quiet --status-level fail -E "test(=daemon::every_built_extension_loads_and_the_catalog_lists_it)"
-cargo nextest run --workspace --run-ignored all --cargo-quiet --status-level fail --final-status-level slow "$@"
+scripts/heavy cargo nextest run --workspace --run-ignored all --cargo-quiet --status-level fail -E "test(=daemon::every_built_extension_loads_and_the_catalog_lists_it)"
+scripts/heavy cargo nextest run --workspace --run-ignored all --cargo-quiet --status-level fail --final-status-level slow "$@"

@@ -33,7 +33,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     title: "Change one with your agent",
-    how: "Customize… makes your own copy, and your agent changes it while it rebuilds in front of you. Once you've kept a change you can offer it back.",
+    how: "Change it with your agent… makes your own copy, and your agent changes it while it rebuilds in front of you. Once you've kept a change you can offer it back.",
     show: "customize",
     group: "Change it",
   },

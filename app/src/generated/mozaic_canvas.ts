@@ -130,15 +130,28 @@ export type SplitChanged = typeof SplitChanged.Type
 export const WorkspaceView = Schema.Literals(["canvas", "listView"])
 export type WorkspaceView = typeof WorkspaceView.Type
 
+export const SidebarLayout = Schema.Literals(["tabs", "folding", "stack"])
+export type SidebarLayout = typeof SidebarLayout.Type
+
+export const FilterStyle = Schema.Literals(["dropdown", "chips"])
+export type FilterStyle = typeof FilterStyle.Type
+
 export const CodeColors = Schema.Literals(["quiet", "plain", "full"])
 export type CodeColors = typeof CodeColors.Type
+
+export const BracketColors = Schema.Literals(["quiet", "byDepth"])
+export type BracketColors = typeof BracketColors.Type
 
 export const DiffView = Schema.Literals(["unified", "split"])
 export type DiffView = typeof DiffView.Type
 
+export const SeveralMatches = Schema.Literals(["menu", "closest", "all"])
+export type SeveralMatches = typeof SeveralMatches.Type
+
 export const OpenFiles = Schema.Struct({
   markdownLinks: WitBool,
   codePaths: WitBool,
+  several: SeveralMatches,
 })
 export type OpenFiles = typeof OpenFiles.Type
 
@@ -159,16 +172,20 @@ export const Settings = Schema.Struct({
   lightTheme: WitString,
   darkTheme: WitString,
   codeColors: CodeColors,
+  bracketColors: BracketColors,
   diffView: DiffView,
   openFiles: OpenFiles,
   selection: Selection,
   workspaceView: WorkspaceView,
+  sidebarLayout: SidebarLayout,
+  filterStyle: FilterStyle,
   tileGap: Pixels,
   mainShare: Percent,
   panelWidth: Pixels,
   panelHeight: Pixels,
   canvasSnap: CanvasSnap,
   hiddenApps: Schema.Array(WitString),
+  hiddenActions: Schema.Array(WitString),
   leftRail: Schema.Array(WitString),
   topRail: Schema.Array(WitString),
   rightRail: Schema.Array(WitString),

@@ -1,18 +1,15 @@
-use mozaic_ui::{
-    Action, Block, ChoiceOption, Code, Form, FormField, FormInput, Row, SectionHeading, Tone,
-};
+use mozaic_ui::{Action, Block, ChoiceOption, Form, FormField, FormInput, Row, Tone};
 
 use crate::mozaic_devtools::{ClaudeTerminal, FeedbackOpened, FeedbackSent};
 use crate::names::{WINDOW, in_browser, in_workspace, issue_number, subject};
 
 const SEND_FEEDBACK: &str = "mozaic:devtools/send-feedback";
+const PREVIEW_FEEDBACK: &str = "mozaic:devtools/preview-feedback";
 const CHANGE_WITH_CLAUDE: &str = "mozaic:devtools/change-with-claude";
 const ABOUT: &str = "about";
 const TERMINAL: &str = "terminal";
 const ITS_WORKSPACE: &str = "";
-const PUBLIC: &str = "Goes to Mozaic's GitHub as a public issue, with Mozaic's and macOS's versions and the names of your extensions.";
-const WHATS_SENT: &str = "What's sent";
-const YOUR_NOTE: &str = "Your note\n\n---\nAbout: what you pick in About\n";
+const WHATS_SENT: &str = "What's sent (public on GitHub)";
 
 fn button(label: &str, request: &str) -> Action {
     Action {
@@ -104,6 +101,7 @@ fn sent_blocks(sent: &FeedbackSent) -> Vec<Block> {
             label: format!("Claude is changing {}", subject(name)),
             detail: Some(changing_detail(name, sent)),
             panel: sent.terminal.clone(),
+            at: None,
         }));
     }
     blocks
@@ -150,28 +148,7 @@ fn fields(opened: &FeedbackOpened) -> Vec<FormField> {
         .collect()
 }
 
-fn whats_sent(added: &str) -> [Block; 2] {
-    [
-        Block::Section(SectionHeading {
-            title: WHATS_SENT.to_owned(),
-            count: None,
-            folds: Some(1),
-            closed: Some(true),
-            sort: None,
-            actions: Vec::new(),
-        }),
-        Block::Code(Code {
-            text: format!("{YOUR_NOTE}{added}"),
-            language: None,
-        }),
-    ]
-}
-
-pub fn feedback(
-    opened: Option<&FeedbackOpened>,
-    added: Option<&str>,
-    sent: &[FeedbackSent],
-) -> Vec<Block> {
+pub fn feedback(opened: Option<&FeedbackOpened>, sent: &[FeedbackSent]) -> Vec<Block> {
     if let Some(last) = sent.last() {
         return sent_blocks(last);
     }
@@ -187,13 +164,7 @@ pub fn feedback(
             button("Change it with your agent", CHANGE_WITH_CLAUDE),
         ],
         off: None,
+        preview: Some(button(WHATS_SENT, PREVIEW_FEEDBACK)),
     });
-    let disclosure = added.into_iter().flat_map(|added| {
-        let text = Block::Text {
-            value: PUBLIC.to_owned(),
-        };
-        let [heading, code] = whats_sent(added);
-        [text, heading, code]
-    });
-    std::iter::once(form).chain(disclosure).collect()
+    vec![form]
 }

@@ -158,6 +158,8 @@ mod tests {
             title: None,
             entry: None,
             about: None,
+            key: None,
+            picture: None,
         }
     }
 
@@ -258,6 +260,7 @@ mod tests {
             entry: Some("4".to_owned()),
             title: Some("why does it fail?".to_owned()),
             about: Some("mozaic:agent".to_owned()),
+            key: None,
             ..selection("")
         };
         assert_eq!(
@@ -271,6 +274,7 @@ mod tests {
         assert_eq!(quoted(&untitled), None);
         let bare = Selection {
             about: Some("mozaic:git".to_owned()),
+            key: None,
             ..selection("")
         };
         assert_eq!(quoted(&bare), None);

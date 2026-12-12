@@ -1,4 +1,4 @@
-use mozaic_file::{ListFolder, Open};
+use mozaic_file::{ContentRef, FindFiles, ListFolder, Open};
 use mozaic_test::Rig;
 use mozaic_ui::TreeNode;
 use mozaic_wit_json::WitResult;
@@ -48,4 +48,16 @@ fn files_marks_dotfiles_and_opens_a_link_out_of_the_folder_where_it_points() {
         },
     );
     assert_eq!(opened, WitResult::Ok { value: () });
+}
+
+#[test]
+fn find_files_refuses_what_is_not_a_folder() {
+    let rig = Rig::new(&["extensions/file"]);
+    let found: WitResult<ContentRef, String> = rig.request(
+        "mozaic:file",
+        &FindFiles {
+            folder: "/nowhere/at/all".to_owned(),
+        },
+    );
+    assert!(matches!(found, WitResult::Err { value } if value.contains("isn't a folder")));
 }

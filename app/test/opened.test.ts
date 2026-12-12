@@ -188,5 +188,15 @@ describe("what the notice says", () => {
     })
     expect(openedWords([panel("w", "Web page"), panel("w", "Web page")]).what).toBe("2 web pages")
     expect(openedWords([panel("w", "Web page"), panel("f", "File")]).what).toBe("2 panels")
+    const excerpt = { ...panel("f", "File"), excerpt: true }
+    expect(openedWords([excerpt, excerpt, excerpt, excerpt])).toEqual({
+      what: "4 places in the code",
+      said: "opened beside this terminal",
+    })
+  })
+
+  it("names the line of one place in the code", () => {
+    const excerpt = { panel: "e", kind: "f", title: "reactor.rs", noun: "File", excerpt: true, line: 418 }
+    expect(openedWords([excerpt])).toEqual({ what: "reactor.rs:418", said: "opened beside this terminal" })
   })
 })

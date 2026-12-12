@@ -120,6 +120,7 @@ pub fn board(label: &str, statuses: &Statuses, tasks: &[Task]) -> Vec<Block> {
             .map(|status| column(status, tasks, &shorts))
             .collect(),
         r#move: Some(format!("{PACKAGE}/move-card")),
+        compact: None,
     })]
 }
 

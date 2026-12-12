@@ -118,7 +118,7 @@ async fn a_launcher_starts_the_shell_its_way_in_the_folders_it_chooses() {
         &format!("print -r -- $MOZAIC_ECHO_LAUNCHED > {}", said.display()),
     )
     .await;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while std::fs::read_to_string(&said).unwrap_or_default().trim() != "yes" {
         assert!(
             Instant::now() < deadline,

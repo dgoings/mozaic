@@ -41,6 +41,9 @@ export const formPayload = (form: Form, payload: string, values: Values): string
     ...Object.fromEntries(form.fields.map((field) => [field.name, sent(field, currentValue(field, values))])),
   })
 
+export const previewPayload = (form: Form, values: Values): string | null =>
+  form.preview === null ? null : formPayload(form, form.preview.payload, values)
+
 export const afterSending = (form: Form, values: Values): Values =>
   Object.fromEntries(
     form.fields

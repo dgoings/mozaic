@@ -39,13 +39,15 @@ interface facts {
 }
 
 interface requests {
-  use types.{branch};
+  use types.{branch, repo};
   use mozaic:ui/item@0.1.0.{entry};
 
   /// The branches of the terminal's repo, with the current one marked.
   branches: func() -> result<list<branch>, string>;
   /// Switch the terminal's repo to a branch, or make a new one from the current branch when create is true.
   switch-branch: func(name: string, create: bool) -> result<_, string>;
+  /// The repository the folder holding `path` is in, as `current-repo` answers it for a terminal: nothing when it isn't in one. A file panel asks it to show the branch of the checkout its file is in.
+  repo-of: func(path: string) -> result<option<repo>, string>;
   /// The branch item's menu: each branch to switch to, with the current one marked, then a new branch.
   branch-menu: func() -> result<list<entry>, string>;
 }

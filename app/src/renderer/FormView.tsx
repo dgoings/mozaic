@@ -6,6 +6,7 @@ import { BUSY } from "./AskButton.tsx"
 import { formDraftAtom } from "./atoms.ts"
 import { segmented } from "./buttons.ts"
 import { Dropdown } from "./Dropdown.tsx"
+import { PreviewText, PreviewToggle, usePreview } from "./FormPreview.tsx"
 import {
   afterSending,
   currentValue,
@@ -18,6 +19,7 @@ import {
   type Values,
 } from "./forms.ts"
 import { PicksView } from "./PicksView.tsx"
+import type { Answering } from "./requests.ts"
 import { SegmentedChoice } from "./SegmentedChoice.tsx"
 
 export type CardPlacing = { readonly slot: HTMLElement | null; readonly named: string | null }
@@ -33,6 +35,7 @@ type Props = {
   form: Form
   pending: string | undefined
   onAct: (action: Action) => Promise<boolean>
+  answering?: Answering
 }
 
 type FieldProps = {
@@ -127,7 +130,7 @@ function Field({ id, field, value, onChange }: FieldProps) {
       <textarea
         id={id}
         className="kit-form-text"
-        rows={5}
+        rows={3}
         placeholder={input.value}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -276,12 +279,14 @@ function CardFormView({ form, values, pending, card, onChange, onSend }: CardPro
   )
 }
 
-export function FormView({ draft, form, pending, onAct }: Props) {
+export function FormView({ draft, form, pending, onAct, answering }: Props) {
   const [kept, setKept] = useAtom(formDraftAtom(draft))
   const card = useContext(CardForm)
   const paged = useContext(PagedForm)
   const values = kept ?? startingValues(form)
   const id = useId()
+  const previewId = `${id}-preview`
+  const preview = usePreview(answering, form, values)
   const send = (action: Action) =>
     onAct({ ...action, payload: formPayload(form, action.payload, values) }).then((sent) => {
       if (!sent) return
@@ -338,6 +343,7 @@ export function FormView({ draft, form, pending, onAct }: Props) {
         )
       })}
       <div className="kit-form-buttons">
+        {preview && <PreviewToggle preview={preview} controls={previewId} />}
         {paged?.onCancel && (
           <button type="button" className="btn sm" disabled={pending !== undefined} onClick={cancel}>
             Cancel
@@ -355,6 +361,7 @@ export function FormView({ draft, form, pending, onAct }: Props) {
           />
         ))}
       </div>
+      {preview && <PreviewText preview={preview} id={previewId} />}
     </form>
   )
 }

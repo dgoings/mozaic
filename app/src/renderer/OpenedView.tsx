@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { useRef, useState } from "react"
 import type { OpenedPanels } from "../generated/mozaic_ui.ts"
 import { agentNamed } from "./agentName.ts"
-import { aboutAtom, listed, offeredPanelsAtom, settingValuesAtom, workspacesAtom } from "./atoms.ts"
+import { aboutAtom, excerptedAtom, listed, offeredPanelsAtom, settingValuesAtom, workspacesAtom } from "./atoms.ts"
 import type { Connection } from "./connection.ts"
 import { useHeld } from "./held.ts"
 import { MenuBox } from "./MenuBox.tsx"
@@ -20,6 +20,7 @@ const STYLE = Schema.Literals(["line", "chip"])
 export const useStillOpen = (panels: readonly string[]): readonly OpenedPanel[] => {
   const abouts = useAtomValue(aboutAtom)
   const offered = useAtomValue(offeredPanelsAtom)
+  const excerpted = useAtomValue(excerptedAtom(panels.join("\n")))
   const held = listed(useHeld(useAtomValue(workspacesAtom))).flatMap(({ panels: each }) => each)
   return panels.flatMap((panel) => {
     const found = held.find((each) => each.panel === panel)
@@ -30,6 +31,8 @@ export const useStillOpen = (panels: readonly string[]): readonly OpenedPanel[] 
         kind: found.kind,
         title: panelTitle(found.kind, abouts.get(panel)),
         noun: kindName(offered, found.kind),
+        excerpt: excerpted.has(panel),
+        line: excerpted.get(panel),
       },
     ]
   })

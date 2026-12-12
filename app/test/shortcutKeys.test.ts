@@ -52,3 +52,36 @@ describe("shortcuts", () => {
     expect(commands.filter(({ keys }) => keys === "CmdOrCtrl+D" || keys === "Shift+CmdOrCtrl+D")).toEqual([])
   })
 })
+
+describe("the Agent menu's shortcut", () => {
+  const commands = MENU_COMMANDS.flatMap(({ commands }) => commands)
+
+  it("starts a thread on ⌥⌘M, which no other command has", () => {
+    const start = commands.find(({ command }) => command === "start-thread")
+    if (!start) throw new Error("no Start a Thread")
+    expect(shownKeys(start.keys)).toBe("⌥⌘M")
+    expect(clashes(commands, {}, start)).toEqual([])
+    expect(MENU_COMMANDS.find(({ commands }) => commands.includes(start))?.menu).toBe("Agent")
+  })
+
+  it("search for a file with command and O, in the File menu", () => {
+    const commands = MENU_COMMANDS.flatMap(({ commands }) => commands)
+    const open = MENU_COMMANDS.find(({ menu }) => menu === "File")?.commands.find(
+      ({ command }) => command === "open-file",
+    )
+    expect(open && `${open.label} ${shownKeys(open.keys)}`).toBe("Open File… ⌘O")
+    expect(open && clashes(commands, {}, open)).toEqual([])
+  })
+
+  it("snap a panel with control, command, and an arrow, on no other command's keys", () => {
+    const commands = MENU_COMMANDS.flatMap(({ commands }) => commands)
+    const snaps = commands.filter(({ command }) => command.startsWith("snap-"))
+    expect(snaps.map(({ label, keys }) => `${label} ${shownKeys(keys)}`)).toEqual([
+      "Snap Panel Left ⌃⌘←",
+      "Snap Panel Right ⌃⌘→",
+      "Snap Panel Up ⌃⌘↑",
+      "Snap Panel Down ⌃⌘↓",
+    ])
+    expect(snaps.flatMap((snap) => clashes(commands, {}, snap))).toEqual([])
+  })
+})

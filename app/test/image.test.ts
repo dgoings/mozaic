@@ -71,10 +71,10 @@ describe("an image block", () => {
     expect(host.querySelector<HTMLElement>("figure")?.style.width).toBe("320px")
   })
 
-  it("says it couldn't show a picture that is gone, with its alt text", async () => {
+  it("says a picture the store cleared was cleared from storage", async () => {
     const host = await draw(picture({ content: "gone", format: "png" }), bytes(null))
     expect(host.querySelector("img")).toBeNull()
-    expect(host.querySelector(".missing-image")?.textContent).toBe("Couldn't show: The sketch bar over a drawing")
+    expect(host.querySelector(".missing-image")?.textContent).toBe("This was cleared from storage.")
     expect(host.querySelector(".missing-image")?.getAttribute("title")).toContain("gone from Mozaic's store")
   })
 

@@ -44,6 +44,8 @@ export const RENAME_PANEL = "mozaic:workspace/rename-panel"
 
 export const LINK_PANEL = "mozaic:workspace/link-panel"
 
+export const DISMISS_SUGGESTION = "mozaic:workspace/dismiss-suggestion"
+
 export const ADD_FOLDER = "mozaic:workspace/add-folder"
 
 export const REMOVE_FOLDER = "mozaic:workspace/remove-folder"
@@ -51,3 +53,18 @@ export const REMOVE_FOLDER = "mozaic:workspace/remove-folder"
 export const CATALOG_SHOW = "mozaic:catalog/show"
 
 export const NOTE_OPENED = "mozaic:agent/note-opened"
+
+export const GIT_REPO_OF = "mozaic:git/repo-of"
+
+export const GIT_CURRENT_REPO = "mozaic:git/current-repo"
+
+export const THREADS = "mozaic:threads/threads"
+
+export const THREAD_CARD = "mozaic:threads/thread-card"
+
+export const FILES_PANEL = "mozaic:file/explorer"
+
+export const SEE_THREAD = "mozaic:threads/see-thread"
+export const START_THREAD = "mozaic:threads/start-thread"
+
+export const FIND_FILES = "mozaic:file/find-files"

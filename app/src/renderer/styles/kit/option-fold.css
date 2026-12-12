@@ -1,0 +1,23 @@
+.option-fold {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.option-fold:hover,
+.option-fold:focus-visible {
+  color: var(--fg);
+}
+
+.option-fold-count {
+  margin-left: auto;
+  font-weight: 400;
+}

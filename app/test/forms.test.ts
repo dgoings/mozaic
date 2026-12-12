@@ -8,6 +8,7 @@ import {
   mainLast,
   offWhy,
   pickedValues,
+  previewPayload,
   startingValues,
   toggled,
 } from "../src/renderer/forms.ts"
@@ -25,6 +26,7 @@ const form: Form = {
   ],
   buttons: [],
   off: null,
+  preview: null,
 }
 
 const checks: Picks = {
@@ -51,6 +53,7 @@ const question: Form = {
     },
   ],
   off: null,
+  preview: null,
 }
 
 describe("a form", () => {
@@ -121,5 +124,12 @@ describe("a form", () => {
     expect(offWhy(ruled, { about: "window" }, "send")).toBeNull()
     expect(offWhy({ ...ruled, fields: [], off: ruled.off }, {}, "change")).toBeNull()
     expect(mainLast(ruled.buttons)).toEqual([change, send])
+  })
+
+  it("asks for the preview with the same fields a button would send, and only when it has one", () => {
+    const preview = { label: "What's sent", request: "preview", payload: '{"kept":1}', strm: null, confirm: null }
+    const previewed: Form = { ...form, preview }
+    expect(previewPayload(form, {})).toBeNull()
+    expect(JSON.parse(previewPayload(previewed, { text: "Hi" }) ?? "")).toEqual({ kept: 1, text: "Hi", about: "git" })
   })
 })

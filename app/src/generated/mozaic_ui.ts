@@ -21,6 +21,7 @@ export const Row = Schema.Struct({
   label: WitString,
   detail: OptionalField(WitString),
   panel: OptionalField(WitString),
+  at: OptionalField(U64),
 })
 export type Row = typeof Row.Type
 
@@ -100,6 +101,12 @@ export const SubEntry = Schema.Struct({
 })
 export type SubEntry = typeof SubEntry.Type
 
+export const FoldGroup = Schema.Struct({
+  title: WitString,
+  closed: WitBool,
+})
+export type FoldGroup = typeof FoldGroup.Type
+
 export const Quiet = Schema.Union([
   Schema.TaggedStruct("menuOnly", {}),
   Schema.TaggedStruct("afterSeconds", { value: U32 }),
@@ -131,12 +138,14 @@ export const FilterChip = Schema.Struct({
   label: WitString,
   tag: WitString,
   tone: OptionalField(Tone),
+  sends: OptionalField(Action),
 })
 export type FilterChip = typeof FilterChip.Type
 
 export const Filter = Schema.Struct({
   placeholder: WitString,
   chips: Schema.Array(FilterChip),
+  current: OptionalField(WitString),
 })
 export type Filter = typeof Filter.Type
 
@@ -250,6 +259,7 @@ export const Prose = Schema.Struct({
   folder: OptionalField(WitString),
   language: OptionalField(WitString),
   streaming: OptionalField(Streaming),
+  opens: OptionalField(Sent),
 })
 export type Prose = typeof Prose.Type
 
@@ -381,6 +391,7 @@ export const Form = Schema.Struct({
   fields: Schema.Array(FormField),
   buttons: Schema.Array(Action),
   off: OptionalField(Schema.Array(ButtonOff)),
+  preview: OptionalField(Action),
 })
 export type Form = typeof Form.Type
 
@@ -444,6 +455,7 @@ export const Entry = Schema.Struct({
   description: OptionalField(WitString),
   current: WitBool,
   does: Does,
+  fold: OptionalField(FoldGroup),
 })
 export type Entry = typeof Entry.Type
 
@@ -559,6 +571,7 @@ export const Board = Schema.Struct({
   label: WitString,
   columns: Schema.Array(BoardColumn),
   move: OptionalField(WitString),
+  compact: OptionalField(WitBool),
 })
 export type Board = typeof Board.Type
 
@@ -1267,6 +1280,7 @@ export type Viewer = typeof Viewer.Type
 
 export const Marker = Schema.Struct({
   query: QueryName,
+  chip: OptionalField(QueryName),
 })
 export type Marker = typeof Marker.Type
 
@@ -1369,6 +1383,8 @@ export const Selection = Schema.Struct({
   title: OptionalField(WitString),
   entry: OptionalField(WitString),
   about: OptionalField(WitString),
+  key: OptionalField(WitString),
+  picture: OptionalField(WitString),
 })
 export type Selection = typeof Selection.Type
 
@@ -1378,11 +1394,13 @@ export const SelectionAction = Schema.Struct({
   description: OptionalField(WitString),
   request: RequestName,
   asks: OptionalField(WitString),
+  button: OptionalField(WitString),
   target: OptionalField(RequestName),
   wholeFile: OptionalField(WitString),
   group: OptionalField(WitString),
   copies: OptionalField(WitBool),
   bare: OptionalField(WitBool),
+  captures: OptionalField(WitBool),
 })
 export type SelectionAction = typeof SelectionAction.Type
 
@@ -1395,8 +1413,23 @@ export type BarItem = typeof BarItem.Type
 export const FieldAttachment = Schema.Struct({
   key: WitString,
   label: WitString,
+  image: OptionalField(WitString),
 })
 export type FieldAttachment = typeof FieldAttachment.Type
+
+export const MenuEntry = Schema.Struct({
+  name: WitString,
+  hint: OptionalField(WitString),
+  description: WitString,
+})
+export type MenuEntry = typeof MenuEntry.Type
+
+export const MenuGroup = Schema.Struct({
+  title: WitString,
+  detail: OptionalField(WitString),
+  entries: Schema.Array(MenuEntry),
+})
+export type MenuGroup = typeof MenuGroup.Type
 
 export const InputMode = Schema.Struct({
   prefix: WitString,
@@ -1409,6 +1442,8 @@ export const InputMode = Schema.Struct({
   attached: OptionalField(QueryName),
   attach: OptionalField(RequestName),
   detach: OptionalField(RequestName),
+  attachPicture: OptionalField(RequestName),
+  menu: OptionalField(RequestName),
 })
 export type InputMode = typeof InputMode.Type
 

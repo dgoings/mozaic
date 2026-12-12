@@ -15,6 +15,7 @@
 
 .kit-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 36px;
@@ -56,8 +57,10 @@
 
 .kit-card-end {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: 6px;
   margin-left: auto;
 }

@@ -29,7 +29,9 @@ test("See: an extension's page says what it adds, what it listens to, and what o
       await extensions.getByRole("button", { name: "How they fit together ›" }).click()
       await expect(extensions.getByRole("heading", { name: "How they fit together" })).toBeVisible()
 
-      const files = page.getByRole("complementary", { name: "Left sidebar" }).getByRole("tree", { name: "Files" })
+      const left = page.getByRole("complementary", { name: "Left sidebar" })
+      await left.getByRole("tab", { name: "Files" }).click()
+      const files = left.getByRole("tree", { name: "Files" })
       await expect(files).toBeAttached({ timeout: 60_000 })
       await page.getByRole("textbox", { name: "Terminal input" }).click()
       await page.keyboard.type(`cd '${REPO}'`)

@@ -84,20 +84,16 @@ async fn a_window_hears_the_sections_extensions_offer_and_reads_them() {
             .collect()
     };
     let listed = answer_where(&mut client, 2, |content| {
-        entries(content)
-            .iter()
-            .any(|entry| entry["row"]["label"] == "devtools")
+        entries(content).iter().any(|entry| {
+            entry["row"]["label"] == "devtools" && entry["group"] == "Apps on the rail"
+        })
     })
     .await;
     let devtools = entries(&listed)
         .into_iter()
         .find(|entry| entry["row"]["label"] == "devtools")
         .unwrap();
-    assert_eq!(devtools["group"], "Core");
-    assert_eq!(
-        devtools["row"]["detail"],
-        "Helps you make extensions: builds them from your checkout, makes your own copy of a shipped one to change, and rebuilds your extensions as you change them, showing how each build went."
-    );
+    assert_eq!(devtools["row"]["detail"], "Helps you change Mozaic itself.");
 
     client
         .send(&ToDaemon::Request(Request {
@@ -109,7 +105,7 @@ async fn a_window_hears_the_sections_extensions_offer_and_reads_them() {
         .await;
     let page = answer_where(&mut client, 2, |content| {
         let labels = labels(content);
-        ["All extensions", "What it does"]
+        ["All extensions", "For extension authors ›"]
             .iter()
             .all(|expected| labels.iter().any(|label| label == expected))
     })
@@ -121,25 +117,9 @@ async fn a_window_hears_the_sections_extensions_offer_and_reads_them() {
         .find(|block| block["_tag"] == "header")
         .unwrap();
     assert_eq!(header["title"], "devtools");
-    let wit =
-        std::fs::read_to_string(built("extensions").join("devtools/wit/devtools.wit")).unwrap();
-    let version = wit
-        .lines()
-        .find_map(|line| line.strip_prefix("package mozaic:devtools@"))
-        .unwrap()
-        .trim_end_matches(';');
-    assert_eq!(
-        header["subtitle"],
-        format!("Core · {version}, shipped with Mozaic")
-    );
+    assert_eq!(header["subtitle"], "Comes with Mozaic");
     let page = labels(&page);
-    for expected in [
-        "New extension",
-        "Add from a git URL…",
-        "What it does",
-        "What it adds",
-        "Settings",
-    ] {
+    for expected in ["New extension", "Add from a git URL…", "What it adds"] {
         assert!(
             page.iter().any(|label| label == expected),
             "{expected} isn't on {page:?}"

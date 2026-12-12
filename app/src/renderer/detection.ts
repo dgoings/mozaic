@@ -114,3 +114,16 @@ export const lastPath = (text: string): string | null =>
     .map((match) => match[1] ?? "")
     .filter((path) => describePath(path))
     .at(-1) ?? null
+
+const diffPath = (text: string) =>
+  /^\+\+\+ (?:b\/)?(\S+)/m.exec(text)?.[1] ?? /^--- (?:a\/)?(\S+)/m.exec(text)?.[1] ?? null
+
+const diffBody = (text: string) =>
+  text
+    .split("\n")
+    .filter((line) => /^[+\- ]/.test(line) && !/^(\+\+\+|---) /.test(line))
+    .map((line) => line.slice(1))
+    .join("\n")
+
+export const diffLanguage = (text: string, guessing: boolean): string | null =>
+  (fromPath(diffPath(text)) ?? (guessing ? fromGuess(diffBody(text)) : null))?.fence ?? null

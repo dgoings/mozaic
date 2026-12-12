@@ -1,0 +1,193 @@
+::highlight(thread-tint) {
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+::highlight(thread-open) {
+  background-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.thread-count {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: min(8px, var(--corner-max));
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--fg);
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+
+.thread-count:hover,
+.thread-count:focus-visible {
+  border-color: var(--accent);
+}
+
+.thread-lost {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: min(8px, var(--corner-max));
+  font-size: 12px;
+  background: var(--menu-bg);
+}
+
+.thread-lost-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: min(6px, var(--corner-max));
+  font: inherit;
+  color: var(--fg);
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.thread-lost-row:hover,
+.thread-lost-row:focus-visible {
+  background: var(--accent-soft);
+}
+
+.thread-lost-what {
+  flex: none;
+  color: var(--warn);
+}
+
+.thread-lost-row q {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-resolved-toggle {
+  align-self: flex-start;
+  padding: 0 4px;
+  border: 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.thread-resolved-toggle:hover,
+.thread-resolved-toggle:focus-visible {
+  color: var(--fg);
+}
+
+.thread-box {
+  position: fixed;
+  z-index: 2000;
+  color: var(--menu-fg);
+  font: 12.5px var(--font-ui);
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--menu-border);
+  border-radius: min(10px, var(--corner-max));
+  background: var(--menu-bg);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+
+.cm-thread {
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.cm-thread.cm-thread-open {
+  background-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.gutter-thread {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: transparent;
+  cursor: pointer;
+}
+
+.thread-chip {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: min(8px, var(--corner-max));
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  vertical-align: 1px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.thread-chip.answering {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.cm-thread-block {
+  position: relative;
+  margin: 2px 8px 6px 48px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: min(6px, var(--corner-max));
+  color: var(--fg);
+  font: 12.5px var(--font-ui);
+  white-space: normal;
+  background: var(--menu-bg);
+}
+
+.thread-inline {
+  position: relative;
+}
+
+.thread-inline .thread-card-body {
+  padding-right: 22px;
+}
+
+.thread-inline-close {
+  position: absolute;
+  z-index: 1;
+  top: -4px;
+  right: -2px;
+  padding: 0 6px;
+  border: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 20px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.thread-inline-close:hover,
+.thread-inline-close:focus-visible {
+  color: var(--fg);
+}
+
+.thread-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.thread-overlay > * {
+  pointer-events: auto;
+}

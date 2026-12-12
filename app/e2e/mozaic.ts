@@ -163,13 +163,24 @@ export const inWindow = async <A>(profile: Profile, use: (page: Page) => Promise
 export const mozaic = (profile: Profile, args: readonly string[]) =>
   execFileSync(MOZAIC, args, { env: profile.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
 
-export type Asked = { readonly prompt: string; readonly toolResults: number; readonly offersTools: boolean }
+export type Sent = { readonly mediaType: string; readonly data: string }
+
+export type Asked = {
+  readonly prompt: string
+  readonly toolResults: number
+  readonly offersTools: boolean
+  readonly pictures: readonly Sent[]
+}
 
 export type Answer = { readonly text: string } | { readonly tool: string; readonly input: unknown }
 
 type Message = { readonly role: string; readonly content: unknown }
 
-type Part = { readonly type: string; readonly text?: string }
+type Part = {
+  readonly type: string
+  readonly text?: string
+  readonly source?: { readonly media_type?: string; readonly data?: string }
+}
 
 const parts = ({ content }: Message): readonly Part[] =>
   Array.isArray(content) ? (content as Part[]) : [{ type: "text", text: String(content) }]
@@ -181,10 +192,18 @@ const written = (message: Message) =>
         .map(({ text }) => text ?? "")
     : []
 
+const pictured = (message: Message | undefined): readonly Sent[] =>
+  message === undefined
+    ? []
+    : parts(message)
+        .filter(({ type }) => type === "image")
+        .map(({ source }) => ({ mediaType: source?.media_type ?? "", data: source?.data ?? "" }))
+
 const asked = (body: { messages?: Message[]; tools?: unknown[] }): Asked => {
   const messages = body.messages ?? []
   const last = messages.findLastIndex((message) => written(message).length > 0)
   return {
+    pictures: pictured(messages[last]),
     prompt: last < 0 ? "" : written(messages[last] as Message).join("\n"),
     toolResults: messages
       .slice(last + 1)
@@ -371,4 +390,11 @@ export const focusedPanel = async (page: Page, panel: string | Locator) => {
     await expect(shield).toHaveCount(0, { timeout: 1_000 })
   }).toPass()
   return found
+}
+
+export const allow = async (page: Page) => {
+  const button = page.getByRole("button", { name: /^(Yes|Allow|Allow once)$/ }).first()
+  await button.waitFor({ timeout: 120_000 })
+  await focusedPanel(page, page.locator("[data-panel]").filter({ has: button }))
+  await button.click()
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { Roles } from "../src/generated/mozaic_ui.ts"
 import { canvasManifest, themeManifests } from "./themeFiles.ts"
@@ -59,6 +60,30 @@ describe("the shipped themes' syntax roles", () => {
         expect(color, `${theme.id} ${role}`).toBeDefined()
         expect(contrast(color ?? "#000000", theme.background), `${theme.id} ${role}`).toBeGreaterThanOrEqual(4.5)
       }
+    })
+  }
+})
+
+const depthRoles = [
+  ...readFileSync(new URL("../src/renderer/styles/syntax.css", import.meta.url), "utf8").matchAll(
+    /\.tok-depth-(\d+)\s*\{\s*color:\s*var\(--(syntax-[a-z-]+)\)/g,
+  ),
+].map(([, depth = "", role = ""]) => ({ depth: Number(depth), role }))
+
+describe("the bracket depth colors", () => {
+  it("are six, each one of the syntax roles", () => {
+    expect(depthRoles.map(({ depth }) => depth)).toEqual([0, 1, 2, 3, 4, 5])
+    for (const { role } of depthRoles) expect(syntaxRoles).toContain(role)
+    expect(new Set(depthRoles.map(({ role }) => role)).size).toBe(6)
+  })
+
+  for (const theme of themes) {
+    it(`have at least 4.5:1 against ${theme.id}'s code background`, () => {
+      for (const { depth, role } of depthRoles)
+        expect(
+          contrast(theme.roles[role] ?? "#000000", theme.background),
+          `${theme.id} depth ${depth} (${role})`,
+        ).toBeGreaterThanOrEqual(4.5)
     })
   }
 })

@@ -1,5 +1,14 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react"
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react"
 import type { Arrangement, Item } from "../generated/mozaic_ui.ts"
 import type { OfferedSection } from "../generated/mozaic_window.ts"
 import {
@@ -22,6 +31,7 @@ import {
   badgesAtom,
   chosenAtom,
   dockedPanelsAtom,
+  dockHoverAtom,
   layoutAtom,
   listed,
   type OfferedAction,
@@ -31,6 +41,8 @@ import {
   railActionsAtom,
   scratchAtom,
   sectionContentAtom,
+  sidebarLayoutAtom,
+  sidebarStateAtom,
   sidebarWidthsAtom,
   statusesAtom,
   undockedAtom,
@@ -40,11 +52,24 @@ import type { Connection } from "./connection.ts"
 import { useDockedItems } from "./docked.tsx"
 import { focusFront } from "./focus.ts"
 import { useHeld } from "./held.ts"
-import { NamedIcon } from "./icons.tsx"
+import { NamedIcon, PutBackIcon } from "./icons.tsx"
 import { KitBlocks } from "./KitBlocks.tsx"
 import { Problem } from "./Problem.tsx"
 import { arrangeSections, dockPanels, useLaying } from "./panels.ts"
+import { useForgetDock } from "./Rail.tsx"
 import { requested, settingsSaved } from "./requests.ts"
+import {
+  draggedShare,
+  type PaneSide,
+  pairShown,
+  SHARE_STEP,
+  shared,
+  splitEnded,
+  tabClosed,
+  tabPressed,
+  tabStripShown,
+  titleClicked,
+} from "./sidebarLayout.ts"
 import { clampedWidth, draggedWidth, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, withWidth } from "./sidebarWidth.ts"
 import { useHere } from "./useHere.ts"
 import { WelcomeApp } from "./Welcome.tsx"
@@ -177,6 +202,7 @@ export const useUndock = (connection: Connection) => {
   const docked = useAtomValue(dockedPanelsAtom)
   const stored = useStoredApps()
   const setUndocked = useAtomSet(undockedAtom)
+  const forgetDock = useForgetDock(connection)
   return async (panel: string) => {
     const leaving = docked.find((each) => each.panel === panel)
     if (!leaving) return
@@ -187,6 +213,7 @@ export const useUndock = (connection: Connection) => {
       docked.filter((each) => each.panel !== panel),
     )
     await arrangeSections(laying, POOL, closedApp(stored, dockKey(panel)))
+    await forgetDock(panel)
   }
 }
 
@@ -225,35 +252,225 @@ function Offered({ connection, offer }: { connection: Connection; offer: Offered
   )
 }
 
+type Head = "full" | "fold" | "bare" | "split"
+
 type AppProps = {
   app: string
+  head?: Head
   docked?: boolean
+  folded?: boolean
+  labelledBy?: string
   title: string
   about: string | undefined
   icon: ReactNode
   actions?: ReactNode
+  grow?: number
   onClose: () => void
+  onFold?: () => void
   children: ReactNode
 }
 
-function AppView({ app, docked = false, title, about, icon, actions, onClose, children }: AppProps) {
+function AppView({
+  app,
+  head = "full",
+  docked = false,
+  folded = false,
+  labelledBy,
+  title,
+  about,
+  icon,
+  actions,
+  grow,
+  onClose,
+  onFold,
+  children,
+}: AppProps) {
   const heading = useId()
+  const body = docked ? children : <div className="app-body">{children}</div>
   return (
-    <section className={docked ? "app docked" : "app"} data-app={app} data-about={about} aria-labelledby={heading}>
-      <header className="app-head">
-        <span className="app-icon" aria-hidden="true">
-          {icon}
-        </span>
-        <h2 id={heading} className="app-title">
-          {title}
-        </h2>
-        {actions}
-        <button type="button" className="app-action" aria-label={`Close ${title}`} onClick={onClose}>
-          ×
-        </button>
-      </header>
-      {children}
+    <section
+      className={docked ? "app docked" : "app"}
+      data-app={app}
+      data-about={about}
+      data-head={head}
+      data-folded={folded || undefined}
+      role={head === "bare" ? "tabpanel" : undefined}
+      aria-labelledby={labelledBy ?? heading}
+      style={grow === undefined ? undefined : { flex: `${grow} 1 0` }}
+    >
+      {head === "bare" ? (
+        actions && <header className="app-head">{actions}</header>
+      ) : (
+        <header className="app-head">
+          <h2 id={heading} className="app-title">
+            {head === "fold" ? (
+              <button type="button" className="app-fold" aria-expanded={!folded} onClick={onFold}>
+                <span className="app-fold-mark" aria-hidden="true" />
+                <span className="app-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="app-name" title={title}>
+                  {title}
+                </span>
+              </button>
+            ) : (
+              <>
+                <span className="app-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="app-name" title={title}>
+                  {title}
+                </span>
+              </>
+            )}
+          </h2>
+          {actions}
+          <button
+            type="button"
+            className="app-action"
+            aria-label={head === "split" ? `End the split, keep ${title} open` : `Close ${title}`}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+      )}
+      {!folded && body}
     </section>
+  )
+}
+
+type PutBackProps = { title: string; className: string; onPutBack: () => void }
+
+function PutBackButton({ title, className, onPutBack }: PutBackProps) {
+  const label = `Put ${title} back on the canvas`
+  return (
+    <button type="button" className={`${className} hover-only`} aria-label={label} title={label} onClick={onPutBack}>
+      <PutBackIcon />
+    </button>
+  )
+}
+
+type TabsProps = {
+  apps: readonly string[]
+  catalog: ReturnType<typeof useCatalog>
+  upper: string | null
+  lower: string | null
+  base: string
+  onSelect: (app: string, alt: boolean) => void
+  onClose: (app: string) => void
+  onPutBack: (panel: string) => void
+}
+
+const tabId = (base: string, app: string) => `${base}-${app}`
+
+function SidebarTabs({ apps, catalog, upper, lower, base, onSelect, onClose, onPutBack }: TabsProps) {
+  const step = (event: KeyboardEvent<HTMLDivElement>) => {
+    const at = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+    const edge = event.key === "Home" ? 0 : event.key === "End" ? apps.length - 1 : undefined
+    const now = apps.indexOf(upper ?? "")
+    const next = edge ?? (at === 0 ? undefined : (now + at + apps.length) % apps.length)
+    const app = next === undefined ? undefined : apps[next]
+    if (app === undefined) return
+    event.preventDefault()
+    onSelect(app, false)
+    document.getElementById(tabId(base, app))?.focus()
+  }
+  return (
+    <div className="tabs sidebar-tabs" role="tablist" aria-label="Open apps" onKeyDown={step}>
+      {apps.map((app) => {
+        const known = catalog.get(app)
+        if (known?.kind !== "app") return null
+        const selected = app === upper
+        return (
+          <span
+            key={app}
+            className="tab"
+            data-tab={app}
+            data-current={selected || undefined}
+            data-selected={selected || app === lower || undefined}
+          >
+            <button
+              type="button"
+              id={tabId(base, app)}
+              role="tab"
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              className="tab-name"
+              title={known.title}
+              onClick={(event: MouseEvent) => onSelect(app, event.altKey)}
+            >
+              <span className="app-icon" aria-hidden="true">
+                <RailIcon item={known} />
+              </span>
+              {known.title}
+            </button>
+            {known.docked !== undefined && (
+              <PutBackButton
+                title={known.title}
+                className="tab-close"
+                onPutBack={() => onPutBack(known.docked ?? "")}
+              />
+            )}
+            <button
+              type="button"
+              className="tab-close"
+              aria-label={`Close ${known.title}`}
+              title="Close tab"
+              onClick={() => onClose(app)}
+            >
+              ×
+            </button>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+type DividerProps = { holder: RefObject<HTMLDivElement | null>; share: number; onShare: (share: number) => void }
+
+function SplitDivider({ holder, share, onShare }: DividerProps) {
+  const [dragging, setDragging] = useState(false)
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a horizontal splitter has no native element
+    <div
+      className="sidebar-divider"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize the split"
+      aria-valuenow={Math.round(share * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      tabIndex={0}
+      data-dragging={dragging || undefined}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        const divider = event.currentTarget
+        divider.setPointerCapture(event.pointerId)
+        setDragging(true)
+        const move = (moved: PointerEvent) => {
+          const box = holder.current?.getBoundingClientRect()
+          if (box) onShare(draggedShare(box.top, box.height, moved.clientY))
+        }
+        const end = () => {
+          divider.removeEventListener("pointermove", move)
+          divider.removeEventListener("pointerup", end)
+          divider.removeEventListener("pointercancel", end)
+          setDragging(false)
+        }
+        divider.addEventListener("pointermove", move)
+        divider.addEventListener("pointerup", end)
+        divider.addEventListener("pointercancel", end)
+      }}
+      onDoubleClick={() => onShare(0.5)}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+        event.preventDefault()
+        onShare(share + (event.key === "ArrowDown" ? SHARE_STEP : -SHARE_STEP))
+      }}
+    />
   )
 }
 
@@ -264,10 +481,19 @@ export function Sidebar({ connection, side, apps }: SidebarProps) {
   const catalog = useCatalog()
   const stored = useStoredApps()
   const wanted = useAtomValue(appWantedAtom)
+  const hovered = useAtomValue(dockHoverAtom) === side
   const setWanted = useAtomSet(appWantedAtom)
+  const layout = useAtomValue(sidebarLayoutAtom)
+  const state = useAtomValue(sidebarStateAtom)
+  const setState = useAtomSet(sidebarStateAtom)
+  const pane: PaneSide = side === "left" ? "left" : "right"
+  const { upper, lower } = pairShown(state[pane], apps)
   const holder = useRef<HTMLElement>(null)
+  const panes = useRef<HTMLDivElement>(null)
+  const base = useId()
   const [problem, setProblem] = useState<string>()
-  const shown = apps.join(" ")
+  const rendered = layout === "tabs" ? [upper, lower].filter((app) => app !== null) : apps
+  const shown = rendered.join(" ")
 
   useEffect(() => {
     if (wanted === null || !shown.split(" ").includes(wanted)) return
@@ -285,18 +511,85 @@ export function Sidebar({ connection, side, apps }: SidebarProps) {
   const undock = useUndock(connection)
   const fail = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error))
 
+  const putBack = (panel: string) => {
+    setProblem(undefined)
+    undock(panel).catch(fail)
+  }
+
   const close = (app: string) => {
     setProblem(undefined)
+    setState(tabClosed(state, pane, apps, app))
     arrangeSections(laying, POOL, closedApp(stored, app)).catch((error: unknown) =>
       setProblem(error instanceof Error ? error.message : String(error)),
     )
   }
 
+  const draw = (app: string, head: Head, extra: Partial<AppProps> = {}) => {
+    const known = catalog.get(app)
+    if (known?.kind !== "app") return null
+    const docked = known.docked
+    return (
+      <AppView
+        key={app}
+        app={app}
+        head={head}
+        docked={docked !== undefined}
+        title={known.title}
+        about={known.about}
+        icon={<RailIcon item={known} />}
+        actions={
+          docked === undefined ? (
+            known.actions
+          ) : head === "bare" ? undefined : (
+            <PutBackButton title={known.title} className="tp-close" onPutBack={() => putBack(docked)} />
+          )
+        }
+        onClose={() => close(app)}
+        {...extra}
+      >
+        {known.draw(connection)}
+      </AppView>
+    )
+  }
+
+  const share = state[pane].share
+  const stripped = tabStripShown(layout, apps)
+  const tabbed = (
+    <>
+      {stripped && (
+        <SidebarTabs
+          apps={apps}
+          catalog={catalog}
+          upper={upper}
+          lower={lower}
+          base={base}
+          onSelect={(app, alt) => setState(tabPressed(state, pane, apps, app, alt))}
+          onClose={close}
+          onPutBack={putBack}
+        />
+      )}
+      <div className="sidebar-panes" ref={panes}>
+        {upper !== null &&
+          draw(upper, stripped ? "bare" : "full", {
+            labelledBy: stripped ? tabId(base, upper) : undefined,
+            grow: lower === null ? 1 : share,
+          })}
+        {lower !== null && upper !== null && (
+          <>
+            <SplitDivider holder={panes} share={share} onShare={(next) => setState(shared(state, pane, next))} />
+            {draw(lower, "split", { grow: 1 - share, onClose: () => setState(splitEnded(state, pane)) })}
+          </>
+        )}
+      </div>
+    </>
+  )
+
   return (
-    <div className={`sidebar-frame ${side}`}>
+    <div className={`sidebar-frame ${side}`} data-docking={hovered ? "" : undefined}>
       <aside
         ref={holder}
         className={`sidebar ${side}`}
+        data-layout={layout}
         data-zone={side}
         data-axis="y"
         aria-label={side === "left" ? "Left sidebar" : "Right sidebar"}
@@ -309,41 +602,16 @@ export function Sidebar({ connection, side, apps }: SidebarProps) {
           focusFront()
         }}
       >
-        {apps.map((app) => {
-          const known = catalog.get(app)
-          if (known?.kind !== "app") return null
-          const docked = known.docked
-          return (
-            <AppView
-              key={app}
-              app={app}
-              docked={docked !== undefined}
-              title={known.title}
-              about={known.about}
-              icon={<RailIcon item={known} />}
-              actions={
-                docked === undefined ? (
-                  known.actions
-                ) : (
-                  <button
-                    type="button"
-                    className="btn sm ghost"
-                    aria-label={`Put ${known.title} back on the canvas`}
-                    onClick={() => {
-                      setProblem(undefined)
-                      undock(docked).catch(fail)
-                    }}
-                  >
-                    Put back
-                  </button>
-                )
-              }
-              onClose={() => close(app)}
-            >
-              {known.draw(connection)}
-            </AppView>
-          )
-        })}
+        {layout === "tabs"
+          ? tabbed
+          : apps.map((app) =>
+              layout === "folding"
+                ? draw(app, "fold", {
+                    folded: state.folded.includes(app),
+                    onFold: () => setState(titleClicked(state, app)),
+                  })
+                : draw(app, "full"),
+            )}
         {problem && <Problem text={problem} />}
       </aside>
       {side !== "top" && <SidebarEdge side={side} holder={holder} />}

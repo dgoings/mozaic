@@ -1,0 +1,138 @@
+/// Conversations pinned to words in what Mozaic shows, such as a line in a file, words in a sketch, or part of an answer. A thread belongs to what it is on, not to a panel, so every panel showing the same thing shows it, and it stays across restarts.
+package mozaic:threads@0.2.0;
+
+interface types {
+  /// One thing said in a thread.
+  record comment {
+    /// Who said it: your name, or an agent's.
+    author: string,
+    /// Said by an agent rather than you.
+    agent: bool,
+    text: string,
+  }
+
+  /// A conversation pinned to words.
+  record thread {
+    id: string,
+    /// The words it is on.
+    quote: string,
+    /// The line the words were on when it started, when it was in a file, to tell apart the same words said twice.
+    line: option<u32>,
+    resolved: bool,
+    comments: list<comment>,
+    /// The terminal of the agent that answers it, once one has been asked.
+    agent: option<string>,
+    /// Who that agent signs as, such as Claude in explorer.
+    agent-name: option<string>,
+    /// Where the words are, such as a file and line, as the agent was told.
+    place: option<string>,
+    /// An agent is working on an answer.
+    answering: bool,
+    /// An agent answered and you haven't opened the thread since.
+    unread: bool,
+  }
+}
+
+interface facts {
+  use types.{comment};
+
+  /// A thread started on `quote`, with its first comment.
+  record thread-started {
+    quote: string,
+    line: option<u32>,
+    author: string,
+    text: string,
+  }
+
+  /// A comment was added to the thread `thread`.
+  record thread-replied {
+    thread: string,
+    comment: comment,
+  }
+
+  /// The thread `thread` was put to `name`, the agent in `terminal`, who answers it, about `place`, where the words are.
+  record thread-asked {
+    thread: string,
+    terminal: string,
+    name: string,
+    place: string,
+  }
+
+  /// You opened the thread `thread` after an agent answered it.
+  record thread-seen {
+    thread: string,
+  }
+
+  /// A thread was folded away as done.
+  record thread-resolved {
+    thread: string,
+  }
+
+  /// A resolved thread was brought back.
+  record thread-reopened {
+    thread: string,
+  }
+}
+
+interface folds {
+  use facts.{thread-started, thread-replied, thread-asked, thread-seen, thread-resolved, thread-reopened};
+}
+
+interface reacts {
+  use facts.{thread-started};
+  use mozaic:agent/facts@0.14.0.{thread-answered};
+}
+
+interface requests {
+  use mozaic:ui/selection-action@0.1.0.{selection};
+  use mozaic:ui/section@0.1.0.{item};
+
+  /// Starts a thread on the words you selected, or on the line or block you right-clicked when nothing was selected, with `text` as your first comment. It lives with what the panel shows.
+  start-thread: func(selection: selection, text: string) -> result<string, string>;
+  /// Adds your comment to a thread, on the stream of what it is on.
+  reply-thread: func(thread: string, text: string) -> result<_, string>;
+  /// Notes that you opened a thread, so an agent's answer to it is no longer new.
+  see-thread: func(thread: string) -> result<_, string>;
+  /// The terminal whose agent answers a thread started in `panel`, as an item whose menu switches it to another in the workspace. It is agent's, asked for the thread's popover.
+  claude-target: func(panel: string) -> result<item, string>;
+  /// Makes `terminal` the one panel `panel`'s threads are put to, as agent does for its own selections.
+  link-terminal: func(panel: string, terminal: string) -> result<_, string>;
+  /// Folds a thread away, on the stream of what it is on.
+  resolve-thread: func(thread: string) -> result<_, string>;
+  /// Brings a resolved thread back, on the stream of what it is on.
+  reopen-thread: func(thread: string) -> result<_, string>;
+}
+
+interface queries {
+  use types.{thread};
+  use mozaic:ui/section@0.1.0.{block};
+
+  /// The threads on what this stream is, in the order they started.
+  threads: func() -> list<thread>;
+  /// One thread as the window draws it open: each comment as a card on a rail, then a field to reply in and Resolve, or Reopen when it is resolved.
+  thread-card: func(thread: string) -> list<block>;
+}
+
+interface settings {
+  /// Which agents the popover for a new thread offers to put it to.
+  enum agents-offered {
+    this-workspace,
+    every-agent,
+  }
+
+  /// Threads.
+  record settings {
+    /// What your comments are signed with.
+    your-name: string,
+    /// Put a line in the Inbox when an agent answers one of your threads, which notifies you as Settings → Notifications says.
+    inbox: bool,
+    /// The agents the popover lists to answer a thread: the terminals of this workspace, as Agent ▸ Prompt… lists them, or every agent with its state and folder, as Send to… lists them, with the agents of other workspaces folded.
+    agents: agents-offered,
+  }
+}
+
+world optional {
+  import mozaic:agent/requests@0.14.0;
+  import mozaic:agent/facts@0.14.0;
+  import mozaic:attention/requests@0.1.0;
+}

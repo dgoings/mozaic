@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { BoardCard, BoardColumn } from "../src/generated/mozaic_ui.ts"
-import { counted, initials, moved, personColor, staysPut } from "../src/renderer/board.ts"
+import type { Board, BoardCard, BoardColumn } from "../src/generated/mozaic_ui.ts"
+import { boardClass, counted, initials, laid, moved, personColor, staysPut } from "../src/renderer/board.ts"
 import { kept, ofCard } from "../src/renderer/filtering.ts"
 import { SWATCHES } from "../src/renderer/swatches.ts"
 
@@ -77,5 +77,37 @@ describe("a board", () => {
     expect(keys("story 1202", null)).toEqual(["1202"])
     expect(keys("grace", null)).toEqual(["1202"])
     expect(keys("", "mine")).toEqual(["1201"])
+  })
+
+  describe("compact", () => {
+    const board = (compact: boolean | null): Board => ({
+      label: "Work",
+      columns: [],
+      move: null,
+      compact,
+    })
+    const badge = { text: "Blocked", tone: null, color: null }
+    const full = { ...card("1", "a", [], ["Grace Hopper"]), badges: [badge] }
+
+    it("draws the compact class only when compact is true", () => {
+      expect(boardClass(board(true))).toBe("kit-board compact")
+      expect(boardClass(board(false))).toBe("kit-board")
+      expect(boardClass(board(null))).toBe("kit-board")
+    })
+
+    it("keeps a regular card's kind and people on top and its badges in the row below", () => {
+      expect(laid(full, false)).toEqual({ top: true, topBadges: [], metaBadges: [badge] })
+    })
+
+    it("puts a compact card's badges on the line with its kind and people", () => {
+      expect(laid(full, true)).toEqual({ top: true, topBadges: [badge], metaBadges: [] })
+    })
+
+    it("draws a compact card's top line for badges alone, and none for a bare card", () => {
+      const badged = { ...full, kind: null, people: [] }
+      expect(laid(badged, true).top).toBe(true)
+      expect(laid(badged, false).top).toBe(false)
+      expect(laid({ ...badged, badges: [] }, true).top).toBe(false)
+    })
   })
 })

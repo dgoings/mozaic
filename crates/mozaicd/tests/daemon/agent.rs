@@ -284,9 +284,10 @@ impl Rig {
         std::fs::remove_file(&agent).unwrap();
         copy_dir(&built("extensions/agent"), &agent);
         let manifest = agent.join("mozaic.toml");
-        let mut text = std::fs::read_to_string(&manifest).unwrap();
-        text.push_str("\n[budgets]\ncall-fuel = 900_000_000\n");
-        std::fs::write(&manifest, text).unwrap();
+        let mut text: toml_edit::DocumentMut =
+            std::fs::read_to_string(&manifest).unwrap().parse().unwrap();
+        text["budgets"]["call-fuel"] = toml_edit::value(900_000_000);
+        std::fs::write(&manifest, text.to_string()).unwrap();
         rebuild_reactor(&agent);
         self.client
             .until(|message| match message {

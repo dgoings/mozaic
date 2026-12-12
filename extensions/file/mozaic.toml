@@ -1,7 +1,11 @@
+icon = "file"
+color = "blue"
+
 not-tools = [
   "append",
   "append-note",
   "file",
+  "find-files",
   "image",
   "keep",
   "list-folder",

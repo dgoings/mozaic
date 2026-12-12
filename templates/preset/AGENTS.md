@@ -4,7 +4,7 @@ This folder is a new Mozaic extension of yours, made from the preset template. R
 
 ## Rule one: build on what's there
 
-Before you build, check whether an installed extension already does this job. They're listed at the end of this file, and Mozaic's Extensions app shows what each one adds and offers. If one does, change that one instead with Customize…: a different way of doing the same job becomes a setting there, so everyone who uses it gets your way too.
+Before you build, check whether an installed extension already does this job. They're listed at the end of this file, and Mozaic's Extensions app shows what each one adds and offers. If one does, change that one instead with Change it with your agent…: a different way of doing the same job becomes a setting there, so everyone who uses it gets your way too.
 
 ## How it fits together
 

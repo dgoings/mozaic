@@ -6,6 +6,7 @@ import {
   closedApp,
   currentApp,
   dockedStillOnCanvases,
+  dockHoverOf,
   dockingSide,
   dockKey,
   droppedApp,
@@ -18,8 +19,12 @@ import {
   PALETTE,
   panelOfDock,
   railsOf,
+  releasedOver,
   storedApps,
   takenOver,
+  WORKSPACE_ZONE,
+  withoutDock,
+  withoutStaleDocks,
 } from "../src/renderer/apps.ts"
 import { FINISHED_WHILE_AWAY, WORKSPACES } from "../src/renderer/hosts.ts"
 
@@ -132,6 +137,51 @@ describe("docked panels on the rails", () => {
     expect(dockingSide("top")).toBeUndefined()
     expect(dockingSide("tabs")).toBeUndefined()
   })
+
+  const docked = dockKey("panel:1")
+  const undocked = [WORKSPACES, CHANGES]
+
+  it("dock again with one button, where dropped, though Put back left the old one on its rail", () => {
+    expect(droppedApp(undocked, { left: [], top: [], right: [CHANGES, docked] }, docked, "right", CHANGES)).toEqual({
+      left: [WORKSPACES],
+      top: [],
+      right: [docked, CHANGES],
+    })
+    expect(droppedApp(undocked, { left: [], top: [], right: [CHANGES, docked] }, docked, "left", null)).toEqual({
+      left: [WORKSPACES, docked],
+      top: [],
+      right: [CHANGES],
+    })
+  })
+
+  it("leave a rail when the panel is put back, and when no docked panel owns the key", () => {
+    const other = dockKey("panel:2")
+    const placed = { left: [docked, WORKSPACES], top: [other], right: [CHANGES, docked, other] }
+    expect(withoutDock(placed, "panel:1")).toEqual({ left: [WORKSPACES], top: [other], right: [CHANGES, other] })
+    expect(withoutStaleDocks(placed, ["panel:2"])).toEqual({
+      left: [WORKSPACES],
+      top: [other],
+      right: [CHANGES, other],
+    })
+    expect(withoutStaleDocks(placed, [])).toEqual({ left: [WORKSPACES], top: [], right: [CHANGES] })
+    expect(withoutStaleDocks(placed, ["panel:1", "panel:2"])).toBe(placed)
+  })
+
+  it("light up the side a drag is over only when it docks there", () => {
+    expect(dockHoverOf("left")).toBe("left")
+    expect(dockHoverOf("right")).toBe("right")
+    expect(dockHoverOf("top")).toBeNull()
+    expect(dockHoverOf("tabs")).toBeNull()
+    expect(dockHoverOf(null)).toBeNull()
+  })
+
+  it("show one button for a key a rail saved twice", () => {
+    expect(railsOf([CHANGES, docked], { left: [], top: [], right: [docked, CHANGES, docked] })).toEqual({
+      left: [],
+      top: [],
+      right: [docked, CHANGES],
+    })
+  })
 })
 
 describe("a panel kind that starts docked", () => {
@@ -177,5 +227,20 @@ describe("a panel docked or put back by someone other than the window", () => {
     expect(leftTheDock(before, [terminal], [forms], new Set())).toEqual([])
     expect(leftTheDock(before, [terminal], [sales], new Set(["panel:w"]))).toEqual([])
     expect(leftTheDock(before, before, [sales], new Set())).toEqual([])
+  })
+})
+
+describe("releasing a panel dragged by its title", () => {
+  it("docks into the sidebar or rail it is over, before the item under the pointer", () => {
+    expect(releasedOver({ zone: "right", before: "dock:panel:w" })).toEqual({
+      docks: { side: "right", before: "dock:panel:w" },
+    })
+    expect(releasedOver({ zone: "left", before: null })).toEqual({ docks: { side: "left", before: null } })
+  })
+
+  it("stays on the canvas anywhere else, including the top rail", () => {
+    expect(releasedOver({ zone: "top", before: null })).toEqual({ docks: undefined })
+    expect(releasedOver({ zone: WORKSPACE_ZONE, before: null })).toEqual({ docks: undefined })
+    expect(releasedOver(null)).toEqual({ docks: undefined })
   })
 })

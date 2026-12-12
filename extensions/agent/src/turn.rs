@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 use crate::excerpt::excerpt_label;
 use crate::mozaic_agent::{
     AnswerAsk, AnswerQuestion, Ask, Attachment, ConfigChoice, ConfigOption, ConfigSelect,
-    ConfigSet, ConfigValue, ContentRef, Cost, Excerpt, PlanEntry, PlanStatus, Prompted, Provider,
-    ProviderState, ProviderStatus, Question, QuestionAnswer, QuestionOption, QuestionReply, Said,
-    SubagentPart, SubagentState, ToolPart, Usage, WhenShellMoves,
+    ConfigSet, ConfigValue, ContentRef, Cost, Excerpt, Picture, PlanEntry, PlanStatus, Prompted,
+    Provider, ProviderState, ProviderStatus, Question, QuestionAnswer, QuestionOption,
+    QuestionReply, Said, SubagentPart, SubagentState, ToolPart, Usage, WhenShellMoves,
 };
+use crate::pictures::phrases;
 use crate::questions;
 use mozaic_quote::Place;
 use mozaic_ui::{ChoiceOption, Does, Entry, Selection, Sent};
@@ -115,6 +116,18 @@ pub fn own_tool_title(update: &Value, servers: &[&str]) -> Option<String> {
         first.make_ascii_uppercase();
     }
     Some(words)
+}
+
+pub fn sending_title(update: &Value, done: bool) -> Option<Option<String>> {
+    let named = update["_meta"]["claudeCode"]["toolName"]
+        .as_str()
+        .or_else(|| update["title"].as_str())?;
+    named.ends_with("__agent_send_to").then_some(())?;
+    Some(
+        update["rawInput"]["to"]
+            .as_str()
+            .map(|to| crate::names::sent_to_title(to, done)),
+    )
 }
 
 pub fn said_text(content: &Value) -> String {
@@ -247,11 +260,15 @@ pub fn told(outcome: Prompted, folder: &str, name: &str) -> String {
     }
 }
 
-pub fn steered_text(text: &str, excerpts: &[Excerpt]) -> String {
-    if excerpts.is_empty() {
+pub fn steered_text(text: &str, excerpts: &[Excerpt], pictures: &[Picture]) -> String {
+    let shown: Vec<String> = excerpts
+        .iter()
+        .map(excerpt_label)
+        .chain(phrases(pictures))
+        .collect();
+    if shown.is_empty() {
         return text.to_owned();
     }
-    let shown: Vec<String> = excerpts.iter().map(excerpt_label).collect();
     format!("{text} · showed the agent: {}", shown.join(", "))
 }
 
@@ -348,6 +365,7 @@ pub fn provider_picks(in_use: &str, choices: Vec<ChoiceOption>) -> Vec<Entry> {
                     request: "choose-provider".to_owned(),
                     payload: json!({ "provider": choice.value }).to_string(),
                 }),
+                fold: None,
             }
         })
         .collect()
@@ -1008,6 +1026,10 @@ pub fn steering(initialized: &Value) -> bool {
     initialized["_meta"]["steering"]["supported"].as_bool() == Some(true)
 }
 
+pub fn takes_pictures(initialized: &Value) -> bool {
+    initialized["agentCapabilities"]["promptCapabilities"]["image"].as_bool() == Some(true)
+}
+
 pub fn resumes(initialized: &Value) -> bool {
     !initialized["agentCapabilities"]["sessionCapabilities"]["resume"].is_null()
 }
@@ -1309,6 +1331,7 @@ pub fn again<'a>(prompts: impl IntoIterator<Item = &'a str>, cwd: &str) -> Vec<E
                 })
                 .to_string(),
             }),
+            fold: None,
         })
         .collect()
 }
@@ -1685,6 +1708,8 @@ mod tests {
             title: None,
             entry: None,
             about: None,
+            key: None,
+            picture: None,
         };
         let text = ContentRef {
             hash: "abc".to_owned(),
@@ -1734,6 +1759,8 @@ mod tests {
             title: Some("npm test".to_owned()),
             entry: Some("17".to_owned()),
             about: Some(about.to_owned()),
+            key: None,
+            picture: None,
         }
     }
 
@@ -1782,6 +1809,8 @@ mod tests {
             title: Some("Inbox".to_owned()),
             entry: None,
             about: Some("mozaic:attention".to_owned()),
+            key: None,
+            picture: None,
         };
         let Pointed::Clicked(source) = pointed_at(&inbox) else {
             panic!("a label is what was clicked");
@@ -2305,11 +2334,38 @@ mod tests {
             text: None,
             source: None,
         };
-        assert_eq!(steered_text("use pnpm", &[]), "use pnpm");
+        assert_eq!(steered_text("use pnpm", &[], &[]), "use pnpm");
         assert_eq!(
-            steered_text("Make this return a Result", &[excerpt]),
+            steered_text("Make this return a Result", &[excerpt], &[]),
             "Make this return a Result · showed the agent: lines 3–5 of app.rs"
         );
+    }
+
+    #[test]
+    fn a_steer_names_the_pictures_it_carried() {
+        let picture = Picture {
+            name: "Screenshot of Extensions".to_owned(),
+            mime: "image/png".to_owned(),
+            image: ContentRef {
+                hash: "h".to_owned(),
+                bytes: U64(1),
+            },
+        };
+        assert_eq!(
+            steered_text("what broke?", &[], &[picture]),
+            "what broke? · showed the agent: a screenshot of Extensions"
+        );
+    }
+
+    #[test]
+    fn pictures_are_offered_only_when_the_adapter_takes_them() {
+        assert!(takes_pictures(
+            &json!({"agentCapabilities": {"promptCapabilities": {"image": true}}})
+        ));
+        assert!(!takes_pictures(
+            &json!({"agentCapabilities": {"promptCapabilities": {"image": false}}})
+        ));
+        assert!(!takes_pictures(&json!({"agentCapabilities": {}})));
     }
 
     #[test]
@@ -2570,6 +2626,27 @@ mod tests {
         assert_eq!(
             given(&json!({"command": "ls"})),
             Some(&json!({"command": "ls"}))
+        );
+    }
+
+    #[test]
+    fn the_send_to_tool_is_titled_by_who_it_sent_to_and_never_by_its_name() {
+        let call = |input: Value| {
+            json!({"title": "mcp__mozaic-act__agent_send_to", "rawInput": input,
+                   "_meta": {"claudeCode": {"toolName": "mcp__mozaic-act__agent_send_to"}}})
+        };
+        assert_eq!(
+            sending_title(&call(json!({"to": "explorer", "text": "go"})), false),
+            Some(Some("Send to Claude in explorer".to_owned()))
+        );
+        assert_eq!(
+            sending_title(&call(json!({"to": "explorer"})), true),
+            Some(Some("Sent to Claude in explorer".to_owned()))
+        );
+        assert_eq!(sending_title(&call(json!({})), true), Some(None));
+        assert_eq!(
+            sending_title(&json!({"title": "mcp__mozaic__git_branches"}), true),
+            None
         );
     }
 

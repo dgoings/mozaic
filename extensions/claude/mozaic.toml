@@ -1,3 +1,6 @@
+icon = "sparkle"
+color = "orange"
+
 [[tool]]
 function = "current-status"
 stream = "mozaic:claude"

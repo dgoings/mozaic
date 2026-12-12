@@ -30,8 +30,10 @@ import { StopButton } from "./StopButton.tsx"
 import { searched } from "./search.ts"
 import { bareSelection, entrySelection } from "./selections.ts"
 import { countdownChip, type FromSource, fromSource, merged, type Source, signClass, spokenChip } from "./stream.ts"
+import { EntryThreads } from "./Threads.tsx"
 import { TerminalTuned } from "./terminalTuning.ts"
 import { inEditable } from "./textMenu.ts"
+import { entrySubject } from "./threads.ts"
 
 const COPIED_FOR = 1500
 const AT_BOTTOM = 4
@@ -312,80 +314,87 @@ function EntryView({ connection, stream, pkg, entry, open, density, here, onTogg
     </code>
   )
   const shape = empty ? " empty" : open ? "" : " collapsed"
+  const holder = useRef<HTMLElement>(null)
+  const threadKey = entrySubject(pkg, stream, entry.id)
   return (
-    <article
-      className={`block ${toneClass(entry.tone)}${signed ? " signed" : ""}${shape}`}
-      data-about={pkg}
-      onContextMenu={(event) => {
-        if (event.defaultPrevented || inEditable(event.target) || selectedWithin(event.currentTarget)) return
-        event.preventDefault()
-        setMenuAt({ x: event.clientX, y: event.clientY })
-      }}
-    >
-      <div className="block-header">
-        <span className="caret" aria-hidden="true" />
-        <span className="heading">
-          <span className="command-line">
-            {density === "raw" && folder !== null && <span className="raw-prefix">{folder} ❯</span>}
-            {signed && <span className={signClass(entry.sign)}>{entry.sign}</span>}
-            {empty ? (
-              title
-            ) : (
-              <button
-                type="button"
-                className="block-toggle"
-                aria-expanded={open}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={onToggle}
-              >
-                {title}
-              </button>
-            )}
-            <CopyTitle title={entry.title} />
-          </span>
-          {density !== "raw" && (
-            <span className="meta">
-              {folder !== null && (density === "detailed" || entry.folder !== here) && `${folder} · `}
-              {took}
-              {entry.about.map((said) => (
-                <span key={said} className="context-note">
-                  {" "}
-                  · {said}
-                </span>
-              ))}
+    <>
+      <article
+        className={`block ${toneClass(entry.tone)}${signed ? " signed" : ""}${shape}`}
+        data-about={pkg}
+        data-thread={threadKey}
+        ref={holder}
+        onContextMenu={(event) => {
+          if (event.defaultPrevented || inEditable(event.target) || selectedWithin(event.currentTarget)) return
+          event.preventDefault()
+          setMenuAt({ x: event.clientX, y: event.clientY })
+        }}
+      >
+        <div className="block-header">
+          <span className="caret" aria-hidden="true" />
+          <span className="heading">
+            <span className="command-line">
+              {density === "raw" && folder !== null && <span className="raw-prefix">{folder} ❯</span>}
+              {signed && <span className={signClass(entry.sign)}>{entry.sign}</span>}
+              {empty ? (
+                title
+              ) : (
+                <button
+                  type="button"
+                  className="block-toggle"
+                  aria-expanded={open}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onToggle}
+                >
+                  {title}
+                </button>
+              )}
+              <CopyTitle title={entry.title} />
             </span>
+            {density !== "raw" && (
+              <span className="meta">
+                {folder !== null && (density === "detailed" || entry.folder !== here) && `${folder} · `}
+                {took}
+                {entry.about.map((said) => (
+                  <span key={said} className="context-note">
+                    {" "}
+                    · {said}
+                  </span>
+                ))}
+              </span>
+            )}
+          </span>
+          {entry.stop && (
+            <StopButton
+              connection={connection}
+              stream={stream}
+              request={`${pkg}/${entry.stop.request}`}
+              payload={entry.stop.payload}
+            />
           )}
-        </span>
-        {entry.stop && (
-          <StopButton
+          {entry.buttons.map((button) => (
+            <button key={button.label} type="button" className="btn sm" onClick={() => run(button)}>
+              {button.label}
+            </button>
+          ))}
+          <EntryMenu
             connection={connection}
             stream={stream}
-            request={`${pkg}/${entry.stop.request}`}
-            payload={entry.stop.payload}
+            pkg={pkg}
+            entry={entry}
+            at={menuAt}
+            onOpen={setMenuAt}
+            onClose={() => setMenuAt(undefined)}
+            onProblem={setProblem}
           />
+          <ToneChip chip={chip} tone={entry.tone} counting={countsTo !== null} />
+        </div>
+        {problem && <Problem text={problem} />}
+        {open && !empty && (
+          <KitBlocks connection={connection} stream={stream} pkg={pkg} blocks={entry.body} className="entry-body" />
         )}
-        {entry.buttons.map((button) => (
-          <button key={button.label} type="button" className="btn sm" onClick={() => run(button)}>
-            {button.label}
-          </button>
-        ))}
-        <EntryMenu
-          connection={connection}
-          stream={stream}
-          pkg={pkg}
-          entry={entry}
-          at={menuAt}
-          onOpen={setMenuAt}
-          onClose={() => setMenuAt(undefined)}
-          onProblem={setProblem}
-        />
-        <ToneChip chip={chip} tone={entry.tone} counting={countsTo !== null} />
-      </div>
-      {problem && <Problem text={problem} />}
-      {open && !empty && (
-        <KitBlocks connection={connection} stream={stream} pkg={pkg} blocks={entry.body} className="entry-body" />
-      )}
-    </article>
+      </article>
+      {open && !empty && <EntryThreads panel={stream} subject={threadKey} holder={holder} />}
+    </>
   )
 }
 
