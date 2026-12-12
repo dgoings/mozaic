@@ -11,7 +11,7 @@ const LAPTOP: &str = "Laptop";
 const CLOUD: &str = "Cloud";
 const SANDBOX: &str = "sandbox ";
 const SIDE: &str = " · ";
-const END_QUESTION: &str = "End this session? It will not resume; your next prompt starts a new conversation. To keep the conversation, use Stop.";
+const END_QUESTION: &str = "End this thread? It will not resume; your next prompt starts a new conversation. To keep the conversation, use Stop.";
 
 fn tone(severity: Severity) -> Tone {
     match severity {
@@ -264,8 +264,8 @@ pub fn blocks(seen: &ControlSeen, known: &ActionsKnown) -> Vec<Block> {
     if seen.threads.is_empty() {
         blocks.push(nothing(
             "claude",
-            "No agent sessions",
-            "Ask an agent something in a terminal and its session shows here.",
+            "No threads",
+            "Ask an agent something in a terminal and its thread shows here.",
         ));
         return blocks;
     }

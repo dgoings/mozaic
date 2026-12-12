@@ -63,7 +63,7 @@ pub fn printed(rows: &[SessionRow], args: &[String], now: u64) -> Result<Printed
     let json = match args {
         [] => false,
         [flag] if flag == "--json" => true,
-        _ => return Err("mozaic sessions takes only --json".to_owned()),
+        _ => return Err("mozaic threads takes only --json".to_owned()),
     };
     let text = if json {
         let mut text = serde_json::to_string(rows).map_err(|error| error.to_string())?;
@@ -147,7 +147,10 @@ mod tests {
             }])
         );
         assert!(printed.text.ends_with('\n'));
-        assert!(super::printed(&rows, &["--wide".to_owned()], 0).is_err());
+        assert_eq!(
+            super::printed(&rows, &["--wide".to_owned()], 0).unwrap_err(),
+            "mozaic threads takes only --json"
+        );
         assert_eq!(super::printed(&[], &[], 0).unwrap().text, "");
     }
 

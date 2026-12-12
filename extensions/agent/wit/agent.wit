@@ -866,7 +866,7 @@ interface requests {
   provider-picks: func() -> result<list<entry>, string>;
   /// `mozaic claudes`: lists each terminal where Claude is running a tool, has subagents working, or waits on you, and exits with 1. A terminal it couldn't read is listed as couldn't tell, and it exits with 2 whatever else it lists. It prints nothing and exits with 0 when every Claude is quiet, so a restart of agent would cut nothing off.
   claudes: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
-  /// `mozaic sessions`: lists each agent session on its own line with its panel, provider, state, and when that last changed, or as JSON with `--json`.
+  /// `mozaic threads`, and `mozaic sessions` as it was first named: lists each agent thread on its own line with its panel, provider, state, and when that last changed, or as JSON with `--json`.
   sessions-printed: func(args: list<string>, cwd: string, colored: bool) -> result<printed, string>;
   /// Stops the terminal's agent session to free its memory, keeping its conversation, which resumes when you next type to it. Refused while it works or waits on you: a turn running, a subagent working, a question or approval open, a command it ran still running, a turn waiting to carry on, or prompts waiting. Refused too when its agent can't resume a conversation, or before it has started.
   stop-session: func() -> result<_, string>;
@@ -1038,13 +1038,13 @@ interface settings {
     carry-on-a-cut-off-turn: bool,
     /// How long to wait, after a restart cuts a turn off, before asking Claude to carry on, so you can cancel first.
     carry-on-after: seconds,
-    /// Stop an agent's processes once its session has been idle this long, with no turn, subagent, question, approval, watched command, carry-on, or queued prompt, and pick the same conversation back up when you next type. Only agents that can resume a conversation are stopped. 0 never does.
+    /// Stop an agent's processes once its thread has been idle this long, with no turn, subagent, question, approval, watched command, carry-on, or queued prompt, and pick the same conversation back up when you next type. Only agents that can resume a conversation are stopped. 0 never does.
     stop-idle-after: seconds,
-    /// Which sessions start again when Mozaic starts: all that were open, or only those a restart cut off mid-work. The rest wait, stopped, and resume when you next type.
+    /// Which threads start again when Mozaic starts: all that were open, or only those a restart cut off mid-work. The rest wait, stopped, and resume when you next type.
     resume-at-start: resume-at-start,
-    /// The most agent sessions that run at once. Starting one more stops the session idle longest, which picks up again when you next type; one that is working is never stopped. 0 never does.
+    /// The most agent threads that run at once. Starting one more stops the thread idle longest, which picks up again when you next type; one that is working is never stopped. 0 never does.
     live-sessions: u32,
-    /// When macOS says memory is low, stop every session idle for a minute or more, which picks up again when you next type: at a warning, only when it's critical, or never.
+    /// When macOS says memory is low, stop every thread idle for a minute or more, which picks up again when you next type: at a warning, only when it's critical, or never.
     stop-under-pressure: memory-pressure,
   }
 }
