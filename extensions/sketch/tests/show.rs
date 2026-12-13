@@ -753,6 +753,7 @@ fn texts_of(blocks: &[Block]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_prototype_asks_one_question_at_a_time_and_remembers_the_step_after_a_restart() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&prototype()));
@@ -808,6 +809,7 @@ fn a_prototype_asks_one_question_at_a_time_and_remembers_the_step_after_a_restar
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_prototype_made_in_a_terminal_offers_to_send_only_on_its_review() {
     let rig = rig_with_terminal();
     let repo = repo_in(&rig);
@@ -839,6 +841,7 @@ fn a_prototype_made_in_a_terminal_offers_to_send_only_on_its_review() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_panel_with_no_picks_is_drawn_as_a_page_whatever_the_setting() {
     let rig = rig();
     let shown = shown(&rig, None, Some(&explanation()));
@@ -952,6 +955,7 @@ fn a_sketch_made_in_a_terminal_ends_with_a_button_that_sends_its_picks_to_that_a
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn sending_when_the_agent_cannot_take_the_picks_answers_the_problem_and_keeps_the_button() {
     let rig = rig_with_terminal_all_at_once();
     let repo = repo_in(&rig);
@@ -1373,6 +1377,7 @@ fn gone_from_the_inbox(rig: &Rig) {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_prototype_shown_by_a_terminal_waits_in_the_inbox_with_its_questions_and_a_button_that_opens_it()
  {
     let rig = rig_asking();
@@ -1391,6 +1396,7 @@ fn a_prototype_shown_by_a_terminal_waits_in_the_inbox_with_its_questions_and_a_b
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn a_sketch_with_no_questions_or_no_terminal_that_made_it_waits_for_nothing() {
     let rig = rig_asking();
     drawn_by_agent(&rig, &explanation());
@@ -1415,6 +1421,7 @@ fn pick_one(rig: &Rig, key: &str, value: &str) {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn picking_updates_how_many_are_answered_and_a_dismissed_signal_stays_dismissed() {
     let rig = rig_asking();
     let path = drawn_by_agent(&rig, &prototype()).path;
@@ -1444,6 +1451,7 @@ fn picking_updates_how_many_are_answered_and_a_dismissed_signal_stays_dismissed(
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn the_button_opens_the_sketch_at_its_first_unanswered_question_or_its_review() {
     let rig = rig_asking();
     let path = drawn_by_agent(&rig, &prototype()).path;
@@ -1474,6 +1482,7 @@ fn the_button_opens_the_sketch_at_its_first_unanswered_question_or_its_review() 
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn sending_the_picks_clears_the_signal_and_a_later_send_does_not_bring_it_back() {
     let rig = rig_asking();
     let path = drawn_by_agent(&rig, &prototype()).path;
@@ -1491,6 +1500,7 @@ fn sending_the_picks_clears_the_signal_and_a_later_send_does_not_bring_it_back()
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn letting_go_of_a_recent_sketch_lets_its_signal_go() {
     let rig = rig_asking();
     let path = drawn_by_agent(&rig, &prototype()).path;
@@ -1503,6 +1513,7 @@ fn letting_go_of_a_recent_sketch_lets_its_signal_go() {
 }
 
 #[test]
+#[ignore = "loads the built sketch extension, which the real tier builds"]
 fn keeping_a_sketch_that_waits_moves_its_signal_to_where_it_went() {
     let rig = rig_asking();
     let path = drawn_by_agent(&rig, &prototype()).path;

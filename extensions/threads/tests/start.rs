@@ -22,6 +22,7 @@ fn selection(text: &str) -> Selection {
 const STREAM: &str = "thread:mozaic:file|/a.rs";
 
 #[test]
+#[ignore = "loads the built threads extension, which the real tier builds"]
 fn a_thread_starts_on_what_the_panel_shows_and_collects_replies() {
     let rig = Rig::new(&["extensions/threads"]);
     let started = rig.request(
@@ -54,6 +55,7 @@ fn a_thread_starts_on_what_the_panel_shows_and_collects_replies() {
 }
 
 #[test]
+#[ignore = "loads the built threads extension, which the real tier builds"]
 fn nothing_to_quote_or_no_words_is_refused() {
     let rig = Rig::new(&["extensions/threads"]);
     let mut bare = selection("");
