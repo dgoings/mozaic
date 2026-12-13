@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "extensions/*", "fixtures/folds/*", "fixtures/extensions/*", "templates/*"]
-exclude = ["spike", "templates/theme", "extensions/deckard-theme"]
+exclude = ["spike", "templates/theme"]
 
 [workspace.package]
 edition = "2024"
@@ -21,7 +21,6 @@ mozaic-canvas = { path = "crates/mozaic-canvas" }
 mozaic-catalog = { path = "crates/mozaic-catalog" }
 mozaic-common = { path = "crates/mozaic-common" }
 mozaic-containers = { path = "crates/mozaic-containers" }
-mozaic-ds9 = { path = "crates/mozaic-ds9" }
 mozaic-content = { path = "crates/mozaic-content" }
 mozaic-file = { path = "crates/mozaic-file" }
 mozaic-fold = { path = "crates/mozaic-fold" }
@@ -33,20 +32,17 @@ mozaic-log = { path = "crates/mozaic-log" }
 mozaic-pty = { path = "crates/mozaic-pty" }
 mozaic-quote = { path = "crates/mozaic-quote" }
 mozaic-reply = { path = "crates/mozaic-reply" }
-mozaic-schedules = { path = "crates/mozaic-schedules" }
 mozaic-sketch = { path = "crates/mozaic-sketch" }
 mozaic-terminal = { path = "crates/mozaic-terminal" }
 mozaic-test = { path = "crates/mozaic-test" }
 mozaic-threads = { path = "crates/mozaic-threads" }
 mozaic-testing = { path = "crates/mozaic-testing" }
-mozaic-todo = { path = "crates/mozaic-todo" }
 mozaic-ui = { path = "crates/mozaic-ui" }
 mozaic-vt = { path = "crates/mozaic-vt" }
 mozaic-web = { path = "crates/mozaic-web" }
 mozaic-window = { path = "crates/mozaic-window" }
 mozaic-wit-json = { path = "crates/mozaic-wit-json" }
 mozaic-witgen = { path = "crates/mozaic-witgen" }
-mozaic-workbook-board = { path = "crates/mozaic-workbook-board" }
 mozaic-workspace = { path = "crates/mozaic-workspace" }
 notify = "8.2.2"
 oneshot = { version = "0.2.1", features = ["std", "async"] }

@@ -34,6 +34,23 @@ stamp_for() {
   echo "$built/stamps/$(slug "$1")"
 }
 
+source_for() {
+  case $1 in
+    "$built"/fixtures/*) echo "fixtures/extensions/$(basename "$1")" ;;
+    *) echo "extensions/$(basename "$1")" ;;
+  esac
+}
+
+remove_built_without_source() {
+  for kept in "$built"/extensions/*/ "$built"/fixtures/extensions/*/; do
+    [ -d "$kept" ] || continue
+    from=$(source_for "$kept")
+    [ ! -f "$from/mozaic.toml" ] || continue
+    rm -rf "${kept%/}" "$(stamp_for "$from")"
+    echo "removed $(basename "$kept"), which $from no longer holds"
+  done
+}
+
 stamping() {
   [ -z "$MOZAIC_EXTENSIONS" ] || return 1
   [ -z "$MOZAIC_SDK" ] || [ "$(cd "$MOZAIC_SDK" && pwd -P)" = "$(pwd -P)" ]
@@ -328,6 +345,7 @@ fi
 index_wit
 shared_inputs
 
+remove_built_without_source
 ls -d extensions/*/ fixtures/extensions/*/ > "$logs/all"
 xargs -n 1 -P "$jobs" "$self" stale "$logs" < "$logs/all" | LC_ALL=C sort > "$logs/stale"
 sed 's|/$||' "$logs/all" | LC_ALL=C sort > "$logs/everything"

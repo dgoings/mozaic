@@ -1,14 +1,14 @@
 # Running work in a sandbox
 
-Mozaic's [ds9](../../extensions/ds9) extension runs a terminal's Claude in one of your DS9 sandboxes, on your Mac or in the cloud, while the terminal's shell stays on your Mac. Other extensions can ask it to run work in a sandbox, make one, move one between your Mac and the cloud, bring its work back, and remove it. This page says what it offers, what it records, what a sandboxed agent may do in Mozaic, and what your extension must not assume.
+The [ds9](https://github.com/dgoings/mozaic-ds9) extension, which you add with `mozaic ext add https://github.com/dgoings/mozaic-ds9`, runs a terminal's Claude in one of your DS9 sandboxes, on your Mac or in the cloud, while the terminal's shell stays on your Mac. Other extensions can ask it to run work in a sandbox, make one, move one between your Mac and the cloud, bring its work back, and remove it. This page says what it offers, what it records, what a sandboxed agent may do in Mozaic, and what your extension must not assume.
 
-The names here are the ones in [`extensions/ds9/wit/ds9.wit`](../../extensions/ds9/wit/ds9.wit). If this page and that file differ, the file is right.
+The names here are the ones in [`wit/ds9.wit`](https://github.com/dgoings/mozaic-ds9/blob/main/wit/ds9.wit). If this page and that file differ, the file is right.
 
-Read this first: so far the extension has been exercised only against a stand-in for the `ds9` command (`fixtures/ds9/`), not against DS9 itself. The requests, facts, and policy below are what the code does, and its tests pass against that stand-in. How DS9 really behaves, in particular how a move to the cloud treats a running conversation and whether Claude is signed in in a cloud sandbox, is unproven until a real run is recorded. Treat it that way in what you build.
+Read this first: so far the extension has been exercised only against a stand-in for the `ds9` command (`tests/fixtures/ds9/` in its repository), not against DS9 itself. The requests, facts, and policy below are what the code does, and its tests pass against that stand-in. How DS9 really behaves, in particular how a move to the cloud treats a running conversation and whether Claude is signed in in a cloud sandbox, is unproven until a real run is recorded. Treat it that way in what you build.
 
 ## What it offers
 
-All of these are requests on ds9's stream, `mozaic:ds9`, except the queries, which read.
+All of these are requests on ds9's stream, `deckard:ds9`, except the queries, which read.
 
 ### Run work in a sandbox
 
@@ -89,7 +89,7 @@ interface reacts {
 }
 ```
 
-Yours might read `use mozaic:ds9/facts@0.1.0.{sandbox-made, move-finished, move-failed};`.
+Yours might read `use deckard:ds9/facts@0.1.0.{sandbox-made, move-finished, move-failed};`.
 
 | Fact | Means |
 |---|---|
@@ -114,7 +114,7 @@ Facts carry names, states, and DS9's own words, never what Claude was asked or s
 
 ## What a sandboxed agent may do in Mozaic
 
-A sandbox lends its Claude a few of Mozaic's tools over a link to your Mac. The sandbox's Claude runs without permission prompts of its own, so every call is judged on your Mac by the ds9 carrier, in `packages/ds9-carrier/src/policy.ts`, before it reaches anything. In plain terms:
+A sandbox lends its Claude a few of Mozaic's tools over a link to your Mac. The sandbox's Claude runs without permission prompts of its own, so every call is judged on your Mac by the ds9 carrier, in [`carrier/src/policy.ts`](https://github.com/dgoings/mozaic-ds9/blob/main/carrier/src/policy.ts), before it reaches anything. In plain terms:
 
 - Never offered, and a call is refused: tools that change settings or presets (`mozaic_change_setting`, `mozaic_apply_preset`).
 - Free to read: the tools in ds9's `reads-without-asking` setting, which by default are `catalog_installed` and `catalog_about`. Memory, Todo, and Agenda tools can never be on that list, whatever it says.
@@ -139,4 +139,4 @@ So marking your tool `reads = true` doesn't make it free to a sandboxed agent. W
 
 ## Where to read more
 
-The extension's [`ABOUT.md`](../../extensions/ds9/ABOUT.md) says what it does for the person using it. For the patterns around it, see [Building a component like Control, Memory, or Agenda](deckard-components.md), especially [what stays out of facts, settings, and logs](deckard-components.md#what-stays-out-of-facts-settings-and-logs) and [bounded work](deckard-components.md#bounded-work-and-a-stop-for-everything).
+The extension's [`ABOUT.md`](https://github.com/dgoings/mozaic-ds9/blob/main/ABOUT.md) says what it does for the person using it. For the patterns around it, see [Building a component like Control, Memory, or Agenda](deckard-components.md), especially [what stays out of facts, settings, and logs](deckard-components.md#what-stays-out-of-facts-settings-and-logs) and [bounded work](deckard-components.md#bounded-work-and-a-stop-for-everything).

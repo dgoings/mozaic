@@ -1210,23 +1210,44 @@ fn a_data_only_extension_that_answers_requests_is_told_it_needs_rust() {
 }
 
 #[test]
-fn the_deckard_theme_builds_as_a_data_only_extension() {
+fn a_theme_may_name_faces_corners_and_chrome_and_no_setting_the_theme_table_lacks() {
     let dir = tempfile::tempdir().unwrap();
-    let built = Command::new(env!("CARGO_BIN_EXE_mozaic"))
-        .arg("build")
-        .arg(repo().join("extensions/deckard-theme"))
-        .arg("--into")
-        .arg(dir.path().join("out"))
-        .env("MOZAIC_CONFIG_DIR", dir.path().join("config"))
-        .env("MOZAIC_SDK", repo())
-        .output()
+    let dressed = |settings: &str| {
+        let folder = dir.path().join(settings.split(' ').next().unwrap());
+        copy_dir(&repo().join("templates/theme"), &folder);
+        let manifest = std::fs::read_to_string(folder.join("mozaic.toml")).unwrap();
+        let named = manifest.replace(
+            "appearance = \"dark\"\n",
+            &format!("appearance = \"dark\"\n{settings}\n"),
+        );
+        assert_ne!(named, manifest);
+        std::fs::write(
+            folder.join("mozaic.toml"),
+            format!("{named}\n[theme.faces]\nui = '\"IBM Plex Sans\", sans-serif'\nreadout = 'Doto, monospace'\n"),
+        )
         .unwrap();
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    assert!(dir.path().join("out/mozaic.toml").exists());
+        folder
+    };
+    let build = |folder: &Path| {
+        let built = Command::new(env!("CARGO_BIN_EXE_mozaic"))
+            .arg("build")
+            .arg(folder)
+            .arg("--into")
+            .arg(folder.join("out"))
+            .env("MOZAIC_CONFIG_DIR", dir.path().join("config"))
+            .env("MOZAIC_SDK", repo())
+            .env("MOZAIC_WIT", repo().join("wit"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&built.stderr).into_owned();
+        assert!(built.status.success(), "{said}");
+        assert!(folder.join("out/mozaic.toml").exists());
+        said
+    };
+    let known = build(&dressed("chrome = \"machined\"\ncorners = \"2px\""));
+    assert!(!known.contains("couldn't lint it"), "{known}");
+    let unknown = build(&dressed("gloss = \"high\""));
+    assert!(unknown.contains("unknown setting `gloss`"), "{unknown}");
 }
 
 #[tokio::test]
