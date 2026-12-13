@@ -1,6 +1,6 @@
 # Building a component like Control, Memory, or Agenda
 
-Mozaic ships a few extensions that each do one job for you and your agents: [Control](../../extensions/control), [Workbook board](../../extensions/workbook-board), [Todo](../../extensions/todo), [Memory](../../extensions/memory), [Agenda](../../extensions/agenda), [Schedules](../../extensions/schedules), and [Workflows](../../extensions/workflows). They follow the same few patterns, and so can the next one you add. This page walks through the patterns with those extensions as the examples. Read the code beside it; every name here is one you can open.
+Deckard is a few extensions, each in its own repository, that each do one job for you and your agents: [Control](https://github.com/dgoings/mozaic-control), [Workbook board](https://github.com/dgoings/mozaic-workbook-board), [Todo](https://github.com/dgoings/mozaic-todo), [Memory](https://github.com/dgoings/mozaic-memory), [Agenda](https://github.com/dgoings/mozaic-agenda), [Schedules](https://github.com/dgoings/mozaic-schedules), and [Workflows](https://github.com/dgoings/mozaic-workflows). They follow the same few patterns, and so can the next one you add. This page walks through the patterns with those extensions as the examples. Read the code beside it; every name here is one you can open. You add any of them with `mozaic ext add` and its link, and [deckard.mozaic.dgoings.com](https://deckard.mozaic.dgoings.com) lists them all.
 
 The [guide](README.md) and [reference](reference.md) say what an extension is made of. This page is about the choices a component like these makes.
 
@@ -8,7 +8,7 @@ The [guide](README.md) and [reference](reference.md) say what an extension is ma
 
 Each component is its own extension in `extensions/<name>/`, with a `mozaic.toml`, a `wit/<name>.wit`, an `ABOUT.md`, a `src/` and a `tests/` folder. One job each means a crash, a fuel limit, or a changed record in one doesn't take the others down, and you can switch one off alone. Before you add one, check `mozaic ext list`: if an extension already does the job, change it with Customize… or add a setting instead.
 
-A component that is only a look is smaller still. [deckard-theme](../../extensions/deckard-theme) is a `mozaic.toml` with a `[[theme]]` table and a short WIT file, no code. See the `theme` template to ship a look the same way.
+A component that is only a look is smaller still. [deckard-theme](https://github.com/dgoings/mozaic-deckard-theme) is a `mozaic.toml` with a `[[theme]]` table and a short WIT file, no code. See the `theme` template to ship a look the same way.
 
 ## Show another extension's data
 
@@ -37,7 +37,7 @@ Ten facts in a second start one timer, and an idle machine records nothing. The 
 
 ### Draw once, record a pointer
 
-When a page is big, don't put its blocks in a fact. Draw them to the content store and record the hash. [Memory](../../extensions/memory/src/reactor.rs), [Agenda](../../extensions/agenda/src/drawing.rs), and [Workbook board](../../extensions/workbook-board/src/reactor.rs) do it, as Sketch does:
+When a page is big, don't put its blocks in a fact. Draw them to the content store and record the hash. [Memory](https://github.com/dgoings/mozaic-memory/blob/main/src/reactor.rs), [Agenda](https://github.com/dgoings/mozaic-agenda/blob/main/src/drawing.rs), and [Workbook board](https://github.com/dgoings/mozaic-workbook-board/blob/main/src/reactor.rs) do it, as Sketch does:
 
 ```rust
 let bytes = serde_json::to_vec(&blocks).map_err(|error| error.to_string())?;
@@ -56,8 +56,8 @@ A fact other extensions may react to should say only what changed. Workbook boar
 
 A `[[tool]]` table makes a request or query a tool Claude can call. Where the tool is asked depends on `stream`:
 
-- Left out, the tool is asked on the calling agent's terminal. [Memory](../../extensions/memory/mozaic.toml) and Agenda's `day` and `set-day` work this way, so they know which terminal and repository called. Memory's `recall` uses that to answer only general memories and those of the caller's own repository.
-- With `stream = "mozaic:todo"`, it is asked on your extension's stream. [Todo](../../extensions/todo/mozaic.toml) and [Schedules](../../extensions/schedules/mozaic.toml) do this, since their state isn't per terminal.
+- Left out, the tool is asked on the calling agent's terminal. [Memory](https://github.com/dgoings/mozaic-memory/blob/main/mozaic.toml) and Agenda's `day` and `set-day` work this way, so they know which terminal and repository called. Memory's `recall` uses that to answer only general memories and those of the caller's own repository.
+- With `stream = "deckard:todo"`, it is asked on your extension's stream. [Todo](https://github.com/dgoings/mozaic-todo/blob/main/mozaic.toml) and [Schedules](https://github.com/dgoings/mozaic-schedules/blob/main/mozaic.toml) do this, since their state isn't per terminal.
 
 `reads = true` marks a request that only looks, so Claude calls it without asking, like a query:
 
@@ -82,7 +82,7 @@ A tool's doc comment is what Claude reads about it, so write it for Claude: what
 
 **Record references, not content.** Control's fact has titles and never what an agent said; Memory's drawn blocks have titles and tags; Workbook board's `board-drawn` holds task ids and statuses with titles left out. When a fact has to carry a lot, put it in the content store, as above, never inline.
 
-**A sandboxed agent asks you.** Claude can run in a DS9 sandbox with the [ds9](../../extensions/ds9) extension, away from your Mac. Mozaic lends it only some tools over the sandbox's link, and its carrier decides each call:
+**A sandboxed agent asks you.** Claude can run in a DS9 sandbox with the [ds9](https://github.com/dgoings/mozaic-ds9) extension, away from your Mac. Mozaic lends it only some tools over the sandbox's link, and its carrier decides each call:
 
 - Tools that change settings or presets are never offered.
 - The tools in ds9's `reads-without-asking` setting, `catalog_installed` and `catalog_about` by default, run without asking. Memory, Todo, and Agenda tools can never be added to that list, whatever the setting says.
@@ -94,7 +94,7 @@ So when you give a tool `reads = true`, a sandboxed agent still asks before it u
 
 ## Getting an agent to do work
 
-A component sometimes needs an agent to think. The shape, from [`workflows/src/prompting.rs`](../../extensions/workflows/src/prompting.rs) and [`todo/src/asking.rs`](../../extensions/todo/src/asking.rs):
+A component sometimes needs an agent to think. The shape, from [`workflows/src/prompting.rs`](https://github.com/dgoings/mozaic-workflows/blob/main/src/prompting.rs) and [`todo/src/asking.rs`](https://github.com/dgoings/mozaic-todo/blob/main/src/asking.rs):
 
 1. Find a terminal for the folder, or open a workspace that has one, using workspace's `list-panels` and `open-template`. Wait for it with a bounded number of tries (40 tries 250 ms apart in both).
 2. If a provider is named, ask agent's `choose-provider` on that terminal.
@@ -114,7 +114,7 @@ To make your fact a trigger, add a `Curated` entry with the package, the fact, a
 
 What a triggered workflow may do is limited, because nobody is watching:
 
-- A workflow started by a schedule or a fact, or by another workflow, may send only the requests on workflows' allow list: `mozaic:todo/add`, `mozaic:attention/raise`, `mozaic:file/append`, `mozaic:memory/remember`, and `mozaic:workflows/run-now`. The save is refused with the step named otherwise. Only Run now, by you, may send anything else.
+- A workflow started by a schedule or a fact, or by another workflow, may send only the requests on workflows' allow list: `deckard:todo/add`, `mozaic:attention/raise`, `mozaic:file/append`, `deckard:memory/remember`, and `deckard:workflows/run-now`. The save is refused with the step named otherwise. Only Run now, by you, may send anything else.
 - An unattended `file/append` must name a full path, with `{{now}}` the only placeholder in it and no part starting with a dot, so it can't reach `~/.zshrc` or `.git`. An unattended `memory/remember` can't hold `{{fact.<path>}}`, so words someone else wrote aren't stored for agents to read later.
 - One workflow runs at a time and up to 3 more wait; the rest are skipped. A workflow started more than 6 times in a minute is paused until you resume it, and triggered starts are limited to 20 a minute across all workflows, refused once loudly.
 

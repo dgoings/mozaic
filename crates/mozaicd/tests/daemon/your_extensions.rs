@@ -1210,11 +1210,24 @@ fn a_data_only_extension_that_answers_requests_is_told_it_needs_rust() {
 }
 
 #[test]
-fn the_deckard_theme_builds_as_a_data_only_extension() {
+fn a_theme_that_names_faces_corners_and_chrome_builds_as_a_data_only_extension() {
     let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("machined");
+    copy_dir(&repo().join("templates/theme"), &folder);
+    let manifest = std::fs::read_to_string(folder.join("mozaic.toml")).unwrap();
+    let dressed = manifest.replace(
+        "appearance = \"dark\"\n",
+        "appearance = \"dark\"\nchrome = \"machined\"\ncorners = \"2px\"\n",
+    );
+    assert_ne!(dressed, manifest);
+    std::fs::write(
+        folder.join("mozaic.toml"),
+        format!("{dressed}\n[theme.faces]\nui = '\"IBM Plex Sans\", sans-serif'\nreadout = 'Doto, monospace'\n"),
+    )
+    .unwrap();
     let built = Command::new(env!("CARGO_BIN_EXE_mozaic"))
         .arg("build")
-        .arg(repo().join("extensions/deckard-theme"))
+        .arg(&folder)
         .arg("--into")
         .arg(dir.path().join("out"))
         .env("MOZAIC_CONFIG_DIR", dir.path().join("config"))

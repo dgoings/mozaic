@@ -75,7 +75,6 @@ async fn a_window_gets_every_extensions_tables_of_a_kind() {
             ("mozaic:canvas", "latte"),
             ("mozaic:canvas", "macchiato"),
             ("mozaic:canvas", "mocha"),
-            ("mozaic:deckard-theme", "deckard"),
         ]
         .map(|(pkg, id)| (pkg.to_owned(), id.to_owned()))
     );
